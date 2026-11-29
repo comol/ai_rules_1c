@@ -15,7 +15,7 @@ Fifteen of the detailed domain standards in `content/rules/` carry headings with
 ```
 standards()                          → the catalogue: every standard, its name and declared description
 standards(name="anti-patterns")      → that standard, entire
-standards(query="именование ролей")  → search inside the standards only
+standards(query="именование ролей")  → search the standards and analyzer-diagnostic cards
 ```
 
 Optional on all three forms: `max_chars`, `max_items`, `detail_level` (`detailed` | `compact`), `cursor`.
@@ -26,11 +26,7 @@ The sibling collection `formatspec` works identically over the 1C file-format sp
 
 ## Naming a standard
 
-`name` accepts three spellings, case-insensitively:
-
-- the **short name** — the file stem of the routed rule, for example `dev-standards-architecture` or `anti-patterns`;
-- the **`doc_id`** copied exactly from a previous answer; treat it as opaque, never construct it from a call or a filesystem path;
-- the document's own **title**.
+Pass the routed rule's file stem (`anti-patterns`, `dev-standards-architecture`); the other accepted forms are in the tool schema. A `doc_id` is copied exactly from an answer, never constructed from a call or a path.
 
 A name the collection does not hold answers `not_found` **and lists every standard it does hold** — so a misspelling costs one call, not a guessing loop. When you do not know which rule governs the work, `standards()` (the catalogue) is cheaper than guessing at names.
 

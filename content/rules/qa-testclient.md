@@ -106,7 +106,7 @@ Windows outside the testing model — platform error dialogs it does not reach, 
 ## MCPQAClient extension
 
 - Needed for `ui_form_schema`, `qa_data_candidates` and `ui_open` through `ОткрытьФорму`; install it only in a test copy: `qa_install_client` (`platform`) or Designer in batch mode (`native`, `content/rules/designer-batch-checks.md`), then turn off its safe mode (next section).
-- `native`: after each `qa_start`, write `client_hook.pointer` from its answer into `%TEMP%\mcp_qa_client_spool.txt` on the test-client machine. The extension re-reads it every 5 s; `qa_status` then shows `client_hook.available: true`.
+- `native`: after each `qa_start`, write `client_hook.pointer` from its answer into `%TEMP%\mcp_qa_client_spool.txt` on the test-client machine. The extension re-reads it every 5 s; `qa_status` then shows `client_hook.available: true`. Every test client on that machine reads the same pointer and only the first poller gets the channel (others get 409 `claimed_by_another_client`) — close other MCPQAClient clients there. After the channel is up, `qa_reconnect` (0.8.3+) checks the base again: `target.target_verified`.
 
 ## Extensions under test: safe mode
 

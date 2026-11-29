@@ -18,10 +18,10 @@ Conditional knowledge: call when the task depends on versioned platform behaviou
 | Routed project standard | `standards` | `name="<rule stem>"` (`anti-patterns`, `dev-standards-architecture`); `query=` searches the collection; no args = catalogue — never `docsearch` for a standard |
 | On-disk XML format | `formatspec` | `name=` / `query=` |
 | БСП reusable API | `ssl_search` | `query` (exact symbol or Russian description), `limit=5`, `detail="compact"`; fetch one hit with `doc_id`, `detail="full"` |
-| ITS standard | `its_help` → `fetch_its` | `query` → `id` for **every** document relied on |
+| ITS standard | `its_help` → `fetch_its` | `query` → `id` for **every** document relied on; read on with `offset` = `page.next_offset` while `page.has_more` |
 | Version-specific docs | `search_1c_documentation` | `query`, `version="v8.3.25"`; changes between versions — `diff_1c_documentation_versions` |
 | Typical-configuration docs | `config_help` | `query` |
-| Project help articles | `helpsearch` (code) | `query`, `limit`, `grep` |
+| Project help articles | `helpsearch` (code) | `query`, `limit` |
 
 There is no `corpus` argument on the docs server; `scope` never reaches `standards` / `formatspec`.
 

@@ -8,48 +8,24 @@ Four kinds of content behind **four** tools. They are not interchangeable, and t
 |---|---|---|
 | **docsearch** | Platform **syntax reference** + platform **prose** (guides, glossary, query-language book), hybrid vector + BM25 | Find built-in functions by description, look up platform features when the exact name is unknown |
 | **docinfo** | The same two, by exact name | Documentation for a known name (`"ТаблицаЗначений"`, `"Массив.Найти"`, `"Запрос"`) |
-| **standards** | The project's **development standards** (`1c-standards` collection) — the routed rules of `content/rules/` | Retrieve a routed standard before writing or reviewing code — canon: `content/rules/help-corpus-retrieval.md` |
+| **standards** | The project's **development standards** (`1c-standards` collection) — the routed rules of `content/rules/` — and analyzer-diagnostic cards | Retrieve a routed standard before writing or reviewing code — canon: `content/rules/help-corpus-retrieval.md`. `query=` searches standards and diagnostic cards; `name=<BSL LS key \| bslls:… \| EDT check id>` explains that diagnostic code (wrong vs right code, the ITS standard). ACC/АПК codes are not covered |
 | **formatspec** | 1C **file-format specifications** — on-disk XML of forms, roles, DCS schemas, spreadsheet documents, extensions | Authoring or debugging metadata XML by hand; next to `metadata-xml-workarounds.md` and the `1c-metadata-manage` skill |
 
 ## Parameters
 
-`docsearch(query)` and `docinfo(name)` take the same optional set: `top_k`, `doc_type` (`method` \| `property` \| `constructor` \| `event` \| `object` \| `type` \| `structure` \| `other`), `scope` (`syntax` \| `docs` \| `all`), `max_chars`, `max_items`, `detail_level` (`detailed` \| `compact`), `cursor`, `diagnostics=false`.
+Arguments are in each tool's schema. The collection call forms (catalogue, `name=`, `query=`), naming and paging of `standards` are in `content/rules/help-corpus-retrieval.md`; `formatspec` works the same way over the format specifications.
 
-`standards` and `formatspec` are **collection tools** with three call forms each — no args = the catalogue, `name=` = one document entire, `query=` = search inside that collection only — plus `max_chars`, `max_items`, `detail_level`, `cursor`, `diagnostics=false`.
+- **There is no `corpus` argument on any tool of this server, and `scope` does not reach the collections.** A `corpus` argument is an unknown-argument error and the guessed-parameter defect of `mcp-policy.md → C.4`; `docsearch(scope="all")` still searches only the syntax reference and the prose.
+- **Returned identifiers are opaque.** Copy `doc_id` and cursors exactly; never build them from names, paths or call expressions.
 
-```
-standards()                          # catalogue of standards with their declared descriptions
-standards(name="anti-patterns")     # that standard, entire (short name, returned doc_id, or title)
-standards(query="именование ролей")  # search inside the standards only
+## Response contract 4.1
 
-formatspec()                         # catalogue of format specifications
-formatspec(name="1c-form-spec")      # that specification, entire
-formatspec(query="реквизиты формы")  # search inside the specifications only
-```
-
-- **There is no `corpus` argument on any tool of this server.** Passing one is an unknown-argument error and the guessed-parameter defect of `mcp-policy.md → C.4`.
-- **`scope` does not reach the collections.** `standards` and `formatspec` are the only routes to them; `docsearch(scope="all")` still searches only the syntax reference and the prose.
-- **Documents are paged, not cut.** A document over `max_chars` returns `collection.parts` and `next_cursor`; continue until you have what you need. A first page is not the whole standard.
-- **Returned identifiers are opaque.** Copy `doc_id` and cursors exactly; do not manufacture them from names, paths, or call expressions.
-- **Routed standards are retrieved through MCP only.** No repository URL or local-body fallback; if unavailable, continue independent work and leave dependent requirements unverified under `content/rules/help-corpus-retrieval.md → When the server is not exposed`.
-
-## Response contract 4.0
-
-- Read `outcome` first: `ok`, `not_found`, `unavailable`, or `error`. `not_found` is a successful absence of an answer; do not loop on it.
-- `top_k` limits the result set counted by `total`; `max_items` limits one page of that set. Continue with the opaque `next_cursor` and the same arguments.
-- `detail_level="detailed"` returns a document prefix. `compact` returns up to **four** query-relevant snippets in document order.
-- A result owns the only `score`. `snippet_count` is omitted for a complete hit; on a partial hit it is the total available snippet count and is therefore greater than `len(snippets)`. The removed per-result `truncated` flag must not be expected.
-- Citation fields are conditional: `source`, `doc_type`, `name`/`object_name` and similar fields are omitted when another field already determines them. A single-corpus response carries `corpus` at envelope level; mixed results carry it in each citation.
-- Leave `diagnostics=false` for normal retrieval. The slim response omits lanes, fusion, relevance, detail-level machinery and per-result lane scores; common `filter` remains, and `status` appears whenever the index is not ready. `diagnostics=true` adds retrieval details. Threshold entries name their measured `field`, and relevance reports distinguish `admitted`, `rejected`, `cleared`, `best` and `closest`.
-- The current source contract is `schema_version: "4.0"`, but a published image may still report `2.1`. Follow the actual tool schema and response of the connected image rather than assuming source-only 4.0 fields.
+Envelope `schema_version: "4.1"`. Read `outcome` first; `not_found` is a finished answer, not a failure — do not retry it. Follow `next_cursor` with the same arguments when you need the rest.
 
 ## Notes
 
-- **Prefer `docinfo` for known names** — exact lookup is faster and more precise than semantic search.
-- **`docsearch` is for fuzzy / semantic search** when the exact name is unknown.
-- **Prefer `standards(name=…)` over `standards(query=…)`** when you know which rule governs — these rules are written to be read whole, and one call gets the whole rule.
-- When verifying a platform method / type during writing or review — always cross-check against the documentation; functions and signatures change between platform versions.
-- `outcome: "not_found"` is a finished answer, not an error: the call succeeded and the documentation has no entry. Do not retry it as if it failed.
+- **Verify every platform method / type you write or review against the documentation** — signatures and availability change between platform versions. A reference-page citation carries `since` (the platform version) and `availability` (the environments) at both detail levels: check them against the target version / `РежимСовместимости` and the execution context.
+- **An ambiguous name** makes `docinfo` answer `resolution.status: "ambiguous"` with candidates instead of a page, each stating since when and where it is usable; pick by them and re-ask with the object or signature qualified.
 
 ## Platform capability discovery
 

@@ -17,7 +17,7 @@ Select BSL validators from the depth table in `content/rules/verification-policy
 | 1 Syntax — text (fallback) | `syntaxcheck` | `code` — only when the file tool is not exposed or the fragment has no file yet; confirm by path once written |
 | 2 Logic & performance | `check_1c_code` | exactly one of `code` or `files` (list of saved paths under the declared workspace roots) |
 | 3 Style & ITS | `review_1c_code` | same shape as `check_1c_code` |
-| 5 Metadata XML | `verify_xml` | `xml_content`, `object_type` (`Справочник`, `Документ`, `Форма`, `Роль`, `СКД`, `Макет`) |
+| 5 Metadata XML | `verify_xml` | `xml_content`, `object_type` = the file's kind (descriptor — its type; `Форма`, `СКД`, `Макет`, `ПраваРоли` for `Rights.xml`) |
 
 `syntaxcheck` and `syntaxcheck_file` are one validator for budgeting. Never feed syntax-broken code to the AI validators.
 
@@ -33,7 +33,7 @@ Select BSL validators from the depth table in `content/rules/verification-policy
 ## Reading the answers
 
 - Blocking: any `error` from syntax; `critical` / `error` from check; `error` from review; a logic, data-integrity, security, transaction or performance defect named by the validator. Style noise never starts another AI pass.
-- `provenance.index` on a syntax answer says what a clean report proves: `absent` / `building` / `failed` = syntax and local rules only; `ready` = cross-module resolution included. Read it, never wait for it.
+- `provenance` on a syntax answer says what a clean report proves: cross-module resolution only with `index: ready` and `cross_module_checks: ran`, otherwise syntax and local rules only. Read it, never wait for it.
 - Guard against silent-clean failures (unparsed file fragments, suspiciously empty response after a transport blip → one sentinel check per session) and isolated CFE dumps (unresolved calls to base-configuration modules are *base-context unresolved*, verified via Gate 6 rather than "fixed").
 - A check of a large module may run for minutes; the server retries transport failures itself — do not resend.
 - A module larger than the server input limit (`ONEC_AI_INPUT_MAX_LENGTH`) is cut: `check_1c_code` / `review_1c_code` see only its beginning (a 5 108-line module: lines 1–2398; the answer flags it, `checks` → `partial`, an older server does not warn) and have no line-range argument — only `syntaxcheck_file` has `lines`. For such a module run `syntaxcheck_file` on the whole file (or on the changed ranges via `lines`), and give the AI validators a fragment: copy the changed methods into a throw-away `.bsl` file inside a declared workspace root (outside the committed sources, deleted afterwards) and pass its path in `files`. Findings about methods outside the fragment ("undefined method") are artifacts of the cut; the fragment also says nothing about cross-module context, so name that in the `Risk:` line.

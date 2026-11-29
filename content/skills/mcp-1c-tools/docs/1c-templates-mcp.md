@@ -4,18 +4,14 @@ Code template library (`templatesearch`) and project vector memory (`remember` /
 
 > Load this file only if `1c-templates-mcp` is actually available in the current session. The expanded catalogue below is published in the current images (since 27.09.2026); older images expose an older surface. `tools/list` is authoritative.
 
+Tool arguments and results are in the schema. Only two tools are gated, and absent from the schema when not exposed:
+
 | Tool | Parameters | Purpose | When to use |
 |---|---|---|---|
-| **templatesearch** | `query` | Hybrid search (semantic + fulltext) over the code-template library (2000+ entries) of ready-made solution patterns | Find architectural patterns and implementation examples **before** writing code; pass `query` per *Query formulation (`templatesearch`) only* below |
-| **list_templates** | `limit=50`, `offset=0` | Bounded catalogue page without source code; follow `next_offset` until `null` | Browse the library without an unbounded payload |
-| **get_template** | `template_id` | Full template body by ID | Fetch code for a catalogue/search hit |
-| **recall** | `query` | Vector search over saved notes | At the start of any non-trivial task — recall earlier corrections, decisions, and project-specific quirks |
-| **plugin_state** | none | Plugin hooks/tables, errors and derived-index fingerprint | Diagnose extensions without mutating the server |
 | **add_template** | `description`, `code` (both ≥ 10 chars) | Persist and index a template | Conditional mutation; only on an explicit request |
-| **remember** | `content` (≥ 5 chars) | Save a free-form note to project memory (vector-indexed) | Always registered; persist a durable project fact without an operator token |
 | **plugin_reload** | none | Atomically reload plugins | Conditional live mutation; only on an explicit operator request |
 
-`remember` is always registered on the current server, independently of `MCP_ENABLE_WRITE_TOOLS` and `MCP_OPERATOR_TOKEN`, and needs no `Authorization` header. It still validates note content. Only `add_template` and `plugin_reload` are gated: they are registered when `MCP_ENABLE_WRITE_TOOLS=true` and a valid `MCP_OPERATOR_TOKEN` is configured, and their calls require the matching bearer header in the MCP client configuration. A gated call without that header returns `mutation_auth_required`; do not retry blindly or expose the token in output. `plugin_reload` changes live behavior and can invalidate derived indexes, so routine searches must never invoke it.
+They are registered only when `MCP_ENABLE_WRITE_TOOLS=true` and a valid `MCP_OPERATOR_TOKEN` is configured, and their calls require the matching bearer header in the MCP client configuration. A gated call without that header returns `mutation_auth_required`; do not retry blindly or expose the token in output. `plugin_reload` changes live behavior and can invalidate derived indexes, so routine searches must never invoke it.
 
 ## Query formulation (`templatesearch` only)
 
@@ -67,7 +63,7 @@ When **`templatesearch`** returns a template that matches the task (same goal: e
 
 The obligation is scoped to **goal-matching** templates only. Vector search always returns *something* — irrelevant hits need no analysis, no justification, no per-candidate reporting. Scan the top results for a goal match and move on.
 
-1. **Match found → copy-then-adapt.** Start the draft by **pasting the template body** (query / code), then edit it toward the task. Do not write a fresh draft «по мотивам»: if the delivered query / code shares no recognizable structure with the template you built on (temp-table chain, join order, algorithm skeleton, platform API calls), the delivery is defective — redo it from the template. In the final answer, name the base in one line: `Template: <short name> — used as base`.
+1. **Match found → copy-then-adapt.** A search card's code is cut at 3 KB, marked `[templatesearch/truncated:<id>]`; on such a card call `get_template(template_id=<id>)` first. Start the draft by **pasting the template body** (query / code), then edit it toward the task. Do not write a fresh draft «по мотивам»: if the delivered query / code shares no recognizable structure with the template you built on (temp-table chain, join order, algorithm skeleton, platform API calls), the delivery is defective — redo it from the template. In the final answer, name the base in one line: `Template: <short name> — used as base`.
 2. **No match → one short note.** «Подходящего шаблона не нашлось» (item 4 above) is enough; do not enumerate or critique the non-matching candidates.
 3. **Rejecting a goal-matching template needs a narrow, nameable reason.** Exactly three are valid:
    - a platform-version / `РежимСовместимости` incompatibility confirmed by docs;
@@ -107,7 +103,6 @@ The obligation is scoped to **goal-matching** templates only. Vector search alwa
 
 - Before calling `remember`, confirm that the tool is exposed; do not require an operator token or Authorization pre-flight. The connected surface and actual answer govern compatibility with older deployments: if the tool is absent or the call returns `mutation_auth_required`, use the documented memory fallback instead of looping or assuming the current server requires authentication.
 - Write in English, one self-contained fact per note, preserving original 1C identifiers and affected object / module names as-is.
-- A `stored=true` / `index_pending=true` answer with an `id` is already durable even if `success=false`; indexing is pending, so do not repeat the write or create a fallback copy.
 - Do not save secrets or PII.
 - What to save, when to call `recall` / `remember`, the two hard gates (recall-first, correction-capture) and the `Memory:` line are owned by `content/rules/project-memory.md`; standing working conditions («I am benchmarking you», «objects from the task may not exist») are saved in the same turn like any correction.
 
@@ -115,4 +110,4 @@ The obligation is scoped to **goal-matching** templates only. Vector search alwa
 
 ## Availability check
 
-Check each capability separately. Template search is available when `templatesearch` is exposed. Memory read is available when `recall` is exposed. An exposed `remember` can be called without a token pre-flight; confirm persistence from its actual write result. The mere presence of `1c-templates-mcp` in `mcp-servers.json` proves none of these. For older deployments, follow the exposed schema and actual response. If `recall` fails, or `remember` is absent or definitively rejects the write, switch the affected operation to memory fallback mode (`content/rules/project-memory.md → Availability and fallback`). A timeout or ambiguous write is unconfirmed and must be reconciled before another write.
+Check each capability separately. Template search is available when `templatesearch` is exposed. A failed call is an MCP tool error (`isError: true`). `index_unavailable`, `empty_index` and `degraded_no_match` come back as ordinary results (`[templatesearch/empty:<reason>]`) yet mean the lane did not answer: report the template check as not done, never as «no template exists». Memory read is available when `recall` is exposed. An exposed `remember` can be called without a token pre-flight; confirm persistence from its actual write result. The mere presence of `1c-templates-mcp` in `mcp-servers.json` proves none of these. For older deployments, follow the exposed schema and actual response. If `recall` fails, or `remember` is absent or definitively rejects the write, switch the affected operation to memory fallback mode (`content/rules/project-memory.md → Availability and fallback`). A timeout or ambiguous write is unconfirmed and must be reconciled before another write.

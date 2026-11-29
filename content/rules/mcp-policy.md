@@ -34,7 +34,7 @@ Load `content/rules/tool-policy.md` before selecting a provider; it owns `TOOL_*
 1. **Every call adds information** that is not already in the collected context; «just to be safe» is not a reason. **No-change repeats:** the same search, validator input or file against the same unchanged state is forbidden; repeat only when parameters change substantially, the state changed (edit, generation, resumed session, user edit), or freshness matters before a destructive action / final verification. Independent opening calls (memory recall, `templatesearch`, first index search) go out as one parallel batch.
 2. **Tune each query to the tool's schema** before calling a parameter-rich tool (`search_type`, `detail_level`, `object_type`, `direction`, `depth`, `names_only`, `exact`, `top_k`, `project_name`); on a miss reformulate once before switching tools. Call quality never relaxes the obligation to call.
 3. **Prefer structural tools over manual grep** — `search_function`, `get_module_structure`, `get_method_call_hierarchy` before substring search (`content/rules/mcp-first-search.md → Full-file Read — fragment first`).
-4. **Argument names come from the operation skill**, never from intuition: `content/skills/1c-code-search`, `1c-meta-info`, `1c-impact`, `1c-form-inspect`, `1c-validate`, `1c-platform-help`, `1c-templates-memory`, `1c-live-ib` (`SKILL.md` each). A tool named there needs no schema fetch; fetch a schema (`get_graph_tool_schema` and the like) at most once per tool per session, only for a tool no skill names or after a schema rejection. `list_graph_projects` once per session.
+4. **Argument names come from the operation skill**, never from intuition: `content/skills/1c-code-search`, `1c-meta-info`, `1c-impact`, `1c-form-inspect`, `1c-validate`, `1c-platform-help`, `1c-templates-memory`, `1c-live-ib` (`SKILL.md` each). A tool named there needs no schema fetch; fetch a schema (`get_graph_tool_schema` and the like) at most once per tool per session, only for a tool no skill names, after a schema rejection, or for graph `details`. `list_graph_projects` once per session.
 5. **A server answer maps to an action by its code, not by prose.** The table is the whole recovery strategy; confirming the same gap through sibling tools is blind chaining (`content/rules/mcp-first-search.md → Hard rule 3`).
 
 #### C. Server answers → actions
@@ -43,20 +43,19 @@ Load `content/rules/tool-policy.md` before selecting a provider; it owns `TOOL_*
 |---|---|---|
 | `Missing required argument` / `Unexpected keyword argument` / `invalid_argument` naming a parameter | all | Re-read the argument table of the operation skill, retry **once** with the corrected name; never a second alias guess |
 | `invalid_argument` naming a missing template / index / operation | graph | The lane is closed for this session: take the documented fallback in one step (`1c-meta-info`, `1c-impact`) |
-| `lane_disabled`, a tool absent from `tools/list`, `degraded: true` | graph | Closed lane: change lanes, do not rephrase; `list_graph_capabilities` once if the state is unclear |
+| `lane_disabled`, a tool absent from `tools/list`, `degraded: true`; `token_rejected`, `budget_exceeded`, `no_active_tariff` | graph, checker | Closed lane: change lanes or degrade, do not rephrase; its check is «not done»; `list_graph_capabilities` once if the graph state is unclear |
 | `tabular_part_columns_not_indexed`, `form_not_indexed` warnings | graph, code | One call to the named fallback (`get_metadata_details(..., sections="tabular_parts")`, `search_forms`); no further graph attempts |
-| `timeout` (`error.code`) | graph, checker | Do not resend: narrow the query, lower `max_items`, or switch to a structural tool; a first-call `fetch failed` is a transport reconnect — repeat that one call once |
+| `timeout`, `insufficient_budget`; checker `error` codes | graph, checker | Do not resend: narrow the call or switch to a structural tool; a first-call `fetch failed` or HTTP 404 `Session not found` is a reconnect — repeat that call once |
 | `not_found`, `outcome: "not_found"`, empty `items` with a ready generation | docs, ssl, graph, code | A finished negative answer: reformulate once if wording can help, then the next lane; with no freshness evidence report «inconclusive», not «absent» |
-| `ambiguous_name` with candidates | ssl, docs | Refine by signature or fetch the intended `doc_id`; never pick an overload silently |
-| `stale_cursor`, `invalid_cursor` | ssl, graph | Restart that search without the cursor, keeping the same verified scope and query; do not mix pages from different generations |
-| `stale_generation` | graph | Restart without the obsolete `generation` and cursor, keeping the verified `project_id` and query; read the active generation and discard old pages |
-| `source_refresh.drift` is set, including with tasks `completed` | graph | The graph lags behind its export. Use current source or another verified index; do not claim freshness or force a refresh as search recovery |
-| `ingestion_busy`, `refresh_in_progress` | graph administration | No new refresh was started. Report the busy state; do not loop or launch a competing writer |
+| `ambiguous_name`, `resolution.status` / `data.status` = `ambiguous` with candidates | ssl, docs, graph | Not negative: refine by signature, fetch the intended `doc_id` or re-run with its `node_id`; never pick silently |
+| `stale_cursor`, `invalid_cursor`, `stale_plugin_epoch`, `stale_generation` | ssl, docs, graph | Restart without the cursor and an obsolete `generation`, keeping the verified `project_id` and query; never mix pages of two generations |
+| `source_refresh.drift` is set, including with tasks `completed` | graph | The graph lags behind its export: use current source or another verified index; never claim freshness or force a refresh as search recovery |
+| `ingestion_busy`, `refresh_in_progress` | graph administration | No refresh was started: report it; no loop, no competing writer |
 | `truncated: true`, `exhaustive: false`, `next_cursor` | all paged tools | Continue paging with identical arguments before any exhaustive claim |
-| `project_not_registered`, `refresh_capability_unavailable` | graph | Operator matter: report, do not register projects or force refreshes from the agent |
-| `mutation_auth_required` | templates | For gated `add_template` / `plugin_reload`, repair the operator connection; never print tokens or retry blindly. Current `remember` is ungated; if an older deployment rejects it, record that observed contract and use the memory fallback |
-| `provenance.index` = `absent` / `building` / `failed` | syntax | Read the boundary (syntax and local rules only); never wait, restart or reconfigure |
-| `status: invalid` with `errors` | code `verify_xml` | Fix the XML, one confirming `verify_xml` |
-| Blocking `error` / `critical` from a validator | syntax, checker | Fix, then the confirmation budget of `verification-policy.md`; after the budget the gate failed and the artifact is unverified |
-| HTTP 401 / 403, tools not exposed | data, any | The server is unavailable in this session: say so once, use the documented degradation, never synthesise its output |
-| Untyped prose error | any | Treat as `timeout`-class: one reformulation, then the next lane, and name the text in the delivery |
+| `project_not_registered`, `refresh_capability_unavailable` | graph | Operator matter: report; never register or refresh from the agent |
+| `mutation_auth_required` | templates | For gated `add_template` / `plugin_reload`, repair the operator connection; never print tokens or retry blindly. `remember` is ungated; an older deployment's refusal → memory fallback |
+| `provenance.index` ≠ `ready` or `provenance.cross_module_checks` ≠ `ran` | syntax | Syntax and local rules only, no cross-module evidence; never wait, restart or reconfigure |
+| `data.status`: `invalid` / `error` with `reason` | code `verify_xml` | `invalid`: fix, one confirming run; `reason`: not checked, unavailable for Gate 5 (cases — code server doc) |
+| Blocking `error` / `critical` from a validator | syntax, checker | Fix within the confirmation budget of `verification-policy.md`; budget spent = gate failed, artifact unverified |
+| HTTP 401 / 403, tools not exposed | data, any | Unavailable this session: say so once, degrade as documented, never synthesise its output |
+| Untyped prose error, `tool_error` | any | Treat as `timeout`-class: one reformulation, then the next lane, and name the text in the delivery |

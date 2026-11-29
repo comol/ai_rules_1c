@@ -17,7 +17,8 @@ Read-only. Creating or editing `Form.xml` is the `1c-metadata-manage` skill (`do
 | Element tree, bindings, commands, handlers | `inspect_form_layout` (code) | `object_name`, `form_name=""` (empty = default form) |
 | Form artifact with provenance | `get_form_artifact` (code) | `object_name`, `form_name` or `artifact_id`, `include_ranges=true` |
 | Graph view of a form | `get_form_structure` / `find_form_links` (graph) | Required `form_name`, optional `object_name`, `form_kind="any"` (`managed` / `ordinary` / `any`); explicit resolved `project_id` |
-| XML rules of the target | `get_xsd_schema` (code) | `object_type="Форма"` (also `Справочник`, `Документ`, `Роль`, `СКД`, `Макет`; English aliases accepted) |
+| Why an item is hidden, disabled or read-only | `get_form_structure` (graph) | `form_name`, `object_name`, `element="<item>"` — one item per reason: `property`, `functional_option`, `conditional_appearance`, `code` |
+| XML rules of the target | `get_xsd_schema` (code) | `object_type` = the file's kind: `Форма` for `Form.xml`, the object's type for its descriptor, `СКД` / `Макет` for a template (English aliases accepted) |
 | On-disk format specification | `formatspec` (docs) | `name="1c-form-spec"` or `query="реквизиты формы"` |
 
 Graph form tools use names, not `form_ref`. Keep the returned base `project_id` bound to the current roots and verify the relevant layer (`content/rules/multi-contour-search.md`). `find_form_links` resolves event/command handlers in that form's own module; an identically named routine elsewhere is not the handler.

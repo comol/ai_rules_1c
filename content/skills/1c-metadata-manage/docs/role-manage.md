@@ -311,7 +311,7 @@ Roles/
 1c-role-info -RightsPath <src>/Roles/<Name>/Ext/Rights.xml  — analyze before / after a change
 ```
 
-MCP evidence set (`content/rules/tooling-playbooks.md`): `get_xsd_schema` / `verify_xml` with `object_type="Роль"`.
+MCP evidence set (`content/rules/tooling-playbooks.md`): `get_xsd_schema` / `verify_xml` with `object_type="Роль"` for the role descriptor and `"ПраваРоли"` for `Ext/Rights.xml`.
 
 ---
 

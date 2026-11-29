@@ -19,7 +19,9 @@ Graph object lookups accept qualified names such as `Справочник.Кон
 
 | Need | Call | Arguments |
 |---|---|---|
-| Passport of a known object | `get_object_dossier` (graph) | `object_name`, optional `sections` as a list of `structure`, `forms`, `subscriptions`, `roles`, `dependencies`, `code`, `business_info` |
+| Passport of a known object | `get_object_dossier` (graph) | `object_name`, optional `sections` as a list of `structure`, `forms`, `subscriptions`, `roles`, `dependencies`, `code`, `business_info`, `virtual_tables` (field names of `.Остатки`, `.СрезПоследних`… before a register query), `reading_order`; `event="write" \| "posting"` or `module` alone returns only that part |
+| Do these objects / attributes / tabular parts / columns exist | `check_metadata_paths` (graph) | `paths=["Справочник.Контрагенты.Реквизит.ИНН", …]` (up to 100); `unknown` is not absent; with extension layers pass `project_name`, otherwise nothing is reported absent |
+| Predefined items, chart-of-accounts code | `find_predefined_values` (graph) | `object_name`, `name`, `code` (exact account code incl. subaccounts), `is_folder`, `depth` |
 | Header attributes, properties, predefined | `get_metadata_details` (code) | `object_name`, `sections="attributes,tabular_parts,properties,predefined"`, `detail_level="outline" \| "full"`, `max_items`, `cursor`, `include_provenance=false` |
 | Tabular-part **columns** | `get_metadata_details` (code) | `sections="tabular_parts"` or `tabular_part="<name>"` — current graph generations can include columns; `tabular_part_columns_not_indexed` on an older/incomplete generation routes here in one step |
 | Objects by category / structure | `search_metadata` (graph) | `query` = JSON operation, e.g. `{"operation":"list_objects_by_category","category_name":"Документы"}` |
