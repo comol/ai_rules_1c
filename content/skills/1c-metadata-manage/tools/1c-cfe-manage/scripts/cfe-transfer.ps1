@@ -1,5 +1,6 @@
-﻿# cfe-transfer v1.61 — Transfer of 1C configuration extension (CFE) changes into the main configuration: check and transfer
+﻿# cfe-transfer v1.62 — Transfer of 1C configuration extension (CFE) changes into the main configuration: check and transfer
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
+# Local (2026-11-29): the nested validator launches start with -ExecutionPolicy Bypass.
 # Local: .dev.env SUPPORT_GUARD and NEW_OBJECT_POSITION take precedence over
 #        .v8-project.json; Get-SupportInfo fails closed on unreadable
 #        Ext/ParentConfigurations.bin; sibling validators resolve under the
@@ -5764,12 +5765,12 @@ function Write-MetadataPackage($entry, $plan, $packages, [string]$expectedRegist
 				if ($errors.Count) { throw "validator: $($errors[0])" }
 			} elseif ($rel -match '^XDTOPackages/\w+/Ext/Package\.bin$') {
 				$validator = Join-Path $PSScriptRoot '../../1c-xdto-manage/scripts/xdto-validate.ps1'
-				$out = & $script:psExe -NoProfile -File $validator -PackagePath (Join-Path $stage $rel) -ConfigDir $stage 2>&1
+				$out = & $script:psExe -NoProfile -ExecutionPolicy Bypass -File $validator -PackagePath (Join-Path $stage $rel) -ConfigDir $stage 2>&1
 				if ($LASTEXITCODE -ne 0) { throw "xdto-validate failed: $($out -join ' ')" }
 			} elseif ($rel.EndsWith('/Ext/Template.xml')) {
 				$skill = if ($files[$rel].Skd) { 'skd-validate' } else { 'mxl-validate' }
 				$validator = Join-Path $PSScriptRoot "../../1c-$skill/scripts/$skill.ps1"
-				$out = & $script:psExe -NoProfile -File $validator -TemplatePath (Join-Path $stage $rel) 2>&1
+				$out = & $script:psExe -NoProfile -ExecutionPolicy Bypass -File $validator -TemplatePath (Join-Path $stage $rel) 2>&1
 				if ($LASTEXITCODE -ne 0) { throw "$skill failed: $($out -join ' ')" }
 			}
 		}
@@ -7238,7 +7239,7 @@ function Get-FormValidateErrors([string]$path, [string]$contextPath, [string]$mo
 	$validatorArgs = @('-FormPath', $path, '-MaxErrors', [string][int]::MaxValue)
 	if ($contextPath) { $validatorArgs += @('-ContextFormPath', $contextPath) }
 	if ($modulePath) { $validatorArgs += @('-ModulePath', $modulePath) }
-	$out = & $script:psExe -NoProfile -File $vs @validatorArgs 2>&1
+	$out = & $script:psExe -NoProfile -ExecutionPolicy Bypass -File $vs @validatorArgs 2>&1
 	$exitCode = $LASTEXITCODE
 	$errs = @()
 	$complete = $false
@@ -7593,7 +7594,7 @@ function Get-MdValidateErrors([string]$path, [string]$objType, [switch]$RequireR
 		'Role' { '-RightsPath'; [IO.Path]::ChangeExtension($path, $null); '-MaxErrors'; [int]::MaxValue }
 		default { '-ObjectPath'; $path }
 	}
-	$out = & $script:psExe -NoProfile -File $vs @args2 2>&1
+	$out = & $script:psExe -NoProfile -ExecutionPolicy Bypass -File $vs @args2 2>&1
 	$exitCode = $LASTEXITCODE
 	$errs = @()
 	$complete = $false
