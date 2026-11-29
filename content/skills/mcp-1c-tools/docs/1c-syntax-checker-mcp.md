@@ -43,7 +43,7 @@ A check without the index sees one module. The bundled `bsl-analyzer.toml` switc
 
 Only `ran` gives cross-module evidence; `syntaxcheck` (text) is always `not_run`, whatever `index` says. Never hold a check, loop on retries or restart / reconfigure the container to reach `ready` — the mode is optional and an operator decision. An index-answered call takes seconds and the first after `ready` longer: not a hang, do not re-issue it.
 
-In index mode unchanged typical modules can carry pre-existing findings (ZUP: 10 `MissedRequiredParameter`); findings outside the changed `lines` are reported, not fixed.
+In index mode unchanged typical modules can carry pre-existing findings (ZUP: 10 `MissedRequiredParameter`): outside the new code they are reported as follow-ups, not fixed, and do not block (`content/rules/verification-policy.md → Validator budget`).
 
 `provenance.platform_names` = `ready`: both tools checked platform names (methods/properties of a local created by `Новый`, system enumeration values, `Новый <Тип>`); `loading` / `unavailable`: not checked. The check is narrow — a clean report does not prove bare calls or members of other typed values. `provenance.compatibility_mode` set (e.g. `8.3.21`): names hidden by that mode or newer than it are flagged; `unknown` (code as text, an extension, arm64 analyzer 0.2.81): not checked.
 

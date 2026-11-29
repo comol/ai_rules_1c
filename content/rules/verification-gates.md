@@ -40,23 +40,23 @@ The gate descriptions below state the `full` behaviour — the strictest level. 
 
 - Run `syntaxcheck` on every touched `.bsl` module. No exceptions.
 - **Check the saved file, not pasted text.** Default is `syntaxcheck_file` by path (optionally narrowed with `lines`). Code text is a fallback only when the file tool is unexposed or the fragment has no file yet — once written, confirm by path.
-- Pass criterion: zero `error` items. `warning` items are reviewed in Gate 3.
+- Pass criterion: no `Blocker` / `Critical` / `Error` finding in the new code (`verification-policy.md → Validator budget`). Pre-existing findings on unchanged lines — an index-mode check of a typical module can carry them — are follow-ups: never fixed, never failing the gate. `warning` items are reviewed in Gate 3.
 - **`provenance.index` boundary:** without `index: ready` and `cross_module_checks: ran` (including any text-mode call), the index-only checks — unresolved calls, fields and query metadata, cross-module arguments and accessibility, extension interceptors — stay off, so Gate 1 proves syntax/local rules only and cross-module resolution stays for Gate 4 / IB checks. An index-less server still passes Gate 1 with no Risk line; never wait for `building`, infer mode from container names, or restart/reconfigure containers. Detail — `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md → Validation boundary`.
 - **Silent-clean sentinel & unparsed-file guard:** zero findings proves cleanliness only when the validator actually parsed the module against a live engine. If a file fails to parse cleanly, classify it as unparsed instead of treating cascading syntax noise as logic bugs. After a transport error, restart, or suspiciously empty response on a known-broken/non-trivial file, run one sentinel probe (a known standard via `standards(...)` or a known module via `syntaxcheck_file`) once per session — never report `clean` when the engine silently failed.
 - **Extension (CFE) base-config context:** validating an extension dump in isolation without its base configuration produces false `UnresolvedMethodCall` / `UnresolvedObject` diagnostics on base common modules and metadata. Confirm whether the active index/project pairs the extension with the base configuration; on an isolated CFE dump, classify unresolved base-config symbols as *base-context unresolved* (never "fix" valid calls to base modules) and verify applicability via Gate 6 (`/CheckCanApplyConfigurationExtensions`).
-- Retry budget — `verification-policy.md → Validator budget`: an `error` is blocking; after the fix obtain a clean confirming run on the changed module within that budget, otherwise Gate 1 fails. Gates 2 and 3 use the same policy with their own blocking severities.
+- Retry budget — `verification-policy.md → Validator budget`: a blocking finding in the new code needs a fix, then obtain a clean confirming run on the changed module within that budget, otherwise Gate 1 fails. Gates 2 and 3 use the same policy with their own blocking severities.
 
 ### Gate 2 — Logic & performance (`check_1c_code`)
 
 - Run on every touched module. Always after Gate 1 passes — never before, otherwise the AI checker drowns in syntax noise.
-- Pass criterion: no `critical` or `error` severity items.
+- Pass criterion: no `critical` or `error` severity items in the new code.
 - `warning` items: triage. Inside-scope warnings (introduced by your change) — fix. Pre-existing warnings outside your scope — leave alone (Surgical Changes).
 - AI non-determinism rule: if `check_1c_code` returns inconsistent results across runs on the **same** code, do not loop on it. Take the strictest result, fix what is fixable, document the rest.
 
 ### Gate 3 — Style & ITS compliance (`review_1c_code`)
 
 - Run on every touched module after Gate 2 passes.
-- Pass criterion: no `error` severity items.
+- Pass criterion: no `error` severity items in the new code.
 - `warning` items: same triage rule as Gate 2.
 - For specific warnings that are intentional and justified: add a `//BSLLS:<rule>` suppression with a 1-line explanation, per `standards(name="dev-standards-code-style") → "Formatting"`. Blanket suppressions without justification are forbidden.
 

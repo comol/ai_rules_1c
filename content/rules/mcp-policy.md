@@ -56,6 +56,6 @@ Load `content/rules/tool-policy.md` before selecting a provider; it owns `TOOL_*
 | `mutation_auth_required` | templates | For gated `add_template` / `plugin_reload`, repair the operator connection; never print tokens or retry blindly. `remember` is ungated; an older deployment's refusal → memory fallback |
 | `provenance.index` ≠ `ready` or `provenance.cross_module_checks` ≠ `ran` | syntax | Syntax and local rules only, no cross-module evidence; never wait, restart or reconfigure |
 | `data.status`: `invalid` / `error` with `reason` | code `verify_xml` | `invalid`: fix, one confirming run; `reason`: not checked, unavailable for Gate 5 (cases — code server doc) |
-| Blocking `error` / `critical` from a validator | syntax, checker | Fix within the confirmation budget of `verification-policy.md`; budget spent = gate failed, artifact unverified |
+| A blocking finding in the new code | syntax, checker | Fix within the confirmation budget of `verification-policy.md`; budget spent = gate failed, artifact unverified |
 | HTTP 401 / 403, tools not exposed | data, any | Unavailable this session: say so once, degrade as documented, never synthesise its output |
 | Untyped prose error, `tool_error` | any | Treat as `timeout`-class: one reformulation, then the next lane, and name the text in the delivery |
