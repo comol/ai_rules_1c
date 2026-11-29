@@ -1,4 +1,4 @@
-﻿# repo-ops v1.3 — 1C configuration repository (хранилище конфигурации) operations
+﻿# repo-ops v1.4 — 1C configuration repository (хранилище конфигурации) operations
 # Part of the 1c-repository-manage skill (1c-rules).
 # Conventions follow 1c-metadata-manage/tools/1c-db-ops (encoding fallback,
 # non-interactive launch, secret masking, exit-0 log-lie detection, /DumpResult).
@@ -10,6 +10,7 @@
 # a failure.
 # v1.3 (2026-11-25): -CommentFile, a 600 s default timeout for the operations that are safe
 # to repeat, short passwords masked by their key.
+# v1.4 (2026-11-29): the printed db-dump-xml command carries -ExecutionPolicy Bypass.
 <#
 .SYNOPSIS
     Операции с хранилищем конфигурации 1С в пакетном режиме Конфигуратора.
@@ -514,7 +515,7 @@ function Write-ReceivedObjects {
         Write-Host "Received objects list (one owner per line): $listPath" -ForegroundColor Yellow
         Write-Host "The source files of these objects are older than the infobase now. Re-export them BEFORE editing" -ForegroundColor Yellow
         Write-Host "(docs/repo-sdlc.md -> Source files follow the infobase); loading the old files reverts teammates' changes silently:" -ForegroundColor Yellow
-        Write-Host "  powershell -NoProfile -File `"$dumpScript`" $connArg -ConfigDir `"$exportDir`" -Mode Partial -ObjectsFile `"$listPath`""
+        Write-Host "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$dumpScript`" $connArg -ConfigDir `"$exportDir`" -Mode Partial -ObjectsFile `"$listPath`""
         Write-Host "  (or /getconfigfiles selected-object export with this list). Stop if a file to refresh carries local edits." -ForegroundColor Yellow
     }
     if (@($Received | Where-Object { ($_ -split '\.').Count -eq 1 }).Count -gt 0) {

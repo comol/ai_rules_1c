@@ -29,11 +29,11 @@ On macOS or Linux, use `pwsh -NoProfile -File` if PowerShell is installed. If it
 
 ```powershell
 # Plan only
-powershell.exe -NoProfile -File .\plugins\1c-rules\scripts\invoke-install.ps1 -Action ensure -Tool cursor -ProjectRoot . -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\plugins\1c-rules\scripts\invoke-install.ps1 -Action ensure -Tool cursor -ProjectRoot . -DryRun
 
 # Claude Code, this checkout
 claude --plugin-dir .\plugins\1c-rules
 
 # Support-guard hook
-powershell.exe -NoProfile -File .\tools\tests\support-guard-hook.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\tests\support-guard-hook.ps1
 ```

@@ -3,7 +3,7 @@
 One script drives every repository operation:
 
 ```powershell
-powershell -NoProfile -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-ops.ps1" -Operation <op> [parameters]
+powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-ops.ps1" -Operation <op> [parameters]
 ```
 
 Connection defaults come from `.dev.env` (`PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `IB_USER`, `IB_PASSWORD`, `REPOSITORY_PATH`, `REPOSITORY_USER`, `REPOSITORY_PASSWORD`); explicit script parameters override them. A relative infobase path is anchored at the `.dev.env` directory. Repository operations always run through the Designer (`1cv8.exe`) — `ibcmd` has no repository mode, and the script refuses it.
@@ -111,7 +111,7 @@ Unbind (`/ConfigurationRepositoryUnbindCfg`) is **not** an operation of this scr
 `lock -Revised`, `update` and `unlock -Force` silently bring newer versions into the infobase. The script then prints `[warning] … objects received from the repository`, saves the owner objects one per line to `%TEMP%\1c-repo-reports\received-<stamp>.txt` and prints the ready export command:
 
 ```powershell
-powershell -NoProfile -File "<skills>/1c-metadata-manage/tools/1c-db-ops/scripts/db-dump-xml.ps1" -InfoBasePath "<ib>" -ConfigDir "<EXPORT_PATH>" -Mode Partial -ObjectsFile "<list>"
+powershell -NoProfile -ExecutionPolicy Bypass -File "<skills>/1c-metadata-manage/tools/1c-db-ops/scripts/db-dump-xml.ps1" -InfoBasePath "<ib>" -ConfigDir "<EXPORT_PATH>" -Mode Partial -ObjectsFile "<list>"
 ```
 
 Run it (or the `/getconfigfiles` selected-object export with that list) **before** editing those files, and stop first if a file to refresh carries local edits ([repo-sdlc.md → Source files follow the infobase](repo-sdlc.md#source-files-follow-the-infobase)). A received root is not exportable by name — use the incremental `/loadfrom1cbase changes`.
@@ -156,6 +156,7 @@ Two identical failures in a row = stop and report; never loop the same failing c
 
 ## Changes
 
+- **2026-11-29 — repo-ops v1.4.** The `db-dump-xml` command that `update` prints after receiving objects, and the run examples here and in `SKILL.md`, carry `-ExecutionPolicy Bypass`: Windows PowerShell 5.1 with the default Restricted policy refuses a plain `-File` run ("running scripts is disabled on this system"), as in `1c-metadata-manage` since 2026-11-25.
 - **2026-11-25 — repo-ops v1.3.** `-CommentFile` (UTF-8 comment for `commit`); a 600 s default `-TimeoutSeconds` for `status` / `history` / `lock` / `unlock`; a password key value is masked in the printed command line at any length, and a short password no longer masks matching digits of the comment and paths. Read operations no longer need `REPOSITORY_PATH` in `.dev.env` (`SKILL.md → Activation`).
 - **2026-11-12 — repo-ops v1.2.** Checked against a live file repository on 8.3.27.2342 (two repository users, three infobases). Fixed: `diff` without `-Version` reads the head number first — it used to fail with «Не указана версия хранилища»; `unlock -Force` that leaves another user's lock in place exits `1` instead of `0` («Nothing was released»), and the plain unlock names the holder. Docs: unlock with local changes is refused, not "loses nothing"; a batch forced unlock does not release another user's lock even for an administrator; `diff` needs a bound infobase. Confirmed on the live repository as documented: `status` (`-NBegin -1` is exactly the head), `history` grouping, partial lock, "already yours", missing objects, empty list, `dump` / `update` with `-Version`, `status` / `history` / `dump` from an unbound infobase, and the doubled quote in a `commit` comment (`""` is stored as one quote; the former `\"` cut the comment at the quote). Regression cases added for the two fixes.
 - **2026-11-01 — repo-ops v1.1.** Ported from upstream `db-repo` (cc-1c-skills 478e7489, 33633aaf, 3e816d3e, 1eb565b1, 1c74843c, 4a49eea4; the skill itself is not vendored — it binds / unbinds infobases and administers repositories, which Safety invariants 5–6 forbid): line-by-line verdict per object for `lock` / `update` / `commit` / `unlock` (partial lock, silent "already yours", unlock no-op, "no new version", unbound-infobase check on `update`); root-only lock; owner substitution; received objects saved with a ready `db-dump-xml -ObjectsFile` command; connection hints that tell an unreachable `tcp://` server from missing or rejected credentials. Local additions: `/DumpResult` and `/DisableStartupMessages` on every launch, the `INFOBASE_ROLE=prod` refusal enforced by the script, a relative infobase path anchored at `.dev.env`, `PositionalBinding=$false`, a `trap` against a false exit `0`, a bounded output drain (no hang when a child keeps the pipes open). `-Objects` on `status` / `history` / `dump` is now refused instead of ignored. Kept as before: the double `-Force` gate, no whole-configuration operations, `diff`, `-TimeoutSeconds`, the freshness check of [repo-sdlc.md](repo-sdlc.md). Offline tests: `tools/tests/repo-ops-regression.ps1` (fake platform, sample logs from the platform's message texts); not yet verified against a live repository.

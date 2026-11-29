@@ -59,7 +59,7 @@ The prefix `skills/1c-repository-manage/...` is relative to the active tool's sk
 Run the script per the `powershell-windows` skill conventions:
 
 ```powershell
-powershell -NoProfile -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-ops.ps1" -Operation status
+powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-ops.ps1" -Operation status
 ```
 
 ## Reporting

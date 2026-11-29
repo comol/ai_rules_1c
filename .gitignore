@@ -2,3 +2,10 @@
 node_modules/
 __pycache__/
 tools/tests/evals/
+
+# Local tool settings of this checkout (Cursor MCP, Codex project config,
+# /checkupdates state); not part of the ruleset. Anchored: content/openspec-bundle
+# ships a tracked .cursor/ of its own.
+/.ai-rules.json
+/.codex/
+/.cursor/
