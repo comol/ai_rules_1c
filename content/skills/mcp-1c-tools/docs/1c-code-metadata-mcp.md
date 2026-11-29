@@ -66,4 +66,4 @@ Schemas are inferred from the indexed export and the extensions the server index
 
 ## Administration
 
-`reindex(force=true)` builds a fresh generation while the published one keeps serving; progress is in `stats()`. `plugin_reload` covers call-scoped plugins only — a derived-state change needs a new generation.
+`reindex(force=true)` builds a fresh generation while the published one keeps serving; progress is in `stats()`; `stats(explain=true)` adds `field_guide`, the meaning of every field — fetch it only when a field is unclear. `plugin_reload` covers call-scoped plugins only — a derived-state change needs a new generation.
