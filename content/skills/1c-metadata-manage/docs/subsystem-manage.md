@@ -68,7 +68,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `remove-child` | `"SubsystemName"` | Remove child subsystem |
 | `set-property` | `{"name":"prop","value":"val"}` | Change property (Synonym, IncludeInCommandInterface, etc.) |
 
-Operation names are case-insensitive (`Add-Content` works). Content items accept Russian and plural kinds (`Справочник.X`, `Catalogs.X`) and are normalised to `Catalog.X`.
+Operation names are case-insensitive (`Add-Content` works). Content items accept Russian and plural kinds (`Справочник.X`, `Catalogs.X`) and are normalised to `Catalog.X`. If an old or borrowed descriptor has no `<Content>`, `add-content` creates it as the last `Properties` child; `remove-content` only warns that each requested item is absent instead of failing.
 
 ---
 

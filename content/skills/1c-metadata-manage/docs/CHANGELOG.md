@@ -92,6 +92,19 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Upstream sync 2026-12-01 (8656a98, three PowerShell scripts)
+
+`cfe-borrow` v1.63 → **v1.67**, `cfe-patch-method` v2.16 → **v2.17**, and `subsystem-edit` receives upstream v1.31 (downstream **v1.32**, because that number was already used by the local validator-launch fix).
+
+- **Nested subsystems** (161f007, 1b56d16, ac5a3df): `cfe-borrow -Object Subsystem.A.Subsystem.B` (or the one-level shorthand `Subsystem.A.B`) borrows the chain at any depth, registers every parent and writes an empty `<Content/>` plus the `CommandInterface` / `Extended` property state from format 2.19. Re-borrow is idempotent. `-Check` / `-Actualize` discover nested adopted subsystems, follow source renames by UUID in parent-first batch order, update parent registrations and full path references in extension XML, and repair old subsystem shells. A duplicate source link or a move between parents is refused.
+- **File EOL** (161f007): `Build-PropertyStateXml` in both `cfe-borrow` and `cfe-patch-method` joins lines with the target file's EOL instead of `Environment.NewLine`.
+- **Single regex replacement** (8656a98): form rename and subsystem canon migration use an instance `Regex.Replace(..., count=1)`; the static overload's fourth argument is `RegexOptions`, not a replacement count.
+- **`subsystem-edit`** (76a6c6e): `add-content` creates a missing `<Content>` as the last `Properties` child; `remove-content` without `<Content>` warns for every absent item and does not fail.
+
+Local deltas kept: all documented `cfe-borrow` Configurator-shape deviations, `.dev.env` `NEW_OBJECT_POSITION`, Russian subobject kinds and missing-export failures; the `.dev.env` `SUPPORT_GUARD`, sibling-validator path / refusal / exit propagation and `-ExecutionPolicy Bypass` in `subsystem-edit`. Python changes and the upstream fixture tree are not vendored: this distribution has no Python ports of these three tools.
+
+Verified on the merged files: local `cfe-borrow-regression.ps1` 19/19, subsystem cases of `metadata-tools-regression.ps1` 2/2, `vendored-drift.ps1` 80 families / 581 copies with no undeclared drift or order violations; upstream PowerShell cases against the merged scripts: nested subsystems 9/9 (including the related `cfe-validate` case), `subsystem-edit/add-content-no-content` 1/1 and `cfe-patch-method/module-created-flag` 1/1.
+
 ### Local fix `2026-11-29` — nested validator runs pass `-ExecutionPolicy Bypass`
 
 `cfe-transfer` v1.61 → **v1.62**: the four staged-validator launches (package, template and the two object/form validator calls) now carry `-ExecutionPolicy Bypass`, like the other tools since the `2026-11-25` fix under cf-manage.md. `cfe-transfer` was vendored after that fix, so the static case of `tools/tests/metadata-tools-regression.ps1` failed on it. The run examples of `cfe-transfer`, `hygiene-check`, `form-decompile`, `meta-decompile` and `mxl-render`, also added after it, carry the flag too.
@@ -788,6 +801,9 @@ The PowerShell scripts under `tools/1c-skd-{compile,edit,info,validate}/scripts/
 
 ## subsystem-manage.md
 
+### Upstream sync 2026-12-01 (76a6c6e)
+
+`subsystem-edit` upstream v1.30 → v1.31, downstream v1.31 → **v1.32** (the downstream number advances because v1.31 was already assigned locally). `add-content` creates a missing `<Content>` as the last `Properties` child; `remove-content` without `<Content>` warns for every requested item and exits successfully. The `.dev.env` support guard and the sibling-validator contract stay local. The Python port is not vendored. The full combined sync note is under `cfe-manage.md`.
 
 ### Local fix `2026-11-25` — nested validator runs pass `-ExecutionPolicy Bypass`
 

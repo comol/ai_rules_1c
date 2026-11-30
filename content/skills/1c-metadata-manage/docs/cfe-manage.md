@@ -65,6 +65,7 @@ Pass `ConfigPath` explicitly; to find it, take `EXPORT_PATH` from `.dev.env` (th
 | Format | Borrows |
 |--------|---------|
 | `Type.Name` — `Catalog.X`, `CommonModule.Y`, `Document.Z` | the object, as a shell; every top-level metadata kind |
+| `Subsystem.A.Subsystem.B` (or `Subsystem.A.B` for one level) | a nested subsystem and all its parents, at any depth |
 | `Type.Name.Form.FormName` | a form of the object; the parent object is borrowed first when it is not yet |
 | `CommonForm.Name` | a common form **with its content** — the same rules as an object form (below) |
 | `Type.Name.<Kind>.<Name>` — `Attribute`, `TabularSection`, `Dimension`, `Resource`, `AddressingAttribute`, `AccountingFlag` | one subobject without a form |
@@ -73,6 +74,8 @@ Pass `ConfigPath` explicitly; to find it, take `EXPORT_PATH` from `.dev.env` (th
 Batch: `"Catalog.X ;; CommonModule.Y ;; Document.Z.Attribute.W"`. Every item is parsed and every subobject is looked up in the source **before anything is written**: an unknown type or kind, a kind the object type does not have (a `Dimension` of a document), or a missing subobject refuses the whole call and leaves the extension unchanged.
 
 Creates XML files with `ObjectBelonging=Adopted` and `ExtendedConfigurationObject`, adds to ChildObjects.
+
+A nested subsystem is written as `Subsystems/A/Subsystems/B.xml`; every parent is registered in its own `ChildObjects`. The borrowed subsystem starts with an empty `<Content/>`: add objects with `subsystem-edit add-content`. Re-borrow is idempotent. `-Check` / `-Actualize` also follow renamed nested subsystems by their source UUID, update parent registrations and full `Subsystem.A.Subsystem.B` references in extension XML; moving a subsystem to another parent is refused.
 
 ### Re-borrow keeps the uuid and updates declared properties
 
@@ -85,6 +88,7 @@ What is still only added, not rewritten: a module asked for with `-Module`, attr
 - **Extension `ChildObjects`** — a new entry goes after the last object of its kind (as Configurator appends a borrowed object), or by name with `NEW_OBJECT_POSITION=byName` in `.dev.env` (the same key `cf-edit` / `meta-compile` use; `.v8-project.json` `newObjectPosition` is only a fallback). A kind not yet present goes to its canonical place; `Subsystem`, `CommandGroup`, `CommonAttribute` and `Language` are never sorted by name.
 - **Object shells** — every container kind carries `<ChildObjects/>` (catalogs, documents, data processors, reports, document journals, HTTP / web services, subsystems, …; the source object decides), and `InternalInfo` has the full generated-type set of its kind: `Characteristic` for a chart of characteristic types, `ExtDimensionTypes` for a chart of accounts, the calculation-type sets, `RoutePointRef` for a business process, `Manager` for a sequence, filter criterion, settings storage, integration service or WS reference. Properties that standard fields depend on are carried: `Owners` (the owner objects are borrowed too), `InformationRegisterPeriodicity` / `WriteMode`, `LanguageCode` of a language, the `<Type>` of a defined type (with shells of its member objects).
 - **Document** — `Properties` end with an empty `<RegisterRecords/>` (local; the round-trip dump keeps it).
+- **Subsystem** — `Properties` end with an empty `<Content/>`; from format 2.19 `InternalInfo` marks `CommandInterface` as `Extended`. The source content is not copied. `-Actualize` repairs both elements in an older shell; inserted `PropertyState` blocks use the file's existing EOL.
 - **Subobject without a form** — `ExtendedConfigurationObject` is the source subobject's uuid; `<Type>` is the source `<Type>` with its own line layout. A bare `TabularSection.TS` comes with its generated types and **no columns** (add own columns with `meta-edit add-ts-attribute`); `TabularSection.TS.Attribute.A` brings the section with that column. The objects named in the type are borrowed as shells; nothing else cascades; object properties (`Hierarchical`, `CodeLength`, …) are not added. A borrowed tabular section of a chart of characteristic types, accounts or calculation types gets a `[WARN]`: the platform rejects own columns there on the database update (business processes and tasks accept them from 8.3.25). Extension code sees the source attributes without borrowing them; borrow them for a form of the extension (an own form sees only borrowed attributes — «Неверный путь к данным»).
 - **Modules (`-Module`)** — an empty `Ext/<Kind>.bsl`, and from format 2.19 the matching `<xr:PropertyState>` (`<Kind>` / `Extended`) in the object's `InternalInfo`. Below 2.19 the platform drops that element, so it is not written.
 - **Form metadata** `Forms/<Form>.xml` (`CommonForms/<Name>.xml` with a `<CommonForm>` root) — from format 2.19 `InternalInfo` carries the `Form` / `Extended` property state (block below). The uuid of an already borrowed form is kept.

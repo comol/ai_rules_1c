@@ -11,6 +11,7 @@ and travels with every copy of this skill, including installed ones
 - Pinned commit: `29a3a9e46c6ecaa6d2d2baf4c00b8a7dc511a89e` (2026-11-26)
 - PowerShell `skd-compile` and `skd-edit` scripts only: [`8c30363`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8c303630d5d08685e03a5b961bf137cae082ada3) (2026-11-29). Use this revision as the next merge base for these two scripts.
 - PowerShell `role-compile` and `role-edit` scripts only: [`44e9bbd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/44e9bbddda00dbb2e965a6a770221a50332c43cd) (2026-11-29). Use this revision as the next merge base for these two scripts.
+- PowerShell `cfe-borrow`, `cfe-patch-method` and `subsystem-edit` scripts only: [`8656a98`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8656a9885c5d7739b69c8016a48664194ffeab5b) (2026-11-30). Use this revision as the next merge base for these three scripts.
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
