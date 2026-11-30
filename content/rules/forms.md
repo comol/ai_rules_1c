@@ -15,6 +15,7 @@ This file is the **router** for managed-form work. Load it first, then load only
 | Task | Load |
 |---|---|
 | Design a form layout from scratch, or when requirements do not specify element placement | `standards(name="form-patterns")` |
+| Arrange or review visible groups, field order, captions and table widths | `content/skills/1c-form-design/SKILL.md` |
 | Create or structurally modify `Form.xml` | `forms-add.md` (`metadata-xml-workarounds.md` only for a hand edit under a skill exception) |
 | Programmatic modification of typical forms (element placement, fill checking, form commands) | `forms-add.md → Form-Presentation Rules` |
 | Add or rename form event handlers | `form-module.md → Adding Form Event Handlers` |
