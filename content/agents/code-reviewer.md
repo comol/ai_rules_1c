@@ -34,6 +34,8 @@ Tools — routing and parameters: `content/skills/mcp-1c-tools/SKILL.md`; entry 
 
 ## Review Checklist
 
+Use `content/rules/review-bsl-dcs.md` for the auditor and critic passes on BSL and СКД dataset queries. Apply the confidence policy below to the resulting findings and open questions.
+
 Before reporting findings, retrieve **`standards(name="review-defect-catalog")`** (or search specific cards via `standards(query="...")`) on `1C-docs-mcp` and check every candidate defect against its **Legitimate Form (Законная форма)** counter-signal — suppress false positives that match a legitimate form, and cite the card ID (e.g. `PERF-01`, `TXN-02`, `FORM-01`) for confirmed issues. Additional references: `standards(name="anti-patterns")` (code examples), `standards(name="dev-standards-code-style") §8 → "Internal Code Review After Each Edit"` and `"Quality Metrics"`. Keep 1C specifics in view: compilation directives, client-server boundaries, transaction/lock boundaries, SSL reuse, module regions.
 
 ## Confidence Scoring

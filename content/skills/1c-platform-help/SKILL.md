@@ -42,6 +42,10 @@ Before a custom implementation in a specialized domain (cryptography, СЛАУ, 
 
 ## Reading the answers
 
+For a БСП integration, establish the project's library version and caller (thin client, server, background job, etc.). Match the qualified name and signature in that version of the library. A semantic neighbour is only a lead. Read the matching card's **Доступность** and public interface documentation. If these leave a gap, inspect the same release's module properties and the region containing the declaration.
+
+For application code, choose an exported method whose public contract is confirmed by the library documentation or its `ПрограммныйИнтерфейс` region. An exported method in `СлужебныйПрограммныйИнтерфейс` is internal to the library. For a `ВызовСервера` module, distinguish the initiating client from the server executing the body and verify the method's contract separately. If the release, public contract or execution context cannot be confirmed, state which evidence is missing before suggesting a call. Attribution: [NOTICE](NOTICE.md).
+
 `outcome: "not_found"` on the docs server and `not_found` on SSL are finished answers, not retries; `ambiguous_name` on SSL returns candidates — refine by signature. Documents are paged (`next_cursor`), a first page is not the whole standard. Typed answers map to actions by code — `content/rules/mcp-policy.md → C. Server answers → actions`.
 
 Details: `content/skills/mcp-1c-tools/docs/1C-docs-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-ssl-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-check-mcp.md → Documentation & knowledge base`, `content/rules/help-corpus-retrieval.md`.

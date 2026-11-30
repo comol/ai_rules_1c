@@ -40,10 +40,12 @@ Load `content/rules/coding-standards.md` first; forms — `forms.md`; non-trivia
 
 ## Code Review
 
+For a review of BSL or a data composition schema (СКД) dataset query, use the two passes in `content/rules/review-bsl-dcs.md`. Select the checks below for the artifact under review.
+
 1. `search_code` → `codesearch` — pattern compliance.
 2. `trace_impact` → `graph_dependencies` — object-level impact; `trace_call_chain` → `get_method_call_hierarchy` — callers / callees.
 3. `metadatasearch` / `get_metadata_details` — metadata usage; `docinfo` / `docsearch` — method existence.
-4. Validator chain (`syntaxcheck` first — never feed syntax-broken code to the AI reviewers).
+4. For BSL, run the validator chain (`syntaxcheck` first — never feed syntax-broken code to the AI reviewers).
 5. `its_help` → `fetch_its` — ITS standards cross-check.
 
 ## Architecture Design
