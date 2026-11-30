@@ -642,6 +642,15 @@ The compile/decompile/info scripts (`mxl-compile`, `mxl-decompile`, `mxl-info`) 
 
 ## role-manage.md
 
+### Upstream sync 2026-11-30 (44e9bbd, two PowerShell scripts)
+
+`role-compile` v1.51 and the downstream `role-edit` v1.13 receive upstream fixes `8d776833` and `44e9bbd`; the upstream version lines themselves did not change.
+
+- **Object paths translate only type positions** (`Type.Name[.Type.Name...]`). An object or attribute whose name is also a Russian type alias, such as `Документ`, `Обработка` or `ТабличнаяЧасть`, stays a name instead of becoming `Document` / `DataProcessor`. Previously `role-edit` could silently skip the intended node and `role-compile` wrote it under the wrong name.
+- **Aliases are case-insensitive and canonicalized.** Russian aliases and canonical English type / right names map to the canonical English spelling, so `catalog`, `attribute` and `read` are written as `Catalog`, `Attribute` and `Read`. The PowerShell hashtable already supplied case-insensitive lookup; the added English-value maps supply canonical output.
+- Local deltas kept: `.dev.env` `SUPPORT_GUARD` and `NEW_OBJECT_POSITION`, the existing-role `-Force` gate, the downstream validator path / refusal / exit propagation and the processing-instruction-safe compact-tag pass. The two `Translate-*` copies are added to `tools/tests/vendored-drift.registry.json`.
+- Not vendored: the Python changes, because this distribution ships no Python port of these two tools; the upstream fixture tree is represented by a focused real-tool case in `tools/tests/metadata-tools-regression.ps1`. The sync base advances for these two PowerShell scripts only.
+
 ### Local fix `2026-11-25` — nested validator run passes `-ExecutionPolicy Bypass`
 
 `role-edit` v1.12 → **v1.13**: the sibling `role-validate` launch now carries `-ExecutionPolicy Bypass` (see cf-manage.md).

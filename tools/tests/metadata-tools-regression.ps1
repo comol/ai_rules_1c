@@ -2080,6 +2080,44 @@ function Get-RoleUuid([string]$RoleXml) {
     return $m.Groups[1].Value
 }
 
+Register-Case 'role tools: type positions and aliases are canonicalized' {
+    param($Work)
+    $dump = Join-Path $Work 'dump'
+    Copy-Fixture 'config-dump' $dump "`n"
+    $documentName = -join @(0x0414, 0x043E, 0x043A, 0x0443, 0x043C, 0x0435, 0x043D, 0x0442 | ForEach-Object { [char]$_ })
+    $catalogPath = Join-Path $dump 'Catalogs\TestCatalog.xml'
+    $catalog = (Get-FileFacts $catalogPath).Text.Replace('<Name>Baza</Name>', "<Name>$documentName</Name>")
+    [IO.File]::WriteAllText($catalogPath, $catalog, (New-Object Text.UTF8Encoding($true)))
+    $json = Join-Path $Work 'aliases-role.json'
+    $definition = @{
+        name = 'RegrAliasRole'
+        objects = @(
+            'catalog.testcatalog: read',
+            @{ name = "catalog.TestCatalog.attribute.$documentName"; rights = @{ view = $false } }
+        )
+    } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($json, $definition, (New-Object Text.UTF8Encoding($false)))
+    $compiled = Invoke-Tool $RoleCompile @('-JsonPath', $json, '-OutputDir', $dump) $Work
+    Assert-Equal 0 $compiled.ExitCode "role-compile aliases (stderr: $($compiled.StdErr))"
+    $rolePath = Join-Path $dump 'Roles\RegrAliasRole'
+    $rights = Join-Path $rolePath 'Ext\Rights.xml'
+    $edited = Invoke-Tool $RoleEdit @('-RolePath', $rolePath, '-Operation', 'deny-rights', '-Value', "catalog.TestCatalog.attribute.$documentName`: edit") $Work
+    Assert-Equal 0 $edited.ExitCode "role-edit aliases (stdout: $($edited.StdOut) stderr: $($edited.StdErr))"
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.Load($rights)
+    $ns = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+    $ns.AddNamespace('r', 'http://v8.1c.ru/8.2/roles')
+    $root = $xml.SelectSingleNode("/r:Rights/r:object[r:name='Catalog.testcatalog']", $ns)
+    Assert-True ($null -ne $root) 'lower-case English type and right were not canonicalized'
+    Assert-Equal 'true' $root.SelectSingleNode("r:right[r:name='Read']/r:value", $ns).InnerText 'canonical Read right'
+    $attributeName = "Catalog.TestCatalog.Attribute.$documentName"
+    $attributes = $xml.SelectNodes("/r:Rights/r:object[r:name='$attributeName']", $ns)
+    Assert-Equal 1 $attributes.Count 'name segment was translated as a type or role-edit created a duplicate object'
+    Assert-Equal 0 $xml.SelectNodes("/r:Rights/r:object[contains(r:name, 'Attribute.Document')]", $ns).Count 'attribute name became Document'
+    Assert-Equal 'false' $attributes[0].SelectSingleNode("r:right[r:name='View']/r:value", $ns).InnerText 'canonical View right'
+    Assert-Equal 'false' $attributes[0].SelectSingleNode("r:right[r:name='Edit']/r:value", $ns).InnerText 'role-edit canonical Edit right'
+}
+
 Register-Case 'role-validate: a second positional argument is refused, not written over' {
     param($Work)
     $role = New-RoleFixture $Work

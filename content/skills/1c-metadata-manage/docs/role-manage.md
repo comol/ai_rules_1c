@@ -46,7 +46,7 @@ The new `<Role>` entry goes into `<ChildObjects>` by `.dev.env` `NEW_OBJECT_POSI
 
 - Optional root keys: `comment` (`""`), `setForNewObjects` (`false`), `setForAttributesByDefault` (`true`), `independentRightsOfChildObjects` (`false`). `rights` is accepted as a synonym of `objects`.
 - Shorthand: `"Type.Name: @preset"` or `"Type.Name: Right1, Right2"`. Object form: `preset` (without `@`) + `rights` (dict `{"Right": true/false}` or array) + `rls` (`{"Right": "condition"}`).
-- Russian type and right names are accepted (`Справочник.Контрагенты: Чтение`); the canonical form is English.
+- Russian type and right names are accepted (`Справочник.Контрагенты: Чтение`); the canonical form is English. Russian and English aliases are case-insensitive and are written in canonical English case (`catalog` / `read` → `Catalog` / `Read`). In an object path only type positions are translated, so a name that coincides with a type alias stays unchanged.
 - RLS: a template reference starts with `#` (`#ForObject("")`); `&` is escaped automatically.
 - **Condition or template body from a file:** write `@path` as the value — `"rls": {"Read": "@condition.txt"}`, `"condition": "@template.txt"`. A relative path is looked up next to the JSON file, then in the current directory.
 - Attributes, tabular sections, dimensions and resources inherit the rights of their object — give them a denial (`"rights": {"View": false}`) to close what they inherit.
