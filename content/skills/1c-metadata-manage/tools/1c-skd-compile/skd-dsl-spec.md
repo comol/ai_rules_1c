@@ -1,6 +1,6 @@
 # JSON DSL для схемы компоновки данных (СКД)
 
-> Vendored verbatim from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills) (MIT), Russian original, upstream sync `2026-11-01` (`2e75b0f`). Upstream slash-command names (`/form-compile`, `/meta-compile`, `/skd-compile`, `/xdto-*`, …) map to this skill's tools under `tools/1c-skd-compile/scripts/` — invocation and paths are documented in the corresponding `docs/*-manage.md`.
+> Based on the Russian original from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills) (MIT), synced on `2026-11-01` at `2e75b0f`. The SKD ordering and validation notes reflect the [fixes through `8c30363`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/fc2df5b...8c30363) as implemented in the bundled PowerShell tools. Upstream slash-command names (`/form-compile`, `/meta-compile`, `/skd-compile`, `/xdto-*`, …) map to this skill's tools under `tools/1c-skd-compile/scripts/` — invocation and paths are documented in the corresponding `docs/*-manage.md`.
 
 Компактный JSON-формат для описания `DataCompositionSchema` (Template.xml).
 Компилируется навыком `/skd-compile` в XML, валидируется `/skd-validate`.
@@ -229,10 +229,14 @@ Shorthand-формат может быть встроен прямо в shorthan
 
 | Категория | Ключи |
 |-----------|-------|
-| `@`-флаги (boolean) | `@dimension`, `@account`, `@balance`, `@period`, `@required`, `@autoOrder`, `@ignoreNullValues` |
-| Строковые KV | `balanceGroupName`, `balanceType` (`OpeningBalance`/`ClosingBalance`), `parentDimension`, `accountTypeExpression`, `expression`, `orderType` (`Asc`/`Desc`), `periodNumber`, `periodType` |
+| `@`-флаги (boolean) | `@dimension`, `@account`, `@balance`, `@period`, `@required`, `@ignoreNullValues` |
+| Строковые KV | `balanceGroupName`, `balanceType` (`OpeningBalance`/`ClosingBalance`), `parentDimension`, `accountTypeExpression`, `periodNumber`, `periodType` |
 
-Whitelist'а нет — любой `<dcscom:KEY>` принимается; перечисленные — типичные. `@period` — sugar для `periodNumber=1` + `periodType=Main` (можно переопределить явно).
+`@period` задаёт `periodNumber=1` и `periodType=Main`. Явные значения переопределяют эти умолчания. Компилятор записывает свойства роли в порядке `DataSetFieldRole` независимо от их порядка в JSON.
+
+`periodNumber → periodType → dimension → parentDimension → account → accountTypeExpression → balance → balanceGroupName → balanceType → accountingBalanceType → accountField → ignoreNullValues → required → dimensionAttribute → isMain`.
+
+Для сортировки задайте `orderExpression` у самого поля. В сокращённой записи поля компилятор переносит `expression=…`, `orderType=…` и `autoOrder=…` в отдельный элемент `orderExpression`. Если указать `orderType` или `autoOrder` без `expression`, компилятор выдаст предупреждение и пропустит их.
 
 **XML-выход**: `<dcscom:KEY>true</dcscom:KEY>` для флагов; `<dcscom:KEY>VALUE</dcscom:KEY>` для KV.
 
@@ -421,6 +425,8 @@ XML-маппинг — по `<group>` на каждый элемент:
 
 ### availableValues
 
+В XML параметра повторяющиеся `value` идут перед `useRestriction` и `expression`, а повторяющиеся `availableValue` — после них. Затем следуют `valueListAllowed`, `availableAsField`, `inputParameters`, `denyIncompleteValues` и `use`, если они заданы. Если в существующем XML есть `functionalOptionsParameter`, его место между `availableAsField` и `inputParameters`.
+
 Список допустимых значений параметра. Тип значения определяется автоматически (`Перечисление.*`, `Справочник.*` и др. → `dcscor:DesignTimeValue`):
 
 ```json
@@ -510,8 +516,8 @@ XML-маппинг — по `<group>` на каждый элемент:
 | `destExpr` / `destinationExpression` | `<destinationExpression>` |
 | `parameter` | `<parameter>` (опц.) |
 | `parameterListAllowed` | `<parameterListAllowed>true</parameterListAllowed>` (опц., bool) |
-| `startExpression` | `<startExpression>` (опц.) |
 | `linkConditionExpression` | `<linkConditionExpression>` (опц.) |
+| `startExpression` | `<startExpression>` (опц., после `linkConditionExpression`) |
 
 decompile эмитит длинные имена (`sourceDataSet` и т.д.); compile принимает обе формы.
 
@@ -537,7 +543,11 @@ decompile эмитит длинные имена (`sourceDataSet` и т.д.); co
 }]
 ```
 
-`additionalProperties` — словарь служебных свойств варианта (`<dcsset:additionalProperties>` в XML), значения сохраняются как `xs:string`. Платформа использует его для типа «имя варианта», URL временного хранилища и т.п. — для bit-perfect round-trip сохраняется как есть, обычно модели заполнять не нужно.
+`settings.additionalProperties` хранит служебные свойства варианта, например имя варианта или адрес временного хранилища.
+
+- **Ключ** — непустой `xs:NMTOKEN`. Компилятор принимает буквы и десятичные цифры из основной многоязычной плоскости Unicode, а также `.`, `-`, `_`, `:` в любой позиции. Например, `1:Имя_варианта` допустимо, а `Имя варианта` содержит пробел.
+- **Значение** — строка, число, булево значение или `null`. В XML все значения имеют тип `xs:string`. Для `null` компилятор записывает пустую строку, для дробных чисел использует точку. Спецсимволы в тексте экранирует сам.
+- При недопустимом ключе, массиве или объекте в значении `skd-compile` завершает работу с кодом 1 до записи выходного XML.
 
 ### selection
 
@@ -946,7 +956,8 @@ Platform-pattern: `startDate`/`endDate`/`date` эмитятся ТОЛЬКО д�
 
 Каждая `column`/`row` принимает те же поля что и `group`: `name`, `groupBy`/`groupFields`, `filter`, `order`, `selection`, `outputParameters`, `conditionalAppearance`, `children` (вложенные `StructureItemGroup`), плюс user-settings — `viewMode`, `userSettingID`, `userSettingPresentation`, `itemsViewMode` (регистрация column/row как пункта «Изменить вариант»).
 
-На самой `table` (отдельно от column/row) также допустимы `selection`, `conditionalAppearance`, `outputParameters`, плюс user-settings: `viewMode`, `userSettingID`, `userSettingPresentation`, `itemsViewMode`, `columnsViewMode`, `rowsViewMode`, `use` (`false` = таблица отключена).
+У самой `table` допустимы `selection`, `conditionalAppearance`, `outputParameters`, `viewMode`, `userSettingID`, `userSettingPresentation`, `columnsViewMode`, `rowsViewMode` и `use` (`false` отключает таблицу). Если задать здесь `itemsViewMode`, компилятор выдаст `[WARN]` и пропустит свойство. У группировок строк и колонок `itemsViewMode` сохраняется.
+
 - `columnsViewMode` / `rowsViewMode` — режим доступности секции колонок / строк в пользовательских настройках (значения: `Normal` / `QuickAccess` / `Inaccessible`).
 
 > **Внутренний паттерн**: `<dcsset:item xsi:type="dcsset:StructureItemGroup">` внутри `<dcsset:row>`/`<dcsset:column>`/`<dcsset:points>`/`<dcsset:series>` платформа всегда сериализует в **короткой форме** `<dcsset:item>` без `xsi:type`. Compile эмитит этот вариант автоматически для `children` table axis.
@@ -964,7 +975,7 @@ Platform-pattern: `startDate`/`endDate`/`date` эмитятся ТОЛЬКО д�
 
 `points` и `series` принимают те же поля что table column/row (включая `name` и user-settings).
 
-На самой chart-item: `viewMode`, `userSettingID`, `userSettingPresentation`, `itemsViewMode`, `pointsViewMode`, `seriesViewMode`, `use: false` (диаграмма отключена). `pointsViewMode`/`seriesViewMode` — аналоги `columnsViewMode`/`rowsViewMode` у таблицы.
+У самой `chart` можно задать `viewMode`, `userSettingID`, `userSettingPresentation`, `pointsViewMode`, `seriesViewMode` и `use` (`false` отключает диаграмму). Режимы секций точек и серий задают `pointsViewMode` и `seriesViewMode`. Если задать `itemsViewMode` на самой диаграмме, компилятор выдаст `[WARN]` и пропустит свойство. У группировок точек и серий `itemsViewMode` сохраняется.
 
 **Multi-series / multi-points** — `points` и `series` могут быть массивом объектов, тогда генерируется несколько `<dcsset:point>` или `<dcsset:series>` подряд (каждый со своими `groupBy`, `filter`, user-settings). Используется например для разделения данных диаграммы на несколько серий по разным фильтрам:
 
