@@ -32,11 +32,11 @@ jobs:
   content-skills:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Install DOCX runtime
@@ -49,9 +49,9 @@ jobs:
   validate:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
@@ -64,6 +64,10 @@ jobs:
       - name: Validate ruleset structure
         shell: powershell
         run: .\tools\validate-rules.ps1
+
+      - name: README claim regressions
+        shell: powershell
+        run: .\tools\tests\readme-claims.ps1
 
       - name: Tool policy settings migration
         shell: powershell
@@ -169,7 +173,7 @@ jobs:
 
       # plugins/1c-rules/hooks: the Node hook and the PowerShell guard of the
       # vendored tools must reach the same verdict on the same synthetic dumps.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -184,9 +188,9 @@ jobs:
   python-ports:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 

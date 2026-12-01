@@ -311,6 +311,74 @@ foreach ($file in $agentFiles) {
     }
 }
 
+# --------------------------------------------------------------------------
+# README claims - marked statements re-derived from repository files
+# --------------------------------------------------------------------------
+
+function Test-ReadmeClaims {
+    $readmePath = Join-Path $Root 'README.md'
+    if (-not (Test-Path -LiteralPath $readmePath)) { return }
+    $readmeText = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
+    $readmeLines = [System.IO.File]::ReadAllLines($readmePath, [System.Text.Encoding]::UTF8)
+    $markerPattern = '<!--\s*claim:([A-Za-z0-9._-]+)\s*-->'
+    $markers = [regex]::Matches($readmeText, $markerPattern)
+    $knownClaims = @('adapter-list', 'subagent-count')
+
+    foreach ($marker in $markers) {
+        $id = $marker.Groups[1].Value
+        if ($knownClaims -notcontains $id) {
+            Add-Problem -Level error -File $readmePath -Message ('README claim has no mechanical binding: ' + $id)
+        }
+    }
+    foreach ($id in $knownClaims) {
+        $count = @($markers | Where-Object { $_.Groups[1].Value -eq $id }).Count
+        if ($count -ne 1) {
+            Add-Problem -Level error -File $readmePath -Message ('README claim must occur exactly once: ' + $id + '; found ' + $count)
+        }
+    }
+
+    $adapterDir = Join-Path $Root 'adapters'
+    $adapterFiles = @(Get-ChildItem -LiteralPath $adapterDir -Filter '*.yaml' -File -ErrorAction SilentlyContinue)
+    $adapterNames = @($adapterFiles.BaseName | Sort-Object)
+    $adapterClaim = [regex]::Matches($readmeText, '(?m)^.*\*\*(\d+)[^*]*\*\*.*<!-- claim:adapter-list -->.*$')
+    if ($adapterClaim.Count -ne 1) {
+        Add-Problem -Level error -File $readmePath -Message 'README claim adapter-list must share one line with its bold adapter count'
+    }
+    elseif ([int]$adapterClaim[0].Groups[1].Value -ne $adapterFiles.Count) {
+        Add-Problem -Level error -File $readmePath -Message ('README adapter count drift: ' + $adapterClaim[0].Groups[1].Value + ' vs ' + $adapterFiles.Count + ' adapters/*.yaml')
+    }
+
+    $listedAdapters = @()
+    for ($i = 0; $i -lt $readmeLines.Count; $i++) {
+        if ($readmeLines[$i] -notmatch '<!--\s*claim:adapter-list\s*-->') { continue }
+        $j = $i + 1
+        while ($j -lt $readmeLines.Count -and [string]::IsNullOrWhiteSpace($readmeLines[$j])) { $j++ }
+        for (; $j -lt $readmeLines.Count -and $readmeLines[$j] -match '^- \*\*'; $j++) {
+            $idMatch = [regex]::Match($readmeLines[$j], '`([a-z][a-z0-9-]*)`')
+            if ($idMatch.Success) { $listedAdapters += $idMatch.Groups[1].Value }
+            else { Add-Problem -Level error -File $readmePath -Line ($j + 1) -Message 'adapter-list item has no lower-case adapter id in backticks' }
+        }
+        break
+    }
+    $listedAdapters = @($listedAdapters | Sort-Object)
+    if ($listedAdapters.Count -ne $adapterNames.Count -or @(Compare-Object -ReferenceObject $adapterNames -DifferenceObject $listedAdapters).Count -gt 0) {
+        Add-Problem -Level error -File $readmePath -Message ('README adapter list drift: expected [' + ($adapterNames -join ', ') + ']; found [' + ($listedAdapters -join ', ') + ']')
+    }
+
+    $agentDir = Join-Path $Root 'content\agents'
+    $agentCount = @(Get-ChildItem -LiteralPath $agentDir -Filter '*.md' -File -ErrorAction SilentlyContinue).Count
+    $agentClaim = [regex]::Matches($readmeText, '(?m)^.*agents/\s+#.*?(\d+).*$')
+    if ($agentClaim.Count -ne 1) {
+        Add-Problem -Level error -File $readmePath -Message 'README subagent-count needs one agents/ tree line with a numeric count'
+    }
+    elseif ([int]$agentClaim[0].Groups[1].Value -ne $agentCount) {
+        Add-Problem -Level error -File $readmePath -Message ('README subagent count drift: ' + $agentClaim[0].Groups[1].Value + ' vs ' + $agentCount + ' content/agents/*.md')
+    }
+    Write-Host ('README claims: ' + $adapterFiles.Count + ' adapters, ' + $agentCount + ' subagents')
+}
+
+Test-ReadmeClaims
+
 # --- commands ------------------------------------------------------------
 $commandFiles = @(Get-RulesetFiles -Subpath 'content/commands')
 foreach ($file in $commandFiles) {
