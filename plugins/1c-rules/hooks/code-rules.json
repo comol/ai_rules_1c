@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "Shared ai_rules_1c and DSH policy. Each rule selects a structural check, its operands, scope, severity and Russian message. changed uses inclusive 1-based lines in the saved file; new-file concerns added Designer object descriptors; whole-file deny applies to every write and retry.",
+  "rules": [
+    {
+      "id": "query-in-loop",
+      "check": "loop-member-call",
+      "scope": "changed",
+      "severity": "warning",
+      "members": ["Выполнить", "Execute", "ВыполнитьПакет", "ExecuteBatch", "ВыполнитьПакетСПромежуточнымиДанными", "ExecuteBatchWithIntermediateData"],
+      "receiverType": ["Запрос", "Query"],
+      "message": "Запрос выполняется в цикле. Проверьте, можно ли получить данные одним запросом до цикла."
+    },
+    {
+      "id": "get-object-in-loop",
+      "check": "loop-member-call",
+      "scope": "changed",
+      "severity": "warning",
+      "members": ["ПолучитьОбъект", "GetObject"],
+      "message": "Получение объекта в цикле. Если нужны только реквизиты, прочитайте их сразу для всех ссылок."
+    },
+    {
+      "id": "query-allowed",
+      "check": "select-without-modifier",
+      "scope": "changed",
+      "severity": "warning",
+      "modifiers": ["РАЗРЕШЕННЫЕ", "РАЗРЕШЁННЫЕ", "ALLOWED"],
+      "message": "Запрос читает данные без РАЗРЕШЕННЫЕ. Проверьте, допустим ли частичный результат для этой операции."
+    },
+    {
+      "id": "extension-object-rights",
+      "check": "new-extension-object-rights",
+      "scope": "new-file",
+      "severity": "warning",
+      "objectTypes": ["Catalog", "Document", "DocumentJournal", "Enum", "Constant", "InformationRegister", "AccumulationRegister", "AccountingRegister", "CalculationRegister", "ChartOfAccounts", "ChartOfCharacteristicTypes", "ChartOfCalculationTypes", "BusinessProcess", "Task", "ExchangePlan", "Report", "DataProcessor", "FilterCriterion", "Sequence", "SettingsStorage"],
+      "message": "Проверьте права на новый объект расширения. В ролях выгрузки не найдено предоставленного права на этот объект."
+    },
+    {
+      "id": "dynamic-code",
+      "check": "global-call",
+      "scope": "whole-file",
+      "severity": "deny",
+      "names": ["Выполнить", "Execute", "Вычислить", "Eval"],
+      "statementNames": ["Выполнить", "Execute"],
+      "message": "Выполнение динамического кода запрещено. Замените его статическим вызовом."
+    }
+  ]
+}

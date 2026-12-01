@@ -186,6 +186,9 @@ jobs:
         shell: powershell
         run: .\tools\tests\agent-hooks.ps1
 
+      - name: Shared post-edit code rules
+        run: node --test tools/tests/code-rules.test.mjs
+
       - name: Support-guard hook (Node hook vs PowerShell guard)
         shell: powershell
         run: .\tools\tests\support-guard-hook.ps1 -RequireNode

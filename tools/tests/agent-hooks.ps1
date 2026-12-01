@@ -74,7 +74,7 @@ function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$T
         switch ($Event) {
             'Stop' { $inputObject['status'] = 'completed'; $inputObject['loop_count'] = $Round }
             'beforeShellExecution' { $inputObject['command'] = $ToolInput.command }
-            'afterFileEdit' { $inputObject['file_path'] = $ToolInput.file_path; $inputObject['edits'] = @() }
+            'afterFileEdit' { $inputObject['file_path'] = $ToolInput.file_path; $inputObject['edits'] = @($ToolInput.edits | Where-Object { $_ }) }
             'beforeReadFile' { $inputObject['file_path'] = $ToolInput.file_path }
             'afterMCPExecution' {
                 $inputObject['tool_name'] = $ToolName
@@ -145,12 +145,56 @@ try {
     Assert-ForeignHooks 'init'
     Invoke-Installer $Project @('update')
     Assert-ForeignHooks 'update'
+    $codeExamples = (Read-Json (Join-Path $PSScriptRoot 'code-rule-fixtures.json')).bsl
     foreach ($tool in @('claude-code', 'codex', 'cursor')) {
         $configPath = if ($tool -eq 'claude-code') { '.claude/settings.json' } elseif ($tool -eq 'codex') { '.codex/hooks.json' } else { '.cursor/hooks.json' }
         $raw = [IO.File]::ReadAllText((Join-Path $Project $configPath))
         $ownCount = ([regex]::Matches($raw, 'agent-guard\.mjs')).Count
         Assert-True ($ownCount -eq $(if ($tool -eq 'cursor') { 7 } else { 3 })) "$tool duplicate or missing registrations after update"
         Pass "$tool installer preserves foreign hooks and is idempotent"
+
+        $sourceFile = Join-Path $Project "code-$tool.bsl"
+        $objectExample = $codeExamples | Where-Object rule -eq 'get-object-in-loop'
+        $dynamicExample = $codeExamples | Where-Object rule -eq 'global-evaluate'
+        $editCall = @{ file_path = $sourceFile; content = $objectExample.bad }
+        $editTool = 'Write'
+        if ($tool -eq 'codex') {
+            $lines = ($objectExample.bad -split "`n") | ForEach-Object { '+' + $_ }
+            $editCall = @{ command = (@('*** Begin Patch', "*** Add File: $sourceFile") + $lines + '*** End Patch') -join "`n" }
+            $editTool = 'apply_patch'
+        }
+        [void](Invoke-Hook $tool 'PreToolUse' "code-$tool" $editCall $editTool -CallId 'add')
+        Write-Fixture $sourceFile $objectExample.bad
+        $post = Invoke-Hook $tool 'PostToolUse' "code-$tool" $editCall $editTool -CallId 'add'
+        $context = if ($tool -eq 'cursor') { $post.Json.additional_context } else { $post.Json.hookSpecificOutput.additionalContext }
+        Assert-True ($context -match 'get-object-in-loop' -and $context.Contains($sourceFile.ToLowerInvariant()) -and $context -match ':4\b') "$tool missing immediate finding or location"
+        $unsafe = @{ file_path = $sourceFile; content = $dynamicExample.bad }
+        foreach ($attempt in 1..2) {
+            Assert-True (Test-Denied (Invoke-Hook $tool 'PreToolUse' "code-$tool" $unsafe 'Write')) "$tool allowed dynamic code on attempt $attempt"
+        }
+        Write-Fixture $sourceFile $dynamicExample.bad
+        $post = Invoke-Hook $tool 'PostToolUse' "code-$tool" $unsafe 'Write'
+        Assert-True ($post.Raw -match 'dynamic-code') "$tool did not report dynamic code already on disk"
+        $cleanResult = @{ structuredContent = @{ diagnostics = @(); summary = @{ total = 0 } } }
+        [void](Invoke-Hook $tool 'PostToolUse' "code-$tool" @{ file_path = $sourceFile } 'mcp__syntax__syntaxcheck_file' $cleanResult)
+        $stop = Invoke-Hook $tool 'Stop' "code-$tool" @{}
+        Assert-True ((Test-Blocked $stop) -and $stop.Raw -match 'dynamic-code') "$tool accepted dynamic code after a clean validator receipt"
+        $safe = @{ file_path = $sourceFile; content = $dynamicExample.good }
+        Assert-True (-not (Test-Denied (Invoke-Hook $tool 'PreToolUse' "code-$tool" $safe 'Write'))) "$tool denied removal of dynamic code"
+        Write-Fixture $sourceFile $dynamicExample.good
+        $fixed = Invoke-Hook $tool 'PostToolUse' "code-$tool" $safe 'Write'
+        Assert-True ($fixed.Raw -notmatch 'dynamic-code') "$tool kept reporting the removed call"
+        Pass "$tool installed code rules: immediate model feedback, repeated denial, clean repair"
+
+        if ($tool -eq 'cursor') {
+            $path = Join-Path $Project 'cursor-event.bsl'
+            Write-Fixture $path $objectExample.bad
+            $edit = @{ old_string = $objectExample.good; new_string = $objectExample.bad }
+            [void](Invoke-Hook $tool 'afterFileEdit' 'cursor-pair' @{ file_path = $path; edits = @($edit) })
+            $joined = Invoke-Hook $tool 'PostToolUse' 'cursor-pair' @{ file_path = $path } 'StrReplace'
+            Assert-True ($joined.Json.additional_context -match 'get-object-in-loop') 'Cursor lost the afterFileEdit delta before postToolUse'
+            Pass 'Cursor delivers sibling edit-event findings in postToolUse'
+        }
 
         foreach ($extension in @('bsl', 'xml')) {
             $relative = "src/cf/probe.$extension"

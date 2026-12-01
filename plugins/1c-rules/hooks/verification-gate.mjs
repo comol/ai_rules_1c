@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { devEnvValue } from './support-guard.mjs';
+import { checkCode, formatFindings } from './code-check.mjs';
+import { changedRanges, eventDelta, lineHashes, worktreeDelta } from './edit-delta.mjs';
 
 const SOURCE = /\.(?:bsl|xml)$/iu;
 const EDIT = /^(?:edit|write|multiedit|strreplace|editfile|write_file|edit_file|apply_patch)$/iu;
@@ -111,8 +113,8 @@ export function editTargets(input, event) {
   if (event === 'afterfileedit') return [input.file_path];
   const args = input.tool_input;
   const name = String(input.tool_name || '').split(/__|:|^functions\./u).pop().trim();
-  const command = String(input.command ?? args?.command ?? args?.cmd ?? '');
-  if (name === 'apply_patch' || SHELL.test(name)) {
+  const command = String(input.command ?? args?.command ?? args?.cmd ?? args?.patch ?? args?.input ?? (typeof args === 'string' ? args : ''));
+  if (name === 'apply_patch' || SHELL.test(name) || (EDIT.test(name) && command.startsWith('*** Begin Patch'))) {
     const paths = Array.from(command.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gmu), m => m[1].trim());
     // Some hosts deliver only a shell post-event. Recognize literal destinations
     // there as well. Paired events use the actual disk delta.
@@ -143,28 +145,66 @@ export function verificationGate(input, event, host, root, envFile) {
   const receipt = path => join(dir, 'verified-' + digest(path) + '.json');
   const entries = () => existsSync(dir) ? readdirSync(dir) : [];
   const paths = () => entries().filter(n => /^file-[a-f0-9]+\.json$/u.test(n)).map(n => readJson(join(dir, n)).path);
-  const snapshots = () => entries().filter(n => /^shell-\d+\.json$/u.test(n));
+  const shellCall = 'shell-' + (input.tool_use_id ? digest(String(input.tool_use_id)) : process.pid) + '.json';
+  const snapshots = () => entries().filter(n => /^shell-[a-f0-9]+\.json$/u.test(n));
   const checkedPath = path => resolveChecked(path, root, cwd, devEnvValue(envFile, 'EXPORT_PATH'));
+  const beforeFile = path => join(dir, 'before-' + digest(JSON.stringify([path, input.tool_use_id || ''])) + '.json');
+  const edits = [...new Set(editTargets(input, event).filter(p => typeof p === 'string' && SOURCE.test(p))
+    .map(p => canonical(resolve(cwd, p))))];
+  const findings = [];
 
-  function track(path) {
-    if (typeof path !== 'string' || !SOURCE.test(path)) return;
-    const target = canonical(resolve(cwd, path));
+  function track(target, existed, inspect = false) {
     const bytes = contents(target);
-    if (bytes) save(record(target), { path: target, hash: digest(bytes) });
+    if (!bytes) return;
+    const hash = digest(bytes);
+    const stored = host === 'cursor' ? readJson(record(target), {}) : {};
+    const previous = stored.hash === hash ? stored : {};
+    save(record(target), { ...previous, path: target, hash });
+    if (!inspect) return;
+    // afterFileEdit has no response field for the model. Capture its precise
+    // edit data for the sibling postToolUse (either order) or the next Stop.
+    if (event === 'afterfileedit' && previous.deliveredHash === hash) return;
+    const source = bytes.toString('utf8');
+    const snapshot = beforeFile(target);
+    const before = readJson(snapshot, undefined);
+    let delta;
+    if (before === null || existed === false) delta = { isNew: true };
+    else if (Array.isArray(before)) delta = { changed: /\.bsl$/iu.test(target) ? changedRanges(before, lineHashes(source)) : [] };
+    else delta = eventDelta(input, cwd, target, source) ?? worktreeDelta(target, existed);
+    if (before !== undefined && event !== 'afterfileedit') rmSync(snapshot, { force: true });
+    const checked = checkCode({ file: target, source, ...delta });
+    if (event === 'afterfileedit') {
+      if (checked.length) save(record(target), { path: target, hash, queued: checked });
+      return;
+    }
+    if (!delta.isNew && delta.changed == null && !previous.queued?.length) {
+      checked.push({ id: 'changed-lines', severity: 'info', file: target, line: 1,
+        message: 'Не удалось определить изменённые строки. Проверка по строкам неполна.' });
+    }
+    for (const f of previous.hash === hash ? previous.queued ?? [] : []) {
+      if (!checked.some(c => c.id === f.id && c.line === f.line)) checked.push(f);
+    }
+    findings.push(...checked);
+    if (host === 'cursor') save(record(target), { path: target, hash, deliveredHash: hash });
   }
 
-  // Share a baseline across a batch of shell commands. Concurrent first hooks
-  // publish distinct snapshots. A missing post-event is reconciled at Stop.
-  function reconcileShell(endBatch) {
-    const saved = snapshots();
+  // A shell call can finish while another generator is still writing.
+  // Consume only its own snapshot. Stop reconciles interrupted calls.
+  function reconcileShell(endBatch, inspect = false, saved = snapshots()) {
     if (!saved.length || (!endBatch && existsSync(scanned))) return;
     const now = sourceStamps(root, envFile);
+    const seen = new Set();
     for (const name of saved) {
       const baseline = join(dir, name);
       const before = readJson(baseline, null);
       if (!before) continue;
       for (const [path, stamp] of Object.entries(now)) {
-        if (before[path] !== stamp) track(path);
+        if (before[path] === stamp) continue;
+        const target = canonical(path);
+        if (!seen.has(target)) {
+          track(target, Object.hasOwn(before, path), inspect);
+          seen.add(target);
+        }
       }
       if (endBatch) rmSync(baseline, { force: true });
     }
@@ -172,8 +212,12 @@ export function verificationGate(input, event, host, root, envFile) {
   }
 
   if (event === 'pretooluse') {
+    for (const target of edits) {
+      const bytes = contents(target);
+      save(beforeFile(target), bytes ? (/\.bsl$/iu.test(target) ? lineHashes(bytes.toString('utf8')) : []) : null);
+    }
     if (SHELL.test(name)) {
-      if (!snapshots().length) save(join(dir, 'shell-' + process.pid + '.json'), sourceStamps(root, envFile));
+      save(join(dir, shellCall), sourceStamps(root, envFile));
       rmSync(scanned, { force: true });
     }
     if (kind && kind !== 'verify_xml') {
@@ -189,10 +233,20 @@ export function verificationGate(input, event, host, root, envFile) {
   }
   if (event !== 'stop') {
     if (!kind) {
-      if (SHELL.test(name) && snapshots().length) {
-        rmSync(scanned, { force: true });
+      const saved = SHELL.test(name) ? snapshots() : [];
+      if (saved.length) {
+        const paired = input.tool_use_id ? saved.filter(n => n === shellCall) : saved;
+        reconcileShell(!!input.tool_use_id || paired.length === 1, true, paired);
+        if (!paired.length) for (const target of edits) track(target, undefined, true);
       } else {
-        for (const path of editTargets(input, event)) track(path);
+        for (const target of edits) track(target, undefined, event === 'posttooluse' || event === 'afterfileedit');
+      }
+      if (findings.length) {
+        const text = formatFindings(findings);
+        if (host === 'cursor') return { additional_context: text };
+        const feedback = { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } };
+        if (findings.some(f => f.severity === 'deny')) return { ...feedback, decision: 'block', reason: text };
+        return feedback;
       }
       return null;
     }
@@ -240,28 +294,43 @@ export function verificationGate(input, event, host, root, envFile) {
   }
 
   reconcileShell(true);
-  for (const name of entries().filter(n => n.startsWith('check-') && n.endsWith('.json'))) {
+  for (const name of entries().filter(n => /^(check|before)-.*\.json$/u.test(n))) {
     rmSync(join(dir, name), { force: true });
   }
   const pending = paths().filter(path => {
     const bytes = contents(path);
+    if (host === 'cursor') {
+      const state = readJson(record(path));
+      if (state.queued?.length && bytes && state.hash === digest(bytes)) {
+        findings.push(...state.queued.filter(f => f.severity !== 'deny'));
+        save(record(path), { path, hash: state.hash, deliveredHash: state.hash });
+      }
+    }
+    if (bytes && /\.bsl$/iu.test(path)) findings.push(...checkCode({ file: path, source: bytes.toString('utf8') }));
     return bytes && digest(bytes) !== readJson(receipt(path), null);
   });
-  if (!pending.length) {
+  if (!pending.length && !findings.length) {
     rmSync(attemptsFile, { force: true });
     return null;
   }
   const setting = devEnvValue(envFile, 'FIX_MAX_RETRIES');
   const limit = /^-?\d+$/u.test(setting) ? Math.min(10, Math.max(1, Number(setting))) : 3;
   const attempts = readJson(attemptsFile, 0);
-  const files = pending.join(', ');
+  const problem = [
+    findings.length ? formatFindings(findings) : '',
+    pending.length ? 'Не проверено: ' + pending.join(', ') + '. Проверьте сохранённые BSL через syntaxcheck_file и XML через verify_xml.' : '',
+  ].filter(Boolean).join('\n');
   if (attempts < limit) {
     save(attemptsFile, attempts + 1);
-    const reason = `[1c-verify] Не проверено: ${files}. Проверьте сохранённые BSL через syntaxcheck_file и XML через verify_xml. Попытка ${attempts + 1}/${limit}.` +
+    const reason = `[1c-verify] ${problem} Попытка ${attempts + 1}/${limit}.` +
       (attempts + 1 === limit ? ' Если подтверждения не будет, сообщите пользователю, какие файлы остались без проверки.' : '');
     return host === 'cursor' ? { followup_message: reason } : { decision: 'block', reason };
   }
-  const reason = `[1c-verify] Лимит повторов исчерпан. Не проверено: ${files}.`;
-  if (host === 'cursor') { process.stderr.write(reason + '\n'); return {}; }
+  const reason = `[1c-verify] Лимит повторов исчерпан. ${problem}`;
+  if (host === 'cursor') {
+    if (findings.some(f => f.severity === 'deny')) return { followup_message: reason };
+    process.stderr.write(reason + '\n');
+    return {};
+  }
   return { continue: false, stopReason: reason, systemMessage: reason };
 }

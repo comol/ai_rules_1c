@@ -3,6 +3,8 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideSupport, devEnvValue, findDevEnvFile } from './support-guard.mjs';
 import { editTargets, verificationGate } from './verification-gate.mjs';
+import { checkCode, formatFindings } from './code-check.mjs';
+import { previewModules } from './edit-delta.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RULES = JSON.parse(readFileSync(join(HERE, 'dangerous-commands.json'), 'utf8'));
@@ -140,7 +142,12 @@ try {
   if (PRE_EVENTS.has(event)) {
     output = commandDecision(input, cwd, envFile);
     if (!output && event === 'pretooluse') {
-      output = supportDecision(editTargets(input, event), cwd, envFile);
+      const editDir = resolve(cwd, input.tool_input?.workdir || input.tool_input?.working_directory || '.');
+      for (const module of previewModules(input, editDir)) {
+        const denied = checkCode(module).filter(f => f.severity === 'deny');
+        if (denied.length) { output = deny(formatFindings(denied)); break; }
+      }
+      output ??= supportDecision(editTargets(input, event), editDir, envFile);
       if (!output?.hookSpecificOutput?.permissionDecision && output?.permission !== 'deny') {
         verificationGate(input, event, HOST, root, envFile);
       }
@@ -160,6 +167,8 @@ try {
       output = input.stop_hook_active ? { continue: false, stopReason: text, systemMessage: text } : { decision: 'block', reason: text };
     }
   }
+  else if (event === 'posttooluse') output = HOST === 'cursor' ? { additional_context: text } :
+    { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } };
   else output = message(text);
 }
 if (output || HOST === 'cursor' || HOST === 'codex') process.stdout.write(`${JSON.stringify(output || {})}\n`);

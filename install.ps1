@@ -5680,7 +5680,7 @@ function Invoke-HooksPhase {
     $selected = @(Resolve-HookConsent -ActiveTools $ActiveTools -Manifest $Manifest)
     if ($selected.Count -eq 0) { return }
     $sourceDir = Join-Path $SourceRoot 'plugins\1c-rules\hooks'
-    foreach ($name in @('agent-guard.mjs', 'verification-gate.mjs', 'support-guard.mjs', 'dangerous-commands.json', 'NOTICE.md', '.gitignore')) {
+    foreach ($name in @('agent-guard.mjs', 'verification-gate.mjs', 'support-guard.mjs', 'dangerous-commands.json', 'code-check.mjs', 'edit-delta.mjs', 'code-rules.json', 'NOTICE.md', '.gitignore')) {
         $source = Join-Path $sourceDir $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Hook runtime is missing: $source" }
         foreach ($tool in $selected) {
