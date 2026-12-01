@@ -51,7 +51,7 @@ function New-ProjectFixture([string]$Root) {
     Write-Fixture (Join-Path $Root '.cursor/hooks.json') '{"version":1,"hooks":{"preToolUse":[{"command":"node foreign-cursor.js"}]}}'
 }
 
-function Get-OwnCommand([string]$Tool) {
+function Get-OwnCommand([string]$Tool, [string]$Event) {
     $path = switch ($Tool) {
         'claude-code' { Join-Path $Project '.claude/settings.json' }
         'codex' { Join-Path $Project '.codex/hooks.json' }
@@ -59,28 +59,49 @@ function Get-OwnCommand([string]$Tool) {
     }
     $config = Read-Json $path
     if ($Tool -eq 'cursor') {
-        return @($config.hooks.preToolUse | Where-Object { $_.command -match 'agent-guard\.mjs' })[0].command
+        return @($config.hooks.$Event | Where-Object { $_.command -match 'agent-guard\.mjs' })[0].command
     }
-    $group = @($config.hooks.PreToolUse | Where-Object { @($_.hooks.command) -match 'agent-guard\.mjs' })[0]
+    $group = @($config.hooks.$Event | Where-Object { @($_.hooks.command) -match 'agent-guard\.mjs' })[0]
     return @($group.hooks | Where-Object { $_.command -match 'agent-guard\.mjs' })[0].command
 }
 
-function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$ToolInput, [string]$ToolName = 'Edit', $Response = $null) {
-    $inputObject = [ordered]@{
-        hook_event_name = $Event
-        session_id = $Session
-        conversation_id = $Session
-        generation_id = $Session
-        cwd = $Project
-        workspace_roots = @($Project)
-        tool_name = $ToolName
-        tool_input = $ToolInput
+function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$ToolInput, [string]$ToolName = 'Edit', $Response = $null, [int]$Round = 0, [string]$CallId = '') {
+    $inputObject = [ordered]@{ cwd = $Project }
+    if ($Tool -eq 'cursor') {
+        $inputObject['workspace_roots'] = @($Project)
+        $inputObject['conversation_id'] = $Session
+        $inputObject['generation_id'] = "gen-$Session-$Round"
+        switch ($Event) {
+            'Stop' { $inputObject['status'] = 'completed'; $inputObject['loop_count'] = $Round }
+            'beforeShellExecution' { $inputObject['command'] = $ToolInput.command }
+            'afterFileEdit' { $inputObject['file_path'] = $ToolInput.file_path; $inputObject['edits'] = @() }
+            'beforeReadFile' { $inputObject['file_path'] = $ToolInput.file_path }
+            'afterMCPExecution' {
+                $inputObject['tool_name'] = $ToolName
+                $inputObject['tool_input'] = ConvertTo-Json -InputObject $ToolInput -Depth 12 -Compress
+                $inputObject['result_json'] = ConvertTo-Json -InputObject $Response -Depth 12 -Compress
+            }
+            default {
+                $inputObject['tool_name'] = $ToolName
+                $inputObject['tool_input'] = $ToolInput
+                if ($null -ne $Response) { $inputObject['tool_output'] = ConvertTo-Json -InputObject $Response -Depth 12 -Compress }
+            }
+        }
+    } else {
+        $inputObject['hook_event_name'] = $Event
+        $inputObject['session_id'] = $Session
+        if ($Tool -eq 'codex') { $inputObject['turn_id'] = "turn-$Session-$Round" }
+        if ($Event -ne 'Stop') {
+            $inputObject['tool_name'] = $ToolName
+            $inputObject['tool_input'] = $ToolInput
+            if ($null -ne $Response) { $inputObject['tool_response'] = $Response }
+        } else { $inputObject['stop_hook_active'] = $Round -gt 0 }
     }
-    if ($null -ne $Response) { $inputObject['tool_response'] = $Response; $inputObject['tool_output'] = $Response }
+    if ($CallId) { $inputObject['tool_use_id'] = $CallId }
     $json = $inputObject | ConvertTo-Json -Depth 12 -Compress
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = 'cmd.exe'
-    $psi.Arguments = '/d /c ' + (Get-OwnCommand $Tool)
+    $psi.Arguments = '/d /c ' + (Get-OwnCommand $Tool $Event)
     $psi.WorkingDirectory = $Project
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
@@ -132,18 +153,106 @@ try {
         Pass "$tool installer preserves foreign hooks and is idempotent"
 
         foreach ($extension in @('bsl', 'xml')) {
-            $file = Join-Path $Project "probe.$extension"
+            $relative = "src/cf/probe.$extension"
+            $file = Join-Path $Project $relative
             Write-Fixture $file $(if ($extension -eq 'bsl') { 'probe text' } else { '<probe/>' })
             $session = "gate-$tool-$extension"
-            [void](Invoke-Hook $tool 'PostToolUse' $session @{ file_path = $file })
+            if ($tool -eq 'codex') {
+                [void](Invoke-Hook $tool 'PostToolUse' $session @{ command = "*** Begin Patch`n*** Update File: $relative`n*** End Patch" } 'apply_patch')
+            } elseif ($tool -eq 'cursor') {
+                [void](Invoke-Hook $tool 'afterFileEdit' $session @{ file_path = $file })
+            } else {
+                [void](Invoke-Hook $tool 'PostToolUse' $session @{ file_path = $file })
+            }
             $stop = Invoke-Hook $tool 'Stop' $session @{}
             Assert-True (Test-Blocked $stop) "$tool $extension completion gate did not block"
-            $validator = if ($extension -eq 'bsl') { 'mcp__onec_syntax__syntaxcheck_file' } else { 'mcp__onec_code__verify_xml' }
-            [void](Invoke-Hook $tool 'PostToolUse' $session @{ file_path = $file } $validator @{ success = $true; isError = $false })
-            $verified = Invoke-Hook $tool 'Stop' $session @{}
-            Assert-True (-not (Test-Blocked $verified)) "$tool $extension gate ignored successful validation"
-            Pass "$tool $extension completion gate and validation evidence"
+            $checkEvent = if ($tool -eq 'cursor') { 'afterMCPExecution' } else { 'PostToolUse' }
+            if ($extension -eq 'bsl') {
+                $validator = 'mcp__onec_syntax__syntaxcheck_file'
+                $arguments = @{ file_path = $relative }
+                $bad = @{ structuredContent = @{ diagnostics = @(@{ severity = 'Error' }); summary = @{ by_severity = @{ Error = 1 } } } }
+                $good = @{ structuredContent = @{ diagnostics = @(); summary = @{ total = 0; returned = 0; truncated = $false } } }
+            } else {
+                $validator = 'mcp__onec_code__verify_xml'
+                $arguments = @{ object_type = 'Fixture'; xml_content = '<probe/>' }
+                $bad = @{ content = @(@{ type = 'text'; text = '{"status":"success","data":{"status":"error","reason":"xsd_pending","errors":[]}}' }) }
+                $good = @{ content = @(@{ type = 'text'; text = '{"status":"success","data":{"status":"valid","errors":[]}}' }) }
+            }
+            [void](Invoke-Hook $tool $checkEvent $session $arguments $validator $bad)
+            $stop = Invoke-Hook $tool 'Stop' $session @{} -Round 1
+            Assert-True ((Test-Blocked $stop) -and $stop.Raw -match '2/3') "$tool $extension accepted failed validation or lost its retry state"
+            [void](Invoke-Hook $tool $checkEvent $session $arguments $validator @{ success = $true })
+            $stop = Invoke-Hook $tool 'Stop' $session @{} -Round 2
+            Assert-True ((Test-Blocked $stop) -and $stop.Raw -match '3/3') "$tool $extension accepted an acknowledgement"
+            [void](Invoke-Hook $tool $checkEvent $session $arguments $validator $good)
+            [void](Invoke-Hook $tool 'PostToolUse' $session @{ file_path = $file } 'Read')
+            $verified = Invoke-Hook $tool 'Stop' $session @{} -Round 3
+            Assert-True (-not (Test-Blocked $verified) -and -not $verified.StdErr -and -not $verified.Json.systemMessage) "$tool $extension ignored validation or read invalidated it"
+            Write-Fixture $file 'changed after validation'
+            Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $session @{})) "$tool $extension reused stale evidence"
+            Pass "$tool $extension raw MCP evidence, retries across turns, read-only event and changed content"
         }
+
+        $shellSession = "shell-$tool"
+        $shellPath = Join-Path $Project "shell $tool.bsl"
+        $shell = @{ command = "Set-Content -LiteralPath '$shellPath' -Value probe" }
+        Set-Content -LiteralPath $shellPath -Value probe
+        [void](Invoke-Hook $tool 'PostToolUse' $shellSession $shell 'Bash')
+        $shellStop = Invoke-Hook $tool 'Stop' $shellSession @{}
+        Assert-True ((Test-Blocked $shellStop) -and $shellStop.Raw.Contains("shell $tool.bsl")) "$tool missed literal shell write"
+        Pass "$tool standalone shell write"
+
+        $scriptSession = "script-$tool"
+        $generator = Join-Path $Project 'generate.ps1'
+        Write-Fixture $generator 'param($Target) [IO.File]::WriteAllText((Join-Path $PSScriptRoot ("generated " + $Target + ".bsl")), "generated probe")'
+        $scriptArgs = @{ command = ".\generate.ps1 $tool" }
+        [void](Invoke-Hook $tool 'PreToolUse' $scriptSession $scriptArgs 'Bash' -CallId 'generator')
+        $generated = Join-Path $Project "generated $tool.bsl"
+        & $generator $tool
+        [void](Invoke-Hook $tool 'PostToolUse' $scriptSession $scriptArgs 'Bash' -CallId 'generator')
+        $scriptStop = Invoke-Hook $tool 'Stop' $scriptSession @{}
+        Assert-True ((Test-Blocked $scriptStop) -and $scriptStop.Raw.Contains("generated $tool.bsl")) "$tool missed generated source"
+        Pass "$tool shell changes discovered from disk"
+
+        $interrupted = "interrupted-$tool"
+        [void](Invoke-Hook $tool 'PreToolUse' $interrupted $scriptArgs 'Bash' -CallId 'interrupted-generator')
+        Write-Fixture $generated 'write before interrupted command exit'
+        Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $interrupted @{})) "$tool lost shell changes without a post-event"
+        Pass "$tool interrupted shell write"
+
+        $race = "race-$tool"
+        $racePath = Join-Path $Project 'src/cf/race.bsl'
+        $checkArgs = @{ file_path = 'race.bsl' } # relative to EXPORT_PATH
+        $syntaxTool = 'mcp__onec_syntax__syntaxcheck_file'
+        $clean = @{ structuredContent = @{ diagnostics = @(); summary = @{ total = 0; returned = 0; truncated = $false } } }
+        Write-Fixture $racePath 'version one'
+        [void](Invoke-Hook $tool 'PostToolUse' $race @{ file_path = $racePath } 'Write')
+        [void](Invoke-Hook $tool 'PreToolUse' $race $checkArgs $syntaxTool -CallId 'checking')
+        Write-Fixture $racePath 'version two'
+        [void](Invoke-Hook $tool 'PostToolUse' $race @{ file_path = $racePath } 'Write')
+        [void](Invoke-Hook $tool 'PostToolUse' $race $checkArgs $syntaxTool $clean -CallId 'checking')
+        if ($tool -eq 'cursor') { [void](Invoke-Hook $tool 'afterMCPExecution' $race $checkArgs $syntaxTool $clean) }
+        Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $race @{})) "$tool credited a check that started before a rewrite"
+        [void](Invoke-Hook $tool 'PreToolUse' $race $checkArgs $syntaxTool -CallId 'fresh')
+        [void](Invoke-Hook $tool $checkEvent $race $checkArgs $syntaxTool $clean -CallId 'fresh')
+        Assert-True (-not (Test-Blocked (Invoke-Hook $tool 'Stop' $race @{}))) "$tool missed the new revision relative to EXPORT_PATH"
+        Pass "$tool validation bound to the checked revision and export-relative path"
+
+        $dshSession = "dsh-$tool"
+        $dshPath = 'src/cf/race.bsl'
+        [void](Invoke-Hook $tool 'PostToolUse' $dshSession @{ file_path = $racePath } 'Write')
+        $dshResult = @{ value = @{ ok = $true; files = @(@{ path = $dshPath; ok = $true; result = @{ items = @(@{ severity = 1 }) } }) } }
+        [void](Invoke-Hook $tool $checkEvent $dshSession @{ paths = @($dshPath) } 'onec_bsl_check' $dshResult)
+        Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $dshSession @{})) "$tool accepted a DSH error diagnostic"
+        $dshResult.value.files[0].result.items = @()
+        [void](Invoke-Hook $tool $checkEvent $dshSession @{ paths = @($dshPath) } 'onec_bsl_check' $dshResult)
+        Assert-True (-not (Test-Blocked (Invoke-Hook $tool 'Stop' $dshSession @{}))) "$tool ignored a clean DSH file result"
+        Pass "$tool DSH onec_bsl_check per-file results"
+
+        $readSession = "read-$tool"
+        [void](Invoke-Hook $tool 'PostToolUse' $readSession @{ file_path = $generated } 'Read')
+        Assert-True (-not (Test-Blocked (Invoke-Hook $tool 'Stop' $readSession @{}))) "$tool treated a read as an edit"
+        Pass "$tool read-only session"
 
         $retryFile = Join-Path $Project 'retry.bsl'
         Write-Fixture $retryFile 'retry probe'
@@ -152,23 +261,31 @@ try {
         foreach ($attempt in 1..3) {
             Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $retrySession @{})) "$tool retry $attempt was not blocked"
         }
-        Assert-True (-not (Test-Blocked (Invoke-Hook $tool 'Stop' $retrySession @{}))) "$tool exceeded FIX_MAX_RETRIES"
+        $exhausted = Invoke-Hook $tool 'Stop' $retrySession @{} -Round 3
+        Assert-True (-not (Test-Blocked $exhausted) -and ($exhausted.Raw + $exhausted.StdErr).Contains('retry.bsl')) "$tool lost unverified status after FIX_MAX_RETRIES"
         Pass "$tool FIX_MAX_RETRIES limit"
 
         $dangerous = @(
             'git reset --hard',
             'git push origin main --force',
+            'git push -uf origin main',
+            'git -C repo push --force',
+            'git -C "repo with spaces" push origin -fu',
             'rm -rf src/cf',
             '1cv8.exe DESIGNER /RestoreIB backup.dt',
             'ibcmd infobase config save /EraseData',
             'cat .env',
             'printenv IB_PASSWORD'
         )
+        $shellEvent = if ($tool -eq 'cursor') { 'beforeShellExecution' } else { 'PreToolUse' }
+        $safe = Invoke-Hook $tool $shellEvent "safe-$tool" @{ command = 'git -C repo push -u origin main' } 'Bash'
+        Assert-True (-not (Test-Denied $safe)) "$tool rejected ordinary push"
         foreach ($command in $dangerous) {
-            $result = Invoke-Hook $tool 'PreToolUse' "danger-$tool" @{ command = $command } 'Bash'
+            $result = Invoke-Hook $tool $shellEvent "danger-$tool" @{ command = $command } 'Bash'
             Assert-True (Test-Denied $result) "$tool allowed dangerous command: $command ($($result.Raw))"
         }
-        $secret = Invoke-Hook $tool 'PreToolUse' "secret-$tool" @{ file_path = (Join-Path $Project '.env') } 'Read'
+        $readEvent = if ($tool -eq 'cursor') { 'beforeReadFile' } else { 'PreToolUse' }
+        $secret = Invoke-Hook $tool $readEvent "secret-$tool" @{ file_path = (Join-Path $Project '.env') } 'Read'
         Assert-True (Test-Denied $secret) "$tool allowed direct .env read"
         Pass "$tool dangerous commands and secret reads are blocked"
 
@@ -180,7 +297,11 @@ try {
         Write-Fixture (Join-Path $Project 'src/cf/Catalogs/Locked.xml') $lockedXml
         $bin = "{6,0,1,aaaaaaaa-0000-0000-0000-000000000000,0,bbbbbbbb-0000-0000-0000-000000000000,`"1.0.0.1`",`"Vendor`",`"Typical`",2,1,0,$rootUuid,$rootUuid,0,0,$lockedUuid,$lockedUuid}"
         Write-Fixture (Join-Path $Project 'src/cf/Ext/ParentConfigurations.bin') $bin
-        $support = Invoke-Hook $tool 'PreToolUse' "support-$tool" @{ file_path = (Join-Path $Project 'src/cf/Catalogs/Locked.xml') }
+        if ($tool -eq 'codex') {
+            $support = Invoke-Hook $tool 'PreToolUse' "support-$tool" @{ command = "*** Begin Patch`n*** Update File: src/cf/Catalogs/Locked.xml`n*** End Patch" } 'apply_patch'
+        } else {
+            $support = Invoke-Hook $tool 'PreToolUse' "support-$tool" @{ file_path = (Join-Path $Project 'src/cf/Catalogs/Locked.xml') }
+        }
         Assert-True (-not (Test-Denied $support) -and $support.Raw -match 'support-guard') "$tool support guard did not warn by default: $($support.Raw)"
         Pass "$tool vendor-support object warns by default"
     }
@@ -217,5 +338,7 @@ try {
     Write-Host "$script:Passed checks passed." -ForegroundColor Green
 }
 finally {
+    $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+    if ((Split-Path ([IO.Path]::GetFullPath($Work)) -Parent) -ne $tempRoot -or (Split-Path $Work -Leaf) -notmatch '^agent-hooks-[0-9a-f]{32}$') { throw "Unexpected fixture path: $Work" }
     if (Test-Path -LiteralPath $Work) { Remove-Item -LiteralPath $Work -Recurse -Force -ErrorAction SilentlyContinue }
 }

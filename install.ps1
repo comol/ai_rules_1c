@@ -146,6 +146,7 @@ $script:CodeOwnerAsked = $false
 $script:SupportKeys = @('SUPPORT_KEY', 'SUPPORT_EMAIL', 'SUPPORT_API_URL')
 $script:SupportedTools = @('dsh', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'kimi', 'qwen', 'command-code', 'cline', 'zcode', 'mimocode', 'pi', 'copilot', 'windsurf', 'roocode', 'gemini', 'kiro', 'yandex', 'other')
 $script:HookTools = @('claude-code', 'codex', 'cursor')
+$script:CursorHookEvents = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
 # OpenCode configs belong to the user, including files tracked by older
 # installers. Never migrate, rewrite or remove any of these paths.
 $script:OpenCodeConfigPaths = @('opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc')
@@ -5620,9 +5621,8 @@ function Add-HookCommandsToConfig {
     $events = $Config['hooks']
     if ($Tool -eq 'cursor') {
         if (-not $Config.Contains('version')) { $Config['version'] = 1 }
-        $names = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
-        foreach ($name in $names) {
-            $entry = [ordered]@{ command = $Command; timeout = 30 }
+        foreach ($name in $script:CursorHookEvents) {
+            $entry = [ordered]@{ command = "$Command --event $name"; timeout = 30 }
             if ($name -in @('preToolUse', 'beforeShellExecution', 'beforeReadFile')) { $entry['failClosed'] = $true }
             if ($name -eq 'stop') { $entry['loop_limit'] = 10 }
             $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $entry
@@ -5680,7 +5680,7 @@ function Invoke-HooksPhase {
     $selected = @(Resolve-HookConsent -ActiveTools $ActiveTools -Manifest $Manifest)
     if ($selected.Count -eq 0) { return }
     $sourceDir = Join-Path $SourceRoot 'plugins\1c-rules\hooks'
-    foreach ($name in @('agent-guard.mjs', 'support-guard.mjs', 'dangerous-commands.json', 'NOTICE.md', '.gitignore')) {
+    foreach ($name in @('agent-guard.mjs', 'verification-gate.mjs', 'support-guard.mjs', 'dangerous-commands.json', 'NOTICE.md', '.gitignore')) {
         $source = Join-Path $sourceDir $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Hook runtime is missing: $source" }
         foreach ($tool in $selected) {
@@ -5707,7 +5707,10 @@ function Invoke-HooksPhase {
         Remove-HookCommandsFromConfig -Config $config -Tool $tool -Commands $oldCommands
         Add-HookCommandsToConfig -Config $config -Tool $tool -Command $command
         Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
-        $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($command) }
+        $ownedCommands = if ($tool -eq 'cursor') {
+            $script:CursorHookEvents | ForEach-Object { "$command --event $_" }
+        } else { $command }
+        $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($ownedCommands) }
         Write-Info "  Hooks enabled for ${tool}: completion gate, dangerous-command guard, support warning."
     }
     $Manifest['hooks'] = $hookState
