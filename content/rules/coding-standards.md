@@ -25,6 +25,19 @@ Load the owner that matches the task; do not preload the whole set. Routed stand
 | Locks and transactions · logging · extensions · registers · СКД · БСП access rights | `standards(name="locks-and-transactions")` · `standards(name="logging-strategy")` · `standards(name="extension-patterns")` · `standards(name="registers-design")` · `standards(name="dcs-design")` (advanced two-pass composition — `standards(name="dcs-advanced-composition")`) · `standards(name="bsp-access-rights")` |
 | Data separation (SaaS) · performant BSP RLS · ЖР/ТЖ log analysis · localization (`НСтр`) · 8.3/8.5 compatibility | `data-separation.md` · `rls-performant-bsp.md` · `log-analysis.md` · `localization.md` · `platform-versions.md` |
 
+## Wrong BSL API
+
+- `Выборка.Записей` → `.Количество`
+- `Результат.ВыгрузитьКолонку` → `.Выгрузить().ВыгрузитьКолонку`
+- `СтрМассив` → `СтрРазделить`
+- `ДатаВремя` → `ТекущаяДата`
+- `Массив.Длина` → `.Количество`
+- `Строка.Длина` → `СтрДлина`
+- `Округлить` → `Окр`
+- `ФорматДаты` → `Формат`
+- `ТипЗначения` → `ТипЗнч`
+- `Результат.ЕстьЗаписи` → `НЕ Результат.Пустой()`
+
 ## Code reuse
 
 Before writing new code: `search_function`, `ssl_search`, `templatesearch`, `codesearch` — an existing export method, a БСП API or a template beats new code. A `templatesearch` hit for the same task is the base (`mcp-policy.md → A.9`); a specialized capability (cryptography, СЛАУ, data analysis, collaboration system, integration bus, full-text search, regex) triggers the platform-capability check before any custom implementation (`mcp-policy.md → A.7`).
