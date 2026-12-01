@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "description": "Shared destructive-command policy for ai_rules_1c agent hooks and DSH. Patterns are case-insensitive JavaScript regular expressions.",
+  "rules": [
+    {
+      "id": "git-reset-hard",
+      "pattern": "\\bgit(?:\\.exe)?\\s+reset\\s+(?:[^\\r\\n;|&]*\\s)?--hard(?:\\s|$)",
+      "reason": "git reset --hard безвозвратно удаляет незакоммиченные изменения."
+    },
+    {
+      "id": "git-push-force",
+      "pattern": "\\bgit(?:\\.exe)?\\s+push\\b[^\\r\\n;|&]*(?:--force(?:-with-lease)?(?:=|\\s|$)|\\s-f(?:\\s|$))",
+      "reason": "Принудительный git push перезаписывает историю удалённой ветки."
+    },
+    {
+      "id": "recursive-delete",
+      "pattern": "(?:\\brm\\s+[^\\r\\n;|&]*-[a-z]*r[a-z]*f|\\brm\\s+[^\\r\\n;|&]*-[a-z]*f[a-z]*r|Remove-Item\\b[^\\r\\n;|&]*-Recurse|\\bdel\\s+[^\\r\\n;|&]*/s)",
+      "reason": "Рекурсивное удаление может уничтожить выгрузку конфигурации и другие исходники."
+    },
+    {
+      "id": "restore-infobase",
+      "pattern": "/RestoreIB(?:\\s|$)",
+      "reason": "/RestoreIB заменяет содержимое информационной базы снимком."
+    },
+    {
+      "id": "erase-data",
+      "pattern": "/EraseData(?:\\s|$)",
+      "reason": "/EraseData удаляет данные информационной базы."
+    },
+    {
+      "id": "read-env-file",
+      "pattern": "(?:\\b(?:cat|type|more|less|head|tail|gc|findstr)\\b|Get-Content|Select-String)[^\\r\\n;|&]*(?:^|[\\s\"'])(?:[^\\r\\n;|&]*[\\/])?\\.(?:dev\\.)?env(?:\\.(?!example\\b)[^\\s\"';|&]*)?(?:\\s|$|[\"'])",
+      "reason": "Чтение .env может раскрыть пароли и токены агенту."
+    },
+    {
+      "id": "read-infobase-password",
+      "pattern": "(?:\\b(?:echo|printenv|env|set|cat)\\b|Write-Output|Get-ChildItem|Get-Content|Select-String)[^\\r\\n;|&]*(?:IB_PASSWORD|REPOSITORY_PASSWORD)",
+      "reason": "Значение пароля ИБ или хранилища нельзя выводить в терминал и контекст агента."
+    },
+    {
+      "id": "non-test-infobase",
+      "pattern": "(?:\\b1cv8(?:\\.exe)?\\b[^\\r\\n;|&]*\\b(?:DESIGNER|ENTERPRISE)\\b|\\bibcmd(?:\\.exe)?\\b[^\\r\\n;|&]*\\binfobase\\b)",
+      "whenNonTestInfobase": true,
+      "reason": "Работа с не тестовой ИБ требует отдельного подтверждения пользователя; INFOBASE_ROLE=prod изменять запрещено."
+    }
+  ]
+}

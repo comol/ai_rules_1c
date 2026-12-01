@@ -42,6 +42,11 @@
     Answer "yes" to confirmation prompts (but still pause on destructive
     conflicts — those require -NonInteractive to auto-resolve).
 
+.PARAMETER InstallHooks
+    Explicit consent to install the Claude Code, Codex and Cursor completion,
+    dangerous-command and vendor-support hooks. Without this flag, interactive
+    init asks once; non-interactive runs leave hooks uninstalled.
+
 .PARAMETER Force
     For `update`: overwrite user-modified files with the current shipped
     version ("take theirs") instead of keeping the user's edits. Without
@@ -114,6 +119,7 @@ param(
     [switch]$AssumeYes,
     [switch]$Force,
     [string[]]$ForcePaths,
+    [switch]$InstallHooks,
 
     [ValidateSet('auto', 'managed', 'external')]
     [string]$McpMode = 'auto'
@@ -139,6 +145,7 @@ $script:CodeOwnerAnswer = $null
 $script:CodeOwnerAsked = $false
 $script:SupportKeys = @('SUPPORT_KEY', 'SUPPORT_EMAIL', 'SUPPORT_API_URL')
 $script:SupportedTools = @('dsh', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'kimi', 'qwen', 'command-code', 'cline', 'zcode', 'mimocode', 'pi', 'copilot', 'windsurf', 'roocode', 'gemini', 'kiro', 'yandex', 'other')
+$script:HookTools = @('claude-code', 'codex', 'cursor')
 # OpenCode configs belong to the user, including files tracked by older
 # installers. Never migrate, rewrite or remove any of these paths.
 $script:OpenCodeConfigPaths = @('opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc')
@@ -5534,6 +5541,185 @@ function Get-SourceVersion {
     return 'local'
 }
 
+# ============================================================================
+# SECTION 13a: OPT-IN AGENT HOOKS (Claude Code, Codex, Cursor)
+# ============================================================================
+
+function Get-HookConfigRel {
+    param([string]$Tool)
+    switch ($Tool) {
+        'claude-code' { return '.claude/settings.json' }
+        'codex' { return '.codex/hooks.json' }
+        'cursor' { return '.cursor/hooks.json' }
+    }
+    return ''
+}
+
+function Resolve-HookConsent {
+    param(
+        [string[]]$ActiveTools,
+        [System.Collections.IDictionary]$Manifest
+    )
+    $eligible = @($ActiveTools | Where-Object { $_ -in $script:HookTools })
+    if ($eligible.Count -eq 0) { return @() }
+    $selected = @()
+    if ($InstallHooks) { $selected = @($eligible) }
+    elseif ($Manifest -and $Manifest.Contains('hooks') -and $Manifest['hooks'].enabled) {
+        $selected = @($eligible)
+    }
+    elseif (-not $NonInteractive -and -not $AssumeYes) {
+        if (Read-YesNo 'Установить хуки 1С: гейт проверки BSL/XML, защиту опасных команд и предупреждения об объектах на поддержке?' $true) {
+            $selected = @($eligible)
+        }
+    }
+    return @($selected | Select-Object -Unique)
+}
+
+function Get-HookCommand {
+    param([string]$Root, [string]$Tool)
+    $scriptPath = $Root.Replace('\', '/') + '/.ai-rules/hooks/agent-guard.mjs'
+    return "node `"$scriptPath`" --host $Tool"
+}
+
+function Remove-HookCommandsFromConfig {
+    param(
+        [System.Collections.IDictionary]$Config,
+        [string]$Tool,
+        [string[]]$Commands
+    )
+    if (-not $Config.Contains('hooks') -or -not $Config['hooks']) { return }
+    $events = $Config['hooks']
+    foreach ($event in @($events.Keys)) {
+        $items = @($events[$event])
+        if ($Tool -eq 'cursor') {
+            $kept = @($items | Where-Object { $null -ne $_ -and -not ($_.Contains('command') -and [string]$_.command -in $Commands) })
+            if ($kept.Count -eq 0) { [void]$events.Remove($event) } else { $events[$event] = $kept }
+            continue
+        }
+        $groups = @()
+        foreach ($group in $items) {
+            if ($null -eq $group) { continue }
+            if (-not $group.Contains('hooks')) { $groups += $group; continue }
+            $handlers = @($group['hooks'] | Where-Object { $null -ne $_ -and -not ($_.Contains('command') -and [string]$_.command -in $Commands) })
+            if ($handlers.Count -gt 0) {
+                $group['hooks'] = $handlers
+                $groups += $group
+            }
+        }
+        if ($groups.Count -eq 0) { [void]$events.Remove($event) } else { $events[$event] = $groups }
+    }
+}
+
+function Add-HookCommandsToConfig {
+    param(
+        [System.Collections.IDictionary]$Config,
+        [string]$Tool,
+        [string]$Command
+    )
+    if (-not $Config.Contains('hooks') -or -not $Config['hooks']) { $Config['hooks'] = [ordered]@{} }
+    $events = $Config['hooks']
+    if ($Tool -eq 'cursor') {
+        if (-not $Config.Contains('version')) { $Config['version'] = 1 }
+        $names = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
+        foreach ($name in $names) {
+            $entry = [ordered]@{ command = $Command; timeout = 30 }
+            if ($name -in @('preToolUse', 'beforeShellExecution', 'beforeReadFile')) { $entry['failClosed'] = $true }
+            if ($name -eq 'stop') { $entry['loop_limit'] = 10 }
+            $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $entry
+        }
+        return
+    }
+    foreach ($name in @('PreToolUse', 'PostToolUse', 'Stop')) {
+        $group = [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = $Command; timeout = 30 }) }
+        $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $group
+    }
+}
+
+function Read-HookConfig {
+    param([string]$Path, [string]$Tool)
+    if (Test-Path -LiteralPath $Path) {
+        try { return (ConvertTo-OrderedHashtable ((Read-TextFile $Path) | ConvertFrom-Json -ErrorAction Stop)) }
+        catch { throw "Cannot safely merge hooks into $Path — invalid JSON. The file was not changed." }
+    }
+    $config = [ordered]@{}
+    if ($Tool -eq 'cursor') { $config['version'] = 1 }
+    return $config
+}
+
+function Remove-HookToolRegistration {
+    param(
+        [string]$Root,
+        [System.Collections.IDictionary]$Manifest,
+        [string]$Tool
+    )
+    if (-not $Manifest.Contains('hooks') -or -not $Manifest['hooks']) { return }
+    $hooks = $Manifest['hooks']
+    if (-not $hooks.Contains('configs') -or -not $hooks['configs'].Contains($Tool)) { return }
+    $owned = $hooks['configs'][$Tool]
+    $path = Resolve-ManifestPath -Root $Root -Rel ([string]$owned.path)
+    if (Test-Path -LiteralPath $path) {
+        try {
+            $config = Read-HookConfig -Path $path -Tool $Tool
+            Remove-HookCommandsFromConfig -Config $config -Tool $Tool -Commands @($owned['commands'])
+            Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+        }
+        catch { throw "Hook config $path was not changed; removal stopped: $($_.Exception.Message)" }
+    }
+    [void]$hooks['configs'].Remove($Tool)
+    $hooks['tools'] = @($hooks['tools'] | Where-Object { $_ -ne $Tool })
+    if (@($hooks['tools']).Count -eq 0) { $hooks['enabled'] = $false }
+}
+
+function Invoke-HooksPhase {
+    param(
+        [string]$Root,
+        [string]$SourceRoot,
+        [string[]]$ActiveTools,
+        [System.Collections.IDictionary]$Manifest
+    )
+    $selected = @(Resolve-HookConsent -ActiveTools $ActiveTools -Manifest $Manifest)
+    if ($selected.Count -eq 0) { return }
+    $sourceDir = Join-Path $SourceRoot 'plugins\1c-rules\hooks'
+    foreach ($name in @('agent-guard.mjs', 'support-guard.mjs', 'dangerous-commands.json', 'NOTICE.md', '.gitignore')) {
+        $source = Join-Path $sourceDir $name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Hook runtime is missing: $source" }
+        foreach ($tool in $selected) {
+            Invoke-PlaceArtifactFile -Root $Root -SourcePath $source -TargetRel ".ai-rules/hooks/$name" `
+                -SourceFm @{} -SourceBody '' -FrontmatterOps @{} -Mode verbatim -Template '' `
+                -Manifest $Manifest -ContentSource "plugins/1c-rules/hooks/$name" -OwnerTool $tool -Layouts @{}
+        }
+    }
+    $hookState = [ordered]@{ enabled = $true; tools = $selected; configs = [ordered]@{} }
+    if ($Manifest.Contains('hooks') -and $Manifest['hooks'].Contains('configs')) {
+        foreach ($tool in @($Manifest['hooks']['configs'].Keys)) {
+            if ($tool -notin $selected) { $hookState['configs'][$tool] = $Manifest['hooks']['configs'][$tool] }
+        }
+    }
+    foreach ($tool in $selected) {
+        $rel = Get-HookConfigRel $tool
+        $path = Resolve-ManifestPath -Root $Root -Rel $rel
+        $config = Read-HookConfig -Path $path -Tool $tool
+        $command = Get-HookCommand -Root $Root -Tool $tool
+        $oldCommands = @($command)
+        if ($Manifest.Contains('hooks') -and $Manifest['hooks'].Contains('configs') -and $Manifest['hooks']['configs'].Contains($tool)) {
+            $oldCommands += @($Manifest['hooks']['configs'][$tool]['commands'])
+        }
+        Remove-HookCommandsFromConfig -Config $config -Tool $tool -Commands $oldCommands
+        Add-HookCommandsToConfig -Config $config -Tool $tool -Command $command
+        Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+        $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($command) }
+        Write-Info "  Hooks enabled for ${tool}: completion gate, dangerous-command guard, support warning."
+    }
+    $Manifest['hooks'] = $hookState
+    if ($selected -contains 'codex') { Write-Info '  Codex: откройте /hooks и доверьте новые команды ai_rules_1c; это обязательная защита самого Codex.' }
+}
+
+function Remove-HookState {
+    param([string]$Root)
+    $state = Join-Path $Root '.ai-rules\hooks\state'
+    if (Test-Path -LiteralPath $state) { Remove-Item -LiteralPath $state -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-Init {
     param(
         [string]$Root,
@@ -5639,6 +5825,7 @@ function Invoke-Init {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'Phase 7b: OpenSpec project.md (1C autodetect)'
     Invoke-OpenSpecProjectMd -Root $Root -Manifest $manifest
@@ -6319,6 +6506,7 @@ function Invoke-Update {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'OpenSpec project.md (update / 1C autodetect)'
     Invoke-OpenSpecProjectMd -Root $Root -Manifest $manifest
@@ -6426,6 +6614,7 @@ function Invoke-Add {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
     $extMcp = Resolve-ExternalMcpMode -ProjectRoot $Root
     if ($extMcp.Mode -eq 'external') {
         Write-Info '  Обнаружена внешняя установка MCP (install.manifest.json) — MCP-конфиг для нового инструмента НЕ создаётся.'
@@ -6549,6 +6738,7 @@ function Invoke-Remove {
     Unregister-OpenCodeConfigs -Manifest $manifest
 
     if ($ScopeTool) {
+        Remove-HookToolRegistration -Root $Root -Manifest $manifest -Tool $ScopeTool
         if ($ScopeTool -notin $manifest.tools) { Write-Warn "$ScopeTool is not installed."; return }
         Write-Info "Removing rules for $ScopeTool only."
         $toolPrefixes = @(".$ScopeTool/")
@@ -6627,6 +6817,7 @@ function Invoke-Remove {
             $ap = Join-Path $Root $script:AgentsMdFileName
             if (Test-Path $ap) { Remove-Item -Force $ap; $manifest.files.Remove($script:AgentsMdFileName) }
             Remove-Item -Force (Join-Path $Root $script:ManifestFileName) -ErrorAction SilentlyContinue
+            Remove-HookState -Root $Root
             Write-Info "All tools removed; manifest deleted."
             return
         }
@@ -6635,6 +6826,11 @@ function Invoke-Remove {
         Write-Info "Removed $ScopeTool ($removedCount files; shared files still owned by other tools were kept)."
     }
     else {
+        if ($manifest.Contains('hooks') -and $manifest['hooks'].Contains('configs')) {
+            foreach ($tool in @($manifest['hooks']['configs'].Keys)) {
+                Remove-HookToolRegistration -Root $Root -Manifest $manifest -Tool $tool
+            }
+        }
         Write-Info 'Removing all installed files.'
         $keptTemplates = @()
         foreach ($rel in @($manifest.files.Keys)) {
@@ -6691,6 +6887,7 @@ function Invoke-Remove {
             }
         }
         Write-Info 'Removal complete.'
+        Remove-HookState -Root $Root
     }
 }
 

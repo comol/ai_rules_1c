@@ -13,8 +13,9 @@ name: validate-rules
 #   validate (windows) — the ruleset validator, the PowerShell tool regressions,
 #     the full Python suite including the PowerShell/Python parity and
 #     installer packaging gates, which need a PowerShell host (--strict: a case
-#     skipped for a missing PowerShell host fails the job), and the opt-in
-#     support-guard hook of the Claude Code plugin against the PowerShell guard.
+#     skipped for a missing PowerShell host fails the job), the opt-in agent hooks
+#     for Claude Code / Codex / Cursor, and the support-guard hook of the Claude
+#     Code plugin against the PowerShell guard.
 #   python-ports (linux) — the safety contract of the Python ports on the
 #     platform they exist for. Runs with --python-only, so the PowerShell-bound
 #     cases are skipped rather than silently passing.
@@ -180,6 +181,10 @@ jobs:
       - name: Replay optional native search against rendered graders
         shell: powershell
         run: node tools/tests/search-order-regression.mjs "$env:RUNNER_TEMP\gate-evals"
+
+      - name: Agent hooks (Claude Code, Codex, Cursor)
+        shell: powershell
+        run: .\tools\tests\agent-hooks.ps1
 
       - name: Support-guard hook (Node hook vs PowerShell guard)
         shell: powershell
