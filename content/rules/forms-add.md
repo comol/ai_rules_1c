@@ -18,6 +18,16 @@ This file owns the **rules**, not the MCP sequence: the ordered pre- and post-ed
 
 ## Form-Presentation Rules
 
+### Interface mode and mockups
+
+Identify the target client and interface from the project's settings and a comparable managed form. An 8.5 runtime can host «Такси». For a transition supporting both «Такси» and «Версия 8.5», name both in the specification and check the same user action in each. Resolve version-specific properties through `content/rules/platform-versions.md`.
+
+- **Такси.** Follow the standard command order of the same form type. Keep frequent form actions visible at the target width and place row actions on the table's command bar.
+- **Версия 8.5.** Group commands by purpose. On a document form, put completion actions such as «Записать и закрыть» in the lower command bar. Keep a form-wide action such as «Перечитать» in the upper bar. Reuse the standard commands. [1C interface design guidance](https://its.1c.ru/db/content/metod8dev/src/developers/platform/metod/i8106028.htm)
+- **Mockup for a specification.** Sketch the field groups, table and command bars using their visible captions. For an existing form, start from its current layout and mark the changes. Alongside the sketch, list each affected element, its location, the user action and the expected result. Use the agreed sketch to compare the implemented form in each supported mode. Record runtime observations separately.
+
+Source attribution and license: `content/skills/1c-platform-help/NOTICE.md`.
+
 ### Programmatic Modification of Typical Forms
 
 All typical form modifications are performed **programmatically**, not visually. Elements are created in the `OnCreateAtServer` handler (or via subscription / extension).

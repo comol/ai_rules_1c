@@ -42,6 +42,12 @@ Before a custom implementation in a specialized domain (cryptography, СЛАУ, 
 
 ## Reading the answers
 
+For a БСП integration, establish the project's library version and execution context (thin client, server, background job, etc.). Match the qualified name and signature in that version of the library. A semantic neighbour is only a lead. Read the matching card's **Доступность** and public interface documentation. When the contract is unclear, inspect the module properties, declaration and call sites in the same release.
+
+Recommend a direct call only when the public contract identifies application code as a caller of the exported method. An export in `ПрограммныйИнтерфейс` can also be a callback invoked by БСП. In that case, tell the application developer which handler to implement and what it supplies to the library. Methods in `СлужебныйПрограммныйИнтерфейс` are internal to БСП.
+
+Check the full region path and the declaration's deprecation note. A public region can contain `УстаревшиеПроцедурыИФункции`. For new code, verify the replacement named by the library against the project's version and execution context before recommending it. For a `ВызовСервера` module, distinguish the initiating client from the server executing the body. If the public contract, caller, version or availability is unclear, state what still needs confirmation. Attribution: [NOTICE](NOTICE.md).
+
 `outcome: "not_found"` on the docs server and `not_found` on SSL are finished answers, not retries; `ambiguous_name` on SSL returns candidates — refine by signature. Documents are paged (`next_cursor`), a first page is not the whole standard. Typed answers map to actions by code — `content/rules/mcp-policy.md → C. Server answers → actions`.
 
 Details: `content/skills/mcp-1c-tools/docs/1C-docs-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-ssl-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-check-mcp.md → Documentation & knowledge base`, `content/rules/help-corpus-retrieval.md`.

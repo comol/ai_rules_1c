@@ -588,6 +588,18 @@
       "maxVariants": 3,
       "note": "upstream ratchet (ps1 <= 3): different indent heuristics",
       "localVariants": []
+    },
+    {
+      "function": "Translate-ObjectName",
+      "authority": "1c-role-compile/scripts/role-compile.ps1",
+      "note": "role object paths: translate type positions only; name segments stay unchanged",
+      "localVariants": []
+    },
+    {
+      "function": "Translate-RightName",
+      "authority": "1c-role-compile/scripts/role-compile.ps1",
+      "note": "role rights: case-insensitive aliases canonicalize to English",
+      "localVariants": []
     }
   ],
   "declaredBeforeUse": {

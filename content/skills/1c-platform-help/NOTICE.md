@@ -1,0 +1,127 @@
+# Third-party notices for the 1C ruleset
+
+This file accompanies the installed rules, reviewer and analyst workflows. The passages below reproduce the upstream licenses.
+
+## brake71/1c-ssl-skills (MIT)
+
+The БСП public interface and execution-context checks in the platform help skill draw on the upstream fundamentals guide. [Source revision](https://github.com/brake71/1c-ssl-skills/tree/579d8a49d1a125ce3cb424ede8032118d798d8f3)
+
+```text
+MIT License
+
+Copyright (c) 2026 Чекменев Дмитрий Алексеевич
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## rdv-team/ai-review (BSD-3-Clause)
+
+The auditor and critic passes and the check for composite references in СКД draw on RDV AIR. The dataset mapping, filter and totals checks are local additions. [Source revision](https://github.com/rdv-team/ai-review/tree/fdeb1df7f98f9352388964bd711409b8d326b9c0)
+
+```text
+(ru-RU) Copyright (c) 2026, RDV SOFT, LLC
+
+Все права защищены.
+
+Разрешается повторное распространение и использование как в виде исходного кода,
+так и в двоичной форме, с изменениями или без, при соблюдении следующих условий:
+
+- При повторном распространении исходного кода должно оставаться указанное выше
+  уведомление об авторском праве, этот список условий и последующий отказ от гарантий.
+
+- При повторном распространении двоичного кода должна сохраняться указанная выше
+  информация об авторском праве, этот список условий и последующий отказ от гарантий
+  в документации и/или в других материалах, поставляемых при распространении.
+
+- Ни название правообладателя, ни имена участников не могут использоваться для
+  поддержки или продвижения продуктов, основанных на этом программном обеспечении,
+  без предварительного письменного разрешения.
+
+ЭТО ПРОГРАММНОЕ ОБЕСПЕЧЕНИЕ ПРЕДОСТАВЛЯЕТСЯ ПРАВООБЛАДАТЕЛЯМИ И УЧАСТНИКАМИ
+«КАК ЕСТЬ», БЕЗ КАКИХ-ЛИБО ЯВНЫХ ИЛИ ПОДРАЗУМЕВАЕМЫХ ГАРАНТИЙ, ВКЛЮЧАЯ, НО НЕ
+ОГРАНИЧИВАЯСЬ ИМИ, ПОДРАЗУМЕВАЕМЫЕ ГАРАНТИИ ТОВАРНОЙ ПРИГОДНОСТИ И ПРИГОДНОСТИ
+ДЛЯ КОНКРЕТНОЙ ЦЕЛИ.
+
+НИ ПРИ КАКИХ ОБСТОЯТЕЛЬСТВАХ ПРАВООБЛАДАТЕЛИ ИЛИ УЧАСТНИКИ НЕ НЕСУТ
+ОТВЕТСТВЕННОСТИ ЗА ПРЯМЫЕ, КОСВЕННЫЕ, СЛУЧАЙНЫЕ, ОСОБЫЕ, ШТРАФНЫЕ ИЛИ
+ПОСЛЕДУЮЩИЕ УБЫТКИ (ВКЛЮЧАЯ, НО НЕ ОГРАНИЧИВАЯСЬ ИМИ, РАСХОДЫ НА ПРИОБРЕТЕНИЕ
+ЗАМЕНЯЮЩИХ ТОВАРОВ ИЛИ УСЛУГ; ПОТЕРЮ ВОЗМОЖНОСТИ ИСПОЛЬЗОВАНИЯ, ДАННЫХ ИЛИ
+ПРИБЫЛИ; ПЕРЕРЫВ В ДЕЯТЕЛЬНОСТИ), КАКИМ БЫ ОБРАЗОМ ОНИ НИ ВОЗНИКЛИ И НА КАКОМ
+БЫ ОСНОВАНИИ НИ ПРЕДЪЯВЛЯЛИСЬ ТРЕБОВАНИЯ — ПО ДОГОВОРУ, В СИЛУ СТРОГОЙ
+ОТВЕТСТВЕННОСТИ ИЛИ ВСЛЕДСТВИЕ ДЕЛИКТА (ВКЛЮЧАЯ НЕБРЕЖНОСТЬ И ИНЫЕ ОСНОВАНИЯ),
+ДАЖЕ ЕСЛИ О ВОЗМОЖНОСТИ ТАКИХ УБЫТКОВ БЫЛО СООБЩЕНО.
+
+Copyright (c) 2026, RDV SOFT, LLC
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this list
+  of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice, this list
+  of conditions and the following disclaimer in the documentation and/or other materials
+  provided with the distribution.
+
+- Neither the name of the copyright holder nor the names of its contributors may be
+  used to endorse or promote products derived from this software without specific
+  prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
+OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## vandalsvq/edt1c-ai-template (MIT)
+
+The managed form design guidance, requirements mockup and analyst handoff adapt the upstream form design guides and form-mockup and analyst-doc workflows. [Source revision](https://github.com/vandalsvq/edt1c-ai-template/tree/6f3a2edf522a890725d98929fecbdaec23251473)
+
+```text
+MIT License
+
+Copyright (c) 2026 vandalsvq (Alex Aniskov)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

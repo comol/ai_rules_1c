@@ -26,7 +26,7 @@ Read `Version` from each selected target's `Configuration.xml`. For the optional
 
 Before materialization, follow `content/rules/extension-workspace.md → Preserve extension identity`: retain the known extension/object identifiers and borrowed links, and investigate unexpected identifier changes in the selected inputs.
 
-Run the `/update1cbase` procedure (single source of truth for command lines, tool selection, checks and the Update retry loop) for **exactly the selected targets**: full-snapshot mode only for the full snapshot, otherwise an explicitly resolved main or named-extension pass. For an extension-only build, establish the assembly base's expected main configuration and relevant dependencies before applicability checks; do not silently deploy other project targets. A failed load, validation or apply stops the build before dumping artifacts. This ties output to the materialized committed source state; do not certify unrelated extensions already in the assembly base as part of this build.
+Run the `/update1cbase` procedure (single source of truth for command lines, tool selection, checks and the `FIX_MAX_RETRIES` budget in the Update retry loop) for **exactly the selected targets**: full-snapshot mode only for the full snapshot, otherwise an explicitly resolved main or named-extension pass. For an extension-only build, establish the assembly base's expected main configuration and relevant dependencies before applicability checks; do not silently deploy other project targets. A failed load, validation or apply stops the build before dumping artifacts. This ties output to the materialized committed source state; do not certify unrelated extensions already in the assembly base as part of this build.
 
 ## Step 4. Dump the artifacts
 

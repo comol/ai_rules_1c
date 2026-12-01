@@ -122,7 +122,7 @@ Measurable outcomes (rubles, %, time, quantity)
 ## Analysis Output Types
 
 1. **PRD** — complete specification for a new feature or module.
-2. **Technical Specification** — metadata structure, data flows, integration points, UI mockups (text descriptions).
+2. **Technical Specification** — metadata structure, data flows, integration points. For a managed form, prepare the mockup and element list in `content/rules/forms-add.md → Interface mode and mockups`. For a completed change being handed to a functional analyst, follow `content/commands/analyst-doc.md`.
 3. **Code Analysis Report** — entry points with file:line references, step-by-step execution flow, key components and responsibilities, dependencies (internal and external), strengths / issues / improvement opportunities.
 4. **High-Level Architecture Notes** — allowed only as a **section of a PRD or specification** (constraints, affected subsystems, integration points at business level). A standalone review of a proposed or existing architecture (pattern compliance, scalability, security, performance scoring) belongs to `1c-arch-reviewer`; recommend the parent delegate there.
 

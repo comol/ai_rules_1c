@@ -13,7 +13,7 @@ Use these names in Russian confirmations:
 
 - `lite` — **Облегчённый**: reduced checks for eligible low-risk edits.
 - `standard` — **Стандартный**: the default verification depth.
-- `full` — **Полный**: all three static validators for touched BSL, with the full retry budget.
+- `full` — **Полный**: all three static validators for touched BSL.
 
 The task path is selected separately by triage: `docs-fix` (правка документации), `spec-authoring` (подготовка спецификации), `quick-fix` (локальная правка), `full-cycle` (полный цикл разработки). A profile does not force a task path, enable delegation, create an OpenSpec change, deploy, or turn the SDLC off. In particular, `full` is a verification profile; `full-cycle` is a task path.
 
@@ -39,4 +39,4 @@ Report the effective profile using its name and slug, its source (project settin
 
 ## Mandatory floor
 
-Every profile preserves the safety floor in `verification-policy.md`: syntax validation on every touched BSL module, full-cycle treatment with the full retry budget for promotion-trigger paths, and Gates 4 / 5 on their own triggers. Docs-fix remains structural verification only. `UI_TESTING=off` has the same meaning as a manually configured value; the profile does not change the UI-testing policy itself.
+Every profile preserves the safety floor in `verification-policy.md`: syntax validation on every touched BSL module, full-cycle treatment for promotion-trigger paths, and Gates 4 / 5 on their own triggers. Docs-fix remains structural verification only. `UI_TESTING=off` has the same meaning as a manually configured value; the profile does not change the UI-testing policy itself.

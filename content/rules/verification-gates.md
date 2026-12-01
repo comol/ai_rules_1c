@@ -34,7 +34,7 @@ impact-analysis evidence.
 
 You MUST run every applicable gate, in order. Gates 1–3 are selected by the task path and depth (next paragraph); Gates 3a, 4, 5 and 6 each run when their own trigger fires. Each gate has an explicit pass / fail criterion and an explicit retry budget. When a required validator is not exposed in the current session, follow the graceful-degradation subsections (after Gate 3 and inside Gate 4) instead of silently skipping. **Gates 3a and 6 also need a prerequisite** (an exposed server, or a reachable platform + infobase); neither ever replaces Gates 1–3.
 
-The gate descriptions below state the `full` behaviour — the strictest level. When `VERIFICATION_DEPTH` is `standard` or `lite`, Gates 1–3 are modulated per `verification-policy.md → "Verification depth levels"`, promotion-trigger paths included: they are full-cycle and keep the `full` retry budget, but their gates follow the active depth.
+The gate descriptions below state the `full` behaviour — the strictest level. When `VERIFICATION_DEPTH` is `standard` or `lite`, Gates 1–3 are modulated per `verification-policy.md → "Verification depth levels"`, promotion-trigger paths included: they use the full-cycle gates for the active depth. Every depth uses `FIX_MAX_RETRIES` for blocking fixes.
 
 ### Gate 1 — Syntax (`syntaxcheck`)
 
@@ -88,7 +88,7 @@ Gate 3a supplies narrowly scoped evidence from a dev/test infobase. When eligibl
 - **Mutations are out of scope for this gate.** No `Записать()` / `Удалить()` / `НачатьТранзакцию` / register movements — the read-only discipline and the consent rules of `content/skills/mcp-1c-tools/docs/1c-data-mcp.md → Safety and discipline` apply unchanged. If confirming the change requires a mutation, that is a task for `1c-tester` against a test base, not for this gate.
 - **Budget:** one call per applicable tool / artifact state; run only the checks needed to close an open question. Re-run after a relevant artifact or test-state change only — the no-change-repeat rule (`mcp-policy.md → C.1`) applies.
 
-**Failure is blocking for the artifact,** the same as a Gate 1 `error`: fix the query / fragment and re-run once against the changed state.
+**Failure is blocking for the artifact,** the same as a Gate 1 `error`: fix the query / fragment and re-run the affected check on the changed state, up to `FIX_MAX_RETRIES` times after the initial failure.
 
 **When a trigger fired but the gate could not run** (server not exposed, production IB, or stale / unknown test state), record one line under **Risks**: *"Gate 3a not run — `<reason>`; `<remaining checks>` unverified."* When only parsing ran, report *"Gate 3a: parsing passed; metadata resolution / result correctness unverified"* unless separate evidence closes those questions. Delivery is not blocked by unavailable tooling, but never report an unperformed check as passed. This gate never substitutes for Gates 1–3 and never justifies lowering them.
 

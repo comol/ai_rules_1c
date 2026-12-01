@@ -2080,6 +2080,63 @@ function Get-RoleUuid([string]$RoleXml) {
     return $m.Groups[1].Value
 }
 
+Register-Case 'role tools: type positions and aliases are canonicalized' {
+    param($Work)
+    $dump = Join-Path $Work 'dump'
+    Copy-Fixture 'config-dump' $dump "`n"
+    $documentName = -join @(0x0414, 0x043E, 0x043A, 0x0443, 0x043C, 0x0435, 0x043D, 0x0442 | ForEach-Object { [char]$_ })
+    $catalogPath = Join-Path $dump 'Catalogs\TestCatalog.xml'
+    $catalog = (Get-FileFacts $catalogPath).Text.Replace('<Name>Baza</Name>', "<Name>$documentName</Name>")
+    [IO.File]::WriteAllText($catalogPath, $catalog, (New-Object Text.UTF8Encoding($true)))
+    $json = Join-Path $Work 'aliases-role.json'
+    $definition = @{
+        name = 'RegrAliasRole'
+        objects = @(
+            'catalog.testcatalog: read',
+            @{ name = "catalog.TestCatalog.attribute.$documentName"; rights = @{ view = $false } }
+        )
+    } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($json, $definition, (New-Object Text.UTF8Encoding($false)))
+    $compiled = Invoke-Tool $RoleCompile @('-JsonPath', $json, '-OutputDir', $dump) $Work
+    Assert-Equal 0 $compiled.ExitCode "role-compile aliases (stderr: $($compiled.StdErr))"
+    $rights = Join-Path $dump 'Roles\RegrAliasRole\Ext\Rights.xml'
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.Load($rights)
+    $ns = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
+    $ns.AddNamespace('r', 'http://v8.1c.ru/8.2/roles')
+    $root = $xml.SelectSingleNode("/r:Rights/r:object[r:name='Catalog.testcatalog']", $ns)
+    Assert-True ($null -ne $root) 'lower-case English type and right were not canonicalized'
+    Assert-Equal 'true' $root.SelectSingleNode("r:right[r:name='Read']/r:value", $ns).InnerText 'canonical Read right'
+    $attributeName = "Catalog.TestCatalog.Attribute.$documentName"
+    $attributes = $xml.SelectNodes("/r:Rights/r:object[r:name='$attributeName']", $ns)
+    Assert-Equal 1 $attributes.Count 'role-compile translated a name segment as a type'
+    Assert-Equal 'false' $attributes[0].SelectSingleNode("r:right[r:name='View']/r:value", $ns).InnerText 'canonical View right'
+
+    $editJson = Join-Path $Work 'aliases-edit-role.json'
+    $editDefinition = @{
+        name = 'RegrAliasEditRole'
+        objects = @('catalog.testcatalog: read')
+    } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($editJson, $editDefinition, (New-Object Text.UTF8Encoding($false)))
+    $editCompiled = Invoke-Tool $RoleCompile @('-JsonPath', $editJson, '-OutputDir', $dump) $Work
+    Assert-Equal 0 $editCompiled.ExitCode "role-compile edit fixture (stderr: $($editCompiled.StdErr))"
+    $editRolePath = Join-Path $dump 'Roles\RegrAliasEditRole'
+    $editRights = Join-Path $editRolePath 'Ext\Rights.xml'
+    $edited = Invoke-Tool $RoleEdit @('-RolePath', $editRolePath, '-Operation', 'deny-rights', '-Value', "catalog.TestCatalog.attribute.$documentName`: edit") $Work
+    Assert-Equal 0 $edited.ExitCode "role-edit aliases (stdout: $($edited.StdOut) stderr: $($edited.StdErr))"
+    $editXml = New-Object System.Xml.XmlDocument
+    $editXml.Load($editRights)
+    $editNs = New-Object System.Xml.XmlNamespaceManager($editXml.NameTable)
+    $editNs.AddNamespace('r', 'http://v8.1c.ru/8.2/roles')
+    $editAttributes = $editXml.SelectNodes("/r:Rights/r:object[r:name='$attributeName']", $editNs)
+    Assert-Equal 1 $editAttributes.Count 'role-edit did not create exactly one canonical attribute object'
+    Assert-Equal 'false' $editAttributes[0].SelectSingleNode("r:right[r:name='Edit']/r:value", $editNs).InnerText 'role-edit canonical Edit right'
+    $wrongAttributes = @($editXml.SelectNodes('/r:Rights/r:object', $editNs) | Where-Object {
+        $_.SelectSingleNode('r:name', $editNs).InnerText -match '(?i)Attribute\.Document'
+    })
+    Assert-Equal 0 $wrongAttributes.Count 'role-edit translated the attribute name to Document'
+}
+
 Register-Case 'role-validate: a second positional argument is refused, not written over' {
     param($Work)
     $role = New-RoleFixture $Work

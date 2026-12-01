@@ -2,7 +2,7 @@
 
 Comprehensive Data Composition Schema (DCS/SKD) management: create from JSON, modify existing schemas, analyze structure, validate correctness (including the platform XSD), decompile to a DSL draft.
 
-> The **complete JSON DSL grammar** for `skd-compile` — data sets, fields, resources, calculated fields, parameters, settings, filters, conditional appearance, nested schemas — is vendored verbatim as [`skd-dsl-spec.md`](../tools/1c-skd-compile/skd-dsl-spec.md) (Russian, upstream original). This document is the working guide; read the spec when a key is missing here or the compiler rejects a construct.
+> For the complete JSON DSL grammar and examples in Russian, see [skd-dsl-spec.md](../tools/1c-skd-compile/skd-dsl-spec.md).
 
 ---
 ## 1. Compile — Create from JSON
@@ -71,7 +71,7 @@ Types: `string`, `string(N)`, `decimal(D,F)`, `boolean`, `date`, `dateTime`, `Ca
 
 **Type synonyms** (Russian and alternatives): `число` = decimal, `строка` = string, `булево` = boolean, `дата` = date, `датаВремя` = dateTime, `СтандартныйПериод` = StandardPeriod, `СправочникСсылка.X` = CatalogRef.X, `ДокументСсылка.X` = DocumentRef.X, `int`/`number` = decimal, `bool` = boolean. Case-insensitive.
 
-Roles: `@dimension`, `@account`, `@balance`, `@period`.
+Common role flags include `@dimension`, `@account`, `@balance`, `@period`, `@required` and `@ignoreNullValues`. The compiler writes role properties in schema order regardless of their order in the field definition. For sorting, use the field's `orderExpression` object with `expression`, `orderType` and `autoOrder`.
 Restrictions: `#noField`, `#noFilter`, `#noGroup`, `#noOrder`. In the object form of a data-set or calculated field the same flags go in `restrict` or `useRestriction` — an object (`{ "field": true, "group": true }`), an array or a flag string. Object-form fields also take `availableValues` (`"value": null` = empty value).
 
 Element order inside every emitted node follows the platform XSD (calculated field: `title`, `useRestriction`, `appearance`, `availableValue`, `valueType` last); a schema in the wrong order is not read by XDTO ("Нарушен порядок следования значений свойств").
@@ -91,6 +91,8 @@ Element order inside every emitted node follows the platform XSD (calculated fie
 ```
 
 `@autoDates` — automatically generates `ДатаНачала` and `ДатаОкончания` parameters with expressions `&Период.ДатаНачала` / `&Период.ДатаОкончания` and `availableAsField=false`. Replaces 5 lines with 1.
+
+In a schema parameter, default `value` elements precede `useRestriction` and `expression`. The compiler writes each `availableValue` next, followed by `valueListAllowed`, `availableAsField`, `inputParameters`, `denyIncompleteValues` and `use` when present.
 
 #### Filters — Shorthand
 
@@ -114,6 +116,10 @@ Format: `"Field operator value @flags"`. Value `_` = empty (placeholder). Flags:
 `>` separates grouping levels. `details` (or `детали`) = detail records.
 
 #### Settings Variants
+
+`settings.additionalProperties` accepts a map such as `{"1:Имя_варианта": "Основной", "Scale": 1.5}`. Each key must be nonempty. The PowerShell compiler accepts Unicode letters and decimal digits in the Basic Multilingual Plane plus `.`, `-`, `_` and `:` in any position. Values can be strings, numbers, booleans or `null`. The compiler writes them as `xs:string`, escapes XML text and writes `null` as an empty string. An invalid key or an array or object value stops compilation with exit code 1 before the output file is written.
+
+Use `itemsViewMode` on the variant's `settings` or on a grouping, including a table row or column and a chart point or series. On the table or chart itself the compiler warns and omits the property. Use `rowsViewMode` / `columnsViewMode` for table sections and `pointsViewMode` / `seriesViewMode` for chart sections.
 
 ```json
 "settingsVariants": [{
@@ -179,6 +185,8 @@ Format: `"Field operator value @flags"`. Value `_` = empty (placeholder). Flags:
 ## 2. Edit — Modify Existing Schema
 
 Atomic modification operations on an existing Data Composition Schema: add, remove, and modify fields, totals, filters, parameters, variant settings, structure management, query replacement.
+
+The editor inserts new data sets, links, calculated fields, totals and parameters before `defaultSettings` and `settingsVariant` in schema order. In a union data set, new fields precede the member `item` elements. In `selection`, `filter`, `order` and `conditionalAppearance`, new items precede the block's `viewMode` and `userSettingID`.
 
 ### Parameters and Command
 
@@ -275,6 +283,10 @@ Shorthand: `"Field1 > Field2 > details"`. Replaces entire structure. Does not su
 #### modify-field — Modify Existing Field
 
 Same shorthand as `add-field`. Finds by dataPath, merges properties.
+
+#### set-field-role — Replace a Field Role
+
+Specify all standard role properties you want to keep. For example, `Сумма @balance` replaces the previous role with `balance` and warns if it drops an existing `balanceGroupName` or `balanceType`. The editor writes the standard properties in schema order. It warns and skips `expression=…`, `orderType=…` and `autoOrder=…` here.
 
 #### modify-filter / modify-dataParameter — Modify Existing Filter/Parameter
 
