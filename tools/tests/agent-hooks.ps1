@@ -155,7 +155,8 @@ try {
 
         $sourceFile = Join-Path $Project "code-$tool.bsl"
         $objectExample = $codeExamples | Where-Object rule -eq 'get-object-in-loop'
-        $dynamicExample = $codeExamples | Where-Object rule -eq 'global-evaluate'
+        $dynamicRule = if ($tool -eq 'cursor') { 'global-execute' } else { 'global-evaluate' }
+        $dynamicExample = $codeExamples | Where-Object rule -eq $dynamicRule
         $editCall = @{ file_path = $sourceFile; content = $objectExample.bad }
         $editTool = 'Write'
         if ($tool -eq 'codex') {
@@ -179,6 +180,16 @@ try {
         [void](Invoke-Hook $tool 'PostToolUse' "code-$tool" @{ file_path = $sourceFile } 'mcp__syntax__syntaxcheck_file' $cleanResult)
         $stop = Invoke-Hook $tool 'Stop' "code-$tool" @{}
         Assert-True ((Test-Blocked $stop) -and $stop.Raw -match 'dynamic-code') "$tool accepted dynamic code after a clean validator receipt"
+        if ($tool -eq 'cursor') {
+            foreach ($round in 1..2) {
+                $stop = Invoke-Hook $tool 'Stop' "code-$tool" @{} -Round $round
+                Assert-True ($stop.Json.followup_message -match 'dynamic-code') "Cursor lost the dynamic-code finding on retry $($round + 1)"
+            }
+            $exhausted = Invoke-Hook $tool 'Stop' "code-$tool" @{} -Round 3
+            Assert-True ($exhausted.Raw -eq '{}') 'Cursor requested another turn after FIX_MAX_RETRIES'
+            Assert-True ($exhausted.StdErr -match 'dynamic-code' -and $exhausted.StdErr.Contains($sourceFile.ToLowerInvariant())) 'Cursor lost the finding or file in the final report'
+            Pass 'Cursor stops at FIX_MAX_RETRIES and reports the remaining dynamic code'
+        }
         $safe = @{ file_path = $sourceFile; content = $dynamicExample.good }
         Assert-True (-not (Test-Denied (Invoke-Hook $tool 'PreToolUse' "code-$tool" $safe 'Write'))) "$tool denied removal of dynamic code"
         Write-Fixture $sourceFile $dynamicExample.good

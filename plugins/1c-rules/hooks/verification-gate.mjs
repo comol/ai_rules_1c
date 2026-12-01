@@ -328,7 +328,6 @@ export function verificationGate(input, event, host, root, envFile) {
   }
   const reason = `[1c-verify] Лимит повторов исчерпан. ${problem}`;
   if (host === 'cursor') {
-    if (findings.some(f => f.severity === 'deny')) return { followup_message: reason };
     process.stderr.write(reason + '\n');
     return {};
   }
