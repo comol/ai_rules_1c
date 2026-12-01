@@ -110,7 +110,7 @@ Notes on the switches:
 - `/CheckConfig` accepts many more mode keys (`-WebClient`, `-MobileClient`, `-ThickClient*`, `-DistributiveModules`, `-UnreferenceProcedures`, `-EmptyHandlers`, …). Add the ones matching the project's run modes; the row above is the baseline, not the maximum.
 - All three steps are read-only against the infobase; loading the artifact that they check is a mutation and follows the dev/test gate of the owning command.
 
-**Budget.** One run per check per artifact state. A failing check is fixed at the source and re-run once against the changed state — re-running an unchanged artifact is forbidden, same as for the MCP validators (`mcp-policy.md → C.1`).
+**Budget.** Run each check once per artifact state. After a failure, fix its cause before repeating the check, up to `FIX_MAX_RETRIES` times. During an update these repeats count toward the current pass in `content/commands/update1cbase.md → Update retry loop`.
 
 ## Extension apply and rollback
 

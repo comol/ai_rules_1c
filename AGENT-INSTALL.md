@@ -280,7 +280,7 @@ When the MCP servers were installed by the MCP vendor distribution's **`INSTALL.
 Bootstrap procedure:
 
 1. If `.dev.env` already exists at the project root — leave it untouched, just record the entry in `.ai-rules.json` (`template: true`). User values are sacred; only missing keys are appended (`USE_EDT` in step 3, `CODE_OWNER` in step 5, support and `TOOL_*` keys).
-2. If missing — read the source `.dev.env.example`, then auto-fill what can be detected without asking the user:
+2. If missing — copy the defaults from `.dev.env.example`, including `FIX_MAX_RETRIES=3`, then auto-fill what can be detected without asking the user:
    - `PLATFORM_VERSION` ← `CompatibilityMode` from `Configuration.xml` (or `ConfigurationExtension.xml`).
    - `PLATFORM_PATH` ← scan `C:\Program Files\1cv8\<version>\bin\1cv8.exe` (and `(x86)`) for the highest installed version that matches or exceeds `PLATFORM_VERSION`.
    - `PREFIX` ← `NamePrefix` from `ConfigurationExtension.xml` when the project is an extension.

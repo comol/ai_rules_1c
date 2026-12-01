@@ -38,7 +38,7 @@ Then run the `/update1cbase` procedure (`content/commands/update1cbase.md` — s
 - in **full-snapshot mode** (`/update1cbase all`), using the resolved inventory: main configuration from `{EXPORT_PATH}`, then each selected extension in list order from its verified source root;
 - when that inventory confirms no extensions — an explicit main pass with no extension option, regardless of the stored `EXTENSION_NAME`. Unresolved inventory is resolved before Step 1; do not substitute a single-extension restore.
 
-The retry loop (log-first, PID-scoped Configurator termination, fix-before-retry, 3 attempts) applies as written there. A `.dt` loaded in Step 1 already has its DB configuration in sync — the load in this step still runs, because the point of the command is to bring the base to the **git** state, which may be newer than the snapshot.
+The retry loop (log-first, PID-scoped Configurator termination, fix-before-retry, up to `FIX_MAX_RETRIES` retries after the initial attempt) applies as written there. A `.dt` loaded in Step 1 already has its DB configuration in sync — the load in this step still runs, because the point of the command is to bring the base to the **git** state, which may be newer than the snapshot.
 
 **Delta from a manifest.** When the `.dt` of Step 1 has a manifest beside it (`<dt>.manifest.json`, `content/skills/1c-ui-regression/docs/regression-stand.md`), its `sourceCommit` is an ancestor of `HEAD` and the main source root has no uncommitted changes, the main pass may use `/update1cbase git` over `<sourceCommit>..HEAD` instead of `full`; any other case stays `full`. Extensions are still loaded in full afterwards — a configuration load can reset their binding.
 

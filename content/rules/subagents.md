@@ -135,8 +135,8 @@ validation risks, and a suggested write scope for the implementation step.
 Bounded implementation. You are not alone in the codebase; do not revert or overwrite edits
 outside your scope. Edit only: <files>. Implement <specific change> per the approved plan.
 Follow project rules (dev-standards-code-style, module-structure). For BSL select the applicable
-gates and budget from verification-policy.md using the supplied task path, depth and risk;
-run selected validators in syntaxcheck → check_1c_code → review_1c_code order.
+gates from verification-policy.md using the supplied task path, depth and risk. Run them in
+syntaxcheck → check_1c_code → review_1c_code order, with FIX_MAX_RETRIES per validator.
 For metadata XML run verify_xml; embedded/generated BSL also needs its applicable BSL gates.
 Return: changed files, diff summary against the plan, checks performed, unresolved risks.
 ```

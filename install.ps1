@@ -4676,6 +4676,7 @@ function Place-RootTemplates {
 #   profile; edited by the /rulesmodel command),
 #   ORCHESTRATION (empty = standard; toggled by the /economymode command),
 #   QUICKFIX_MAX_LINES (empty = 40; quick-fix line budget),
+#   FIX_MAX_RETRIES=3 (fix-and-recheck rounds after the initial failure),
 #   DEBUG_FAST_PATH (empty = standard; debugging fast-path mode),
 #   VERIFICATION_DEPTH (empty = standard; code-verification depth, toggled by
 #   the /sdlc command; /litemode is a compatibility alias),

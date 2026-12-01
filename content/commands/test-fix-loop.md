@@ -17,21 +17,21 @@ Scenario set: taken from the argument / user request. Do not invent scenarios be
 
 **EDT projects** (`.dev.env` `USE_EDT=true`): the deploy step keeps a single owner per `content/rules/edt-workflow.md`.
 
-Iteration budget: `--iterations N` or a number stated in the request; default **3** (mirrors the update-retry budget). Route and driving rules — via `/deploy-and-test` Step 4: QA MCP (`1c-qa-testing` skill, `qa-testclient.md`; a fresh test client after every redeploy), else the web client (`ui-testing-tools.md`, `web-client-driving.md`, including the two-attempts anti-loop limit inside the browser).
+The retry budget defaults to `FIX_MAX_RETRIES` in `.dev.env` (`content/rules/dev-standards-env-process.md`). An explicit `--iterations N` overrides it for this invocation, as does a count stated in the request. Count one retry for each fix followed by redeploy and re-test. The initial deploy and test do not consume a retry. Route and driving rules — via `/deploy-and-test` Step 4: QA MCP (`1c-qa-testing` skill, `qa-testclient.md`; a fresh test client after every redeploy), else the web client (`ui-testing-tools.md`, `web-client-driving.md`, including the two-attempts anti-loop limit inside the browser).
 
 ## The loop (per iteration)
 
 1. **Deploy.** Run `/deploy-and-test` Steps 0–3 (its command lines, tool selection, and retry loop are the single source of truth). Full-snapshot mode when `EXTENSION_NAMES` is configured, single-target otherwise. If the deploy retry loop exhausts its own budget, the whole command stops with its failure report — a broken deploy is not a test failure.
 2. **Test.** Run the scenario set per `/deploy-and-test` Step 4 / the `1c-tester` workflow.
-   - Iteration 1: the full requested set.
-   - Later iterations: only the previously failed scenarios, **plus** any previously passed scenario whose covered area was touched by the fix (use the impact-analysis evidence from Gate 4 of `verification-gates.md` to decide; when in doubt, re-run the scenario).
+   - Initial run: the full requested set.
+   - After a fix: only the previously failed scenarios, **plus** any previously passed scenario whose covered area was touched by the fix (use the impact-analysis evidence from Gate 4 of `verification-gates.md` to decide; when in doubt, re-run the scenario).
 3. **All green → exit** to the final report.
-4. **On failure — fix before the next iteration.** Diagnose per `standards(name="systematic-debugging")` (the `DEBUG_FAST_PATH` fast path applies). Fix through the normal development procedure — triage quick-fix vs full-cycle per `AGENTS.md`, delegating to `1c-error-fixer` when delegation is warranted (`subagents.md`). Run the applicable Gates 1–3 on every touched module **before** redeploying. Re-deploying unchanged sources is forbidden — the same no-change-repeat rule as everywhere else; an iteration without a fix is a wasted iteration and a defect.
-5. Next iteration (back to 1) while the budget allows.
+4. **On failure**, stop and report if the retry budget is exhausted. Otherwise diagnose per `standards(name="systematic-debugging")` (the `DEBUG_FAST_PATH` fast path applies). Fix through the normal development procedure — triage quick-fix vs full-cycle per `AGENTS.md`, delegating to `1c-error-fixer` when delegation is warranted (`subagents.md`). Run the applicable Gates 1–3 on every touched module **before** redeploying.
+5. Spend one retry and return to Step 1 to verify the fix. Re-deploying unchanged sources is forbidden.
 
 ## Hard rules
 
-- **Every iteration must change something** — a code/metadata fix, a corrected scenario precondition, or a corrected test step proven wrong by evidence. "Try again, maybe it passes" is forbidden.
+- **Every retry must change something** — a code/metadata fix, a corrected scenario precondition, or a corrected test step proven wrong by evidence. "Try again, maybe it passes" is forbidden.
 - **A scenario is not massaged into passing.** If the expected result was wrong, say so explicitly and get the user's confirmation before changing the expectation; silently weakening an assertion is a defect.
 - **Budget exhausted → honest stop.** Report the remaining failures with reproduction steps, screenshots/log fragments, the fix applied in each iteration, and a recommendation. Never present a red loop as done.
 

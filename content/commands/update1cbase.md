@@ -181,7 +181,7 @@ Kill **only the PID started by this command**. Never blanket-kill `Get-Process 1
 
 **3. Fix before retry.** Re-running against unchanged sources is forbidden (same no-change-repeat rule as for validators). Read the exact error from the log, fix its cause first — source XML/BSL defects are fixed through the `1c-metadata-manage` skill / normal code editing and re-validated (`verify_xml` / `syntaxcheck`) before the next attempt; parameter/connection errors are fixed in `.dev.env` or the command line. After a failed **load**, restart from Step 2 (load), not from Step 3 — the half-loaded state is not trustworthy; after a clean load with a failed **update**, retrying Step 3 alone is fine.
 
-**4. Bounded budget — 3 full attempts.** If the third attempt still fails, stop: report the last log fragment, what was fixed between attempts, and the remaining error. Do not loop further and do not present a failed update as done.
+**4. Retry budget per pass.** Make one initial attempt. After a failure, fix the cause and retry up to `FIX_MAX_RETRIES` times (resolve `.dev.env` per `content/rules/dev-standards-env-process.md`). Stop on success. If the last allowed attempt fails, report its log fragment, the fixes tried and the remaining error.
 
 ## Full-snapshot mode (`/update1cbase all`) — optional
 
@@ -194,7 +194,7 @@ Loads the **effective snapshot**: main configuration + every extension from `EXT
 - **Every extension pass runs Step 2c between load and update**; a failure stops that pass before `/UpdateDBCfg`.
 - A listed extension whose sources directory is missing or empty breaks the snapshot contract — resolve its source or an explicitly authorized scope change before starting; never skip silently.
 - `EXTENSION_NAMES` is a load sequence, not runtime-order evidence or authorization to delete unlisted installed extensions. Preserve/identify relevant extras and report any runtime mismatch. Save each pass's log/result evidence before the next pass reuses those paths.
-- The **Update retry loop** applies to every pass with its own 3-attempt budget. A pass that exhausts its budget stops the mode; report which passes completed and which failed.
+- The **Update retry loop** applies to every pass with its own `FIX_MAX_RETRIES` counter. A pass that exhausts its budget stops the mode; report which passes completed and which failed.
 
 ## Step 4. Final report
 
