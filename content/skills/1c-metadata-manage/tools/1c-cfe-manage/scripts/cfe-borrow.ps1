@@ -1,4 +1,4 @@
-﻿# cfe-borrow v1.67 — Borrow objects from configuration into extension (CFE)
+﻿# cfe-borrow v1.69 — Borrow objects from configuration into extension (CFE)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: Configurator 2.20 shapes kept over upstream —
 #        an element CommandSet keeps its ExcludedCommand list while the element keeps its DataPath
@@ -823,6 +823,12 @@ $script:typeGateProps = @{
 	"InformationRegister" = @("InformationRegisterPeriodicity","WriteMode")
 	"Language" = @("LanguageCode")
 }
+# Кодовые свойства наследуются при обычном заимствовании: без них платформа не применяет
+# расширение с собственными предопределёнными элементами. У ПВХ нет CodeType.
+$script:inheritedCodeProps = @{
+	"Catalog" = @("CodeLength","CodeType","CodeAllowedLength")
+	"ChartOfCharacteristicTypes" = @("CodeLength","CodeAllowedLength")
+}
 # Владельцы справочника — список <xr:Item>, а не скаляр: переносится фрагментом, как __TypeXml
 $script:typesWithOwners = @("Catalog","ChartOfCharacteristicTypes")
 
@@ -1102,6 +1108,12 @@ function Read-SourceObjectFile {
 			if (-not $gp) { continue }
 			$gpNode = $propsNode.SelectSingleNode("md:${gp}", $srcNs)
 			if ($gpNode) { $srcProps[$gp] = $gpNode.InnerText.Trim() }
+		}
+		# Кодовые свойства наследуются (см. $script:inheritedCodeProps)
+		foreach ($cp in @($script:inheritedCodeProps[$typeName])) {
+			if (-not $cp) { continue }
+			$cpNode = $propsNode.SelectSingleNode("md:${cp}", $srcNs)
+			if ($cpNode) { $srcProps[$cp] = $cpNode.InnerText.Trim() }
 		}
 	}
 
@@ -3241,6 +3253,22 @@ function Borrow-MainAttribute {
 	$insertAttrs = @($srcAttrs | Where-Object { -not $existingChildNames.ContainsKey($_.Name) })
 	$insertTS = @($srcTS | Where-Object { -not $existingChildNames.ContainsKey($_.Name) })
 
+	# Оболочка уже наследует кодовые свойства. Дополнительные свойства main-attribute
+	# вставляем в их канонические позиции по порядку свойств источника — иначе повторный
+	# проход кладёт CodeLength перед уже существующими Hierarchical/DescriptionLength.
+	$srcOrder = @()
+	$srcOrderFile = Join-Path (Join-Path $cfgDir $dirName) "$objName.xml"
+	if (Test-Path $srcOrderFile) {
+		$ordDoc = New-Object System.Xml.XmlDocument
+		$ordDoc.Load($srcOrderFile)
+		$ordProps = $ordDoc.SelectSingleNode("/*/*/*[local-name()='Properties']")
+		if ($ordProps) {
+			foreach ($ch in $ordProps.ChildNodes) {
+				if ($ch.NodeType -eq 'Element') { $srcOrder += $ch.LocalName }
+			}
+		}
+	}
+
 	# Узлы заимствуемого содержимого: тег + XML. Место каждому — по канону вида при вставке
 	$contentParts = New-Object System.Collections.Generic.List[object]
 	foreach ($attr in $insertAttrs) {
@@ -3251,19 +3279,43 @@ function Borrow-MainAttribute {
 		$contentParts.Add(@{ Tag = "TabularSection"; Xml = (Build-AdoptedTabularSectionXml $ts.Name $ts.Uuid $ts.GeneratedTypes $ts.Attributes "`t`t`t") })
 	}
 
-	# Inject extra properties into the object's OWN Properties only — idempotent and anchored to the
-	# first ExtendedConfigurationObject (the object's). On re-borrow, adopted attributes each have their
-	# own ExtendedConfigurationObject; a global replace would push object props inside every <Attribute>.
+	# Inject extra properties into the object's first (own) Properties block only. Missing properties
+	# take their source-order positions; adopted attributes have their own Properties blocks and stay untouched.
 	if ($extraProps.Count -gt 0) {
-		$objPropsBlock = ""
-		if ($objContent -match '(?s)<Properties>(.*?)</Properties>') { $objPropsBlock = $Matches[1] }
-		$propsSb = New-Object System.Text.StringBuilder
-		foreach ($pName in $extraProps.Keys) {
-			if ($objPropsBlock -match "<$pName>") { continue }
-			$propsSb.Append("`r`n`t`t`t<${pName}>$($extraProps[$pName])</${pName}>") | Out-Null
-		}
-		if ($propsSb.Length -gt 0) {
-			$objContent = ([regex]'</ExtendedConfigurationObject>').Replace($objContent, "</ExtendedConfigurationObject>$($propsSb.ToString())", 1)
+		$propsMatch = [regex]::Match($objContent, '(?s)<Properties>(.*?)</Properties>')
+		if ($propsMatch.Success) {
+			$block = $propsMatch.Groups[1].Value
+			$nl = if ($block.Contains("`r`n")) { "`r`n" } else { "`n" }
+			$lines = @($block -split [regex]::Escape($nl))
+			$missing = @()
+			foreach ($pName in $srcOrder) {
+				if ($extraProps.Contains($pName) -and ($block -notmatch "<$pName>")) { $missing += $pName }
+			}
+			foreach ($pName in $extraProps.Keys) {
+				if ($missing -notcontains $pName -and ($block -notmatch "<$pName>")) { $missing += $pName }
+			}
+			foreach ($pName in $missing) {
+				$pIdx = [array]::IndexOf($srcOrder, $pName)
+				$insAt = $lines.Count - 1
+				if ($pIdx -ge 0) {
+					for ($i = 0; $i -lt $lines.Count; $i++) {
+						$lm = [regex]::Match($lines[$i], '^\t\t\t<(?:\w+:)?([A-Za-z][A-Za-z0-9]*)>')
+						if (-not $lm.Success) { continue }
+						$chIdx = [array]::IndexOf($srcOrder, $lm.Groups[1].Value)
+						if ($chIdx -gt $pIdx) { $insAt = $i; break }
+					}
+				}
+				if ($insAt -lt 0) { $insAt = 0 }
+				if ($insAt -gt $lines.Count) { $insAt = $lines.Count }
+				$newLine = "`t`t`t<${pName}>$($extraProps[$pName])</${pName}>"
+				$before = @()
+				if ($insAt -gt 0) { $before = @($lines[0..($insAt - 1)]) }
+				$after = @()
+				if ($insAt -lt $lines.Count) { $after = @($lines[$insAt..($lines.Count - 1)]) }
+				$lines = @($before) + @($newLine) + @($after)
+			}
+			$newBlock = $lines -join $nl
+			$objContent = $objContent.Substring(0, $propsMatch.Groups[1].Index) + $newBlock + $objContent.Substring($propsMatch.Groups[1].Index + $propsMatch.Groups[1].Length)
 		}
 	}
 
@@ -3415,10 +3467,16 @@ function Build-BorrowedObjectXml {
 		$sb.AppendLine("`t`t`t$($sourceProps['__OwnersXml'])") | Out-Null
 	}
 
-	# Local: Конфигуратор 2.20 пишет у заимствованного документа пустой <RegisterRecords/>. Свойства
-	# Number*, которые дописывает -BorrowMainAttribute, встают раньше — сразу за ExtendedConfigurationObject.
+	# Local: Конфигуратор 2.20 пишет у заимствованного документа пустой <RegisterRecords/>.
 	if ($typeName -eq "Document") {
 		$sb.AppendLine("`t`t`t<RegisterRecords/>") | Out-Null
+	}
+
+	# Кодовые свойства: наследуются из базы; порядок после Owners, как в выгрузке платформы.
+	foreach ($cp in @($script:inheritedCodeProps[$typeName])) {
+		if ($cp -and $sourceProps.ContainsKey($cp)) {
+			$sb.AppendLine("`t`t`t<${cp}>$($sourceProps[$cp])</${cp}>") | Out-Null
+		}
 	}
 
 	# Состав заимствованной подсистемы аддитивен: каркас несёт пустой <Content/>, состав источника

@@ -92,6 +92,17 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Upstream sync 2026-12-03 (168f10a)
+
+`cfe-borrow` v1.67 → **v1.69**, `cfe-validate` v1.37 → **v1.39**.
+
+- **Borrowed predefined items** (bc2b8c5): borrowed catalogs inherit `CodeLength` / `CodeType` / `CodeAllowedLength`, and charts of characteristic types inherit `CodeLength` / `CodeAllowedLength`. `meta-edit add-predefined` supplies the corresponding object state and item markers (see `meta-manage.md`). New `cfe-validate` check 21 verifies that state, the explicit code properties and `ExtensionState` on items; `Test-ObjectAdopted` now also works without default roles.
+- **Canonical property order** (168f10a): a repeated `-BorrowMainAttribute` pass inserts missing properties at their source-order positions instead of after `ExtendedConfigurationObject`; a second form of the same object no longer moves `Hierarchical` / `DescriptionLength`. Check 21 matches `Predefined` case-insensitively and points missing code properties to `meta-edit modify-property`.
+
+Local deltas kept: every documented `cfe-borrow` Configurator-shape deviation, `.dev.env` `NEW_OBJECT_POSITION`, Russian subobject kinds and missing-export failures; both local `cfe-validate` form checks. Python `cfe-borrow` / `cfe-validate`, the upstream fixture tree, test-runner changes and `docs/1c-extension-spec.md` are not vendored. The four test-only commits in the range are therefore not shipped.
+
+Verified on the merged files: upstream `catalog`, both new `cfe-validate` cases and `meta-edit/add-predefined-adopted` in both runtimes pass; local `cfe-borrow-regression.ps1` 19/19, `metadata-tools-regression.ps1 -Filter meta-edit*` 14/14 and `python-ports-regression.py --filter meta-edit*` 9/9.
+
 ### Upstream sync 2026-12-01 (8656a98, three PowerShell scripts)
 
 `cfe-borrow` v1.63 → **v1.67**, `cfe-patch-method` v2.16 → **v2.17**, and `subsystem-edit` receives upstream v1.31 (downstream **v1.32**, because that number was already used by the local validator-launch fix).
@@ -502,6 +513,10 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Upstream sync 2026-12-03 (168f10a)
+
+`meta-edit` upstream v1.77 → v1.78, downstream v1.78 → **v1.79** (PowerShell and Python; the downstream number advances because v1.78 was already assigned locally). For an adopted catalog or chart of characteristic types, `add-predefined` now requires format 2.19+, writes `PropertyState Predefined=Extended` and marks new items `ExtensionState=Native`. It deliberately leaves the code properties unchanged; fresh `cfe-borrow` shells inherit them. All local refusals, the validator contract, `import-attribute` and the `.dev.env` support guard are preserved.
+
 ### Upstream sync 2026-11-27 (29a3a9e)
 
 `meta-validate` v1.47 → **v1.48** (PowerShell and Python): adds `PaletteColor` to `structuralOnlyTypes` so 8.5 palette colors pass basic structural validation instead of failing as unrecognized. All local checks (6a–6d, 2, 6f, 6g, 6h, 8, 12, 16a) kept. Newly vendored **`meta-decompile` v0.71** (`tools/1c-meta-decompile/scripts/meta-decompile.ps1`, PowerShell-only, for drafting new objects by analogy). `meta-compile`, `meta-edit`, `meta-info` and `meta-remove` did not change.
@@ -709,6 +724,10 @@ The PowerShell scripts under `tools/1c-role-{compile,info,validate}/scripts/` we
 - **All 10 validators** (`role-validate`, `meta-validate`, `epf-validate`, `skd-validate`, `cf-validate`, `cfe-validate`, `form-validate`, `mxl-validate`, `subsystem-validate`, `interface-validate`) now emit a single one-liner by default; the full per-check trace is available via `-Detailed`. Each accepts a folder path as the primary file argument and resolves to the canonical XML file (e.g. `Roles/MyRole` → `Roles/MyRole/Ext/Rights.xml`). The universal `-Path` parameter is supported in addition to the legacy named parameters (`-RolePath`, `-FormPath`, `-TemplatePath`, `-ObjectPath`, …).
 
 ## skd-manage.md
+
+### Upstream sync 2026-12-03 (168f10a)
+
+`skd-edit` v1.52 → **v1.53** (1a1ff57): `add-filter` warns and skips a full duplicate in the same variant filter, including every duplicate inside a batch. Effective `use=true` and `viewMode=Normal` defaults are compared semantically; field names and design-time references ignore case, presentations and generated `userSettingID` values do not prevent deduplication. Unknown or nested item structures are not treated as duplicates. The local support guard and processing-instruction-safe compact-tag pass are preserved. The Python port is not vendored. Both new upstream PowerShell cases (`add-filter-dedup-batch`, `add-filter-idempotent-user`) pass on the merged script.
 
 ### Upstream sync 2026-11-30 (8c30363, two PowerShell scripts)
 

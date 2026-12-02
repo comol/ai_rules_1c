@@ -240,6 +240,8 @@ Shorthand: `"Name [Title]: type = Expression"`.
 
 Shorthand: `"Field operator value @flags"`. Flags: `@off`, `@user`, `@quickAccess`, `@normal`, `@inaccessible`.
 
+A full duplicate in the same variant filter is warned about and skipped, so repeating a batch is a no-op. Comparison includes the field, operator, value and effective flags (`use` defaults to `true`, `viewMode` to `Normal`); field names and design-time references are case-insensitive, while presentations and the generated `userSettingID` value are ignored. Use `modify-filter` to change an existing filter.
+
 #### add-dataParameter — Add Data Parameter to Variant
 
 Shorthand: `"Name [= value] @flags"`. Several values separated by commas form a list, one `<dcscor:value>` each (quote a value that contains a comma); predefined-value references are written as `dcscor:DesignTimeValue`.

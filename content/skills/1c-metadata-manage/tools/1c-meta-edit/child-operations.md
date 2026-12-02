@@ -109,6 +109,8 @@ JSON — строки и/или объекты (для групп с вложе�
 Ключи объекта: `name`, `code`, `description`, `isFolder`, `childItems` (дерево). Тип кода (строковый/числовой)
 берётся из объекта автоматически.
 
+For an adopted object (`ObjectBelonging=Adopted`) in format 2.19+, the operation also writes `PropertyState Predefined=Extended` into `InternalInfo` and marks every new item as `<ExtensionState>Native</ExtensionState>`. It does not change code properties: a borrowed catalog must already declare the source `CodeLength` / `CodeType` / `CodeAllowedLength`, and a chart of characteristic types `CodeLength` / `CodeAllowedLength` (a fresh `cfe-borrow` shell inherits them). An adopted object below format 2.19 is refused.
+
 ## add-enumValue / add-command
 
 Просто имена (batch через `;;`):
