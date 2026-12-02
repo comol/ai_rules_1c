@@ -12,6 +12,14 @@ When the user asks to deploy the full snapshot ("all" / "with extensions"), reso
 
 **Load scope is owned by `/update1cbase → Select load scope`.** For partial / Git deployment, follow that command's complete load → checks → apply sequence, including file-list validation and baseline handling, then continue here at Step 4. Do not execute the full-load examples below as well. A failed load or apply blocks UI tests. A requested return export follows `/loadfrom1cbase` after apply with the same target and scope guards (`content/rules/config-sync-contract.md`).
 
+## Mandatory completion check when a test infobase is configured
+
+For every BSL / metadata change, when `.dev.env` identifies a dev/test infobase, **done requires the changed sources to be loaded into that test infobase and a clean `/CheckModules` result after the final edit**, even when the user did not explicitly request deployment. This rule applies outside DSH and does not depend on a DSH runtime gate. Static BSL/XML validation never substitutes for the load and platform module check. Never substitute a production / working infobase; when no test infobase is configured, record that limitation.
+
+Before loading, check whether the infobase is ahead of the source export — it contains changes absent from the sources. Use the existing `ConfigDumpInfo.xml` baseline and the read-only `-getChanges` comparison from `content/rules/config-sync-contract.md`; do not regenerate the baseline to hide differences. If the infobase is ahead, show the differing objects to the user and ask whether to export those changes first or overwrite them. Continue only after the user's explicit choice.
+
+A full `/CheckConfig` is not required for every routine edit: Step 3c keeps it for extensions and the existing large-change triggers. For this completion requirement, a verification-only pass ends after the clean load and Step 3c checks; Step 3 database apply and Step 4 UI tests run for their own task triggers, not as extra conditions of this gate. If loading or `/CheckModules` fails after the retry loop, deliver partial work, not «готово», and name every affected file as `Не проверено: <file> (не загружен в тестовую базу)` with the actual error.
+
 ## Step 0. Check `.dev.env` parameters
 
 `.dev.env` is the single source of truth for all parameters (created by the 1c-rules installer at the project root). If it is missing, ask the user to run `install.ps1 init` or copy `.dev.env.example` to `.dev.env`.
@@ -106,7 +114,7 @@ Read the verdict from all three signals (`{RESULT_PATH}`, exit code, `{LOG_PATH}
 
 ## Step 3c. Applicability check — mandatory when an extension is deployed
 
-Whenever this run loads an extension (`EXTENSION_NAME` filled, or a full-snapshot pass over `EXTENSION_NAMES`), run `/update1cbase → Step 2c` (`content/commands/update1cbase.md` — the `/CheckModules` → `/CheckCanApplyConfigurationExtensions` → `/CheckConfig` ladder with the three-signal verdict) **between the load (Step 2) and the DB update (Step 3)**, in the `ibcmd` path as well. Stop at the first failure and do not run Step 3. For the main configuration alone the ladder is optional — run `/CheckModules` and `/CheckConfig` (without `-Extension`) when the change is large (whole-snapshot deploy, release build) or when the Gate 1–3 MCP validators were not exposed in this session.
+Whenever this run loads an extension (`EXTENSION_NAME` filled, or a full-snapshot pass over `EXTENSION_NAMES`), run `/update1cbase → Step 2c` (`content/commands/update1cbase.md` — the `/CheckModules` → `/CheckCanApplyConfigurationExtensions` → `/CheckConfig` ladder with the three-signal verdict) **between the load (Step 2) and the DB update (Step 3)**, in the `ibcmd` path as well. Stop at the first failure and do not run Step 3. For the main configuration alone, always run `/CheckModules` after the load. Add `/CheckConfig` (without `-Extension`) only when the change is large (whole-snapshot deploy, large refactor, release build); a full Configurator check is not required for every routine edit, and unavailable MCP validators do not replace the mandatory module check.
 
 ## Failure handling for Steps 2–3 — retry loop
 

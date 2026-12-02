@@ -101,7 +101,7 @@ Run in this order. Each step costs more than the one before it, and a failure at
 | 2 | **Applicability** (extensions only) | `/CheckCanApplyConfigurationExtensions [-Extension {EXTENSION_NAME}]` | missing intercepted methods, incompatible adopted objects, broken extension mapping |
 | 3 | **Full configuration check** | `/CheckConfig -ConfigLogIntegrity -IncorrectReferences -ThinClient -Server -ExternalConnection -HandlersExistence -ExtendedModulesCheck [-Extension {EXTENSION_NAME}]` | logical integrity, references to deleted objects, missing handlers, errors in `.`-access |
 
-An extension runs all three; the main configuration alone skips step 2. The ladder ends there: **applying is not a check**. The owning command applies after a clean ladder (`/update1cbase` Step 3 — `/UpdateDBCfg` against a confirmed dev/test base), and this file never applies a DB update on its own.
+An extension runs all three before any database apply; the main configuration alone skips step 2 and runs step 3 only when the owning command's large-change trigger fires. A routine main-configuration edit runs step 1 without the full `/CheckConfig`. The ladder ends there: **applying is not a check**. The owning command applies after the required clean checks (`/update1cbase` Step 3 — `/UpdateDBCfg` against a confirmed dev/test base), and this file never applies a DB update on its own.
 
 Notes on the switches:
 

@@ -142,7 +142,7 @@ Whenever this run loads an extension (`EXTENSION_NAME` filled, or an extension p
 
 then the same launch with `/CheckCanApplyConfigurationExtensions -Extension {EXTENSION_NAME}` in place of `/CheckModules …`, then with `/CheckConfig -ConfigLogIntegrity -IncorrectReferences -ThinClient -Server -ExternalConnection -HandlersExistence -ExtendedModulesCheck -Extension {EXTENSION_NAME}` — three launches, one batch command each. Read the verdict from all three signals after each launch; a warning line fails these check launches; stop at the first failure and do not run Step 3. An interceptor pointing at a method the vendor renamed loads without complaint and only fails at apply time — or silently stops intercepting; this check is the only step in the pipeline that names it. The check is the same in single-extension and full-snapshot runs, and it is what `/deploy-and-test`, `/restore-testbase` and `/build-release` inherit by calling this procedure.
 
-For the main configuration alone the ladder is optional — run `/CheckModules` and `/CheckConfig` (without `-Extension`) when the change is large (whole-snapshot deploy, release build) or when the Gate 1–3 MCP validators were not exposed in this session.
+For the main configuration alone, always run `/CheckModules` after the load. Add `/CheckConfig` (without `-Extension`) only when the change is large (whole-snapshot deploy, large refactor, release build); a full Configurator check is not required for every routine edit, and unavailable MCP validators do not replace the mandatory module check.
 
 ## Step 3b. Update DB structure through Designer
 
