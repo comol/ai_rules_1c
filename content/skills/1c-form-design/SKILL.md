@@ -16,6 +16,16 @@ For a new layout, inspect the closest example in the same subsystem. For a revis
 - In a document with a tabular section, walk from the required header fields to entering a complete row. Order the editable columns as the user works. For goods this might be «Номенклатура», «Количество», «Цена», then the calculated «Сумма». Keep row commands with their table and totals close enough to compare with the rows.
 - Use the terms on the source document and adjacent forms. Check that the label still identifies its field after resizing. Give descriptions room to grow, leave numbers enough space for sign, decimals and separators, and keep comparable values aligned. Try two similar long item names and a realistic high amount. Inspect keyboard focus and tab order through the same row.
 
+### Customer approval output
+
+For a managed-form revision that needs customer approval, provide a table covering every affected page, group, field and command:
+
+| Location (page / group) | Before | After | Reason |
+|---|---|---|---|
+| «Основное» / «Поставка» | «Склад» follows «Комментарий» | «Склад» precedes «Комментарий» and is grouped with «Дата отгрузки» | Delivery fields are completed together |
+
+Name the source of the current layout and list open questions about data or behavior separately; do not hide them in visual choices. When a rendering environment is already available, optionally add paired screenshots of each affected page, using the same data and window size for «before» and «after»; inspect both images and note approximations. Do not install a renderer or add a dependency solely for this output: without an existing environment, the table and a focused XML diff are sufficient. Screenshots supplement the table but do not replace the client checks below.
+
 ## DCS report (СКД)
 
 - Name the question answered by the default variant. For «Сколько товара осталось на каждом складе?» show the warehouse grouping, item and balance with its unit. Put the period or date and the filters that change the answer where the reader can find them. Open a fresh default variant before testing saved user settings.
