@@ -6,13 +6,13 @@ category: tooling
 
 # MCP-first search discipline
 
-For any 1C **project-source search** (code, metadata, usages, call chains, structure, forms, layouts, **and locating the source files themselves**) — MCP project-index tools come **first**. Native discovery tools — `Grep` / `rg`, `Glob` / file search by pattern (`**/*.bsl`, `**/*.xml`), directory listing, semantic codebase search, sequential `Read`-scanning of modules — are the **last resort**, gated by an explicit justification note.
+For any 1C **project-source search** (code, metadata, usages, call chains, structure, forms, layouts, **and locating source files**) — MCP project-index tools come **first**. Native discovery (`Grep` / `rg`, `Glob`, directory listing, semantic codebase search, sequential module `Read`-scanning) is the **last resort**, gated by an explicit justification note.
 
-**What counts as search.** Any action whose goal is to *locate* code, metadata, or files you do not yet have an exact path or qualified name for — including "getting oriented" sweeps at the start of a task (globbing the source tree, listing directories, reading modules one after another to see what is there). All of it falls under the hard rule below. Reading a specific file **already located via MCP** — to edit it, or to see a found fragment in full context — is normal work, not search, and needs no justification.
+**What counts as search.** Any attempt to *locate* code, metadata, or files without an exact path or qualified name, including initial "getting oriented" sweeps (globbing, listing directories, sequential module reads), falls under the hard rule below. Reading a specific file **already located via MCP** for editing or full context is normal work and needs no justification.
 
-This file is the single owner of the search discipline and of the project-source fallback chain; `mcp-policy.md → A.4`, the `mcp-1c-tools` router, the operation skills and every subagent prompt point here. It applies to the parent and to every subagent.
+This file owns project-source search and fallback; `mcp-policy.md → A.4`, the `mcp-1c-tools` router, operation skills and subagent prompts point here. It applies to parents and subagents.
 
-**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`). For multiple contours, use `content/rules/multi-contour-search.md` for mappings, coverage and selectors. Skip `off` or uncovered lanes without probes. Without an eligible index, scoped native search starts immediately; a missing/wrong-scope `required` index remains an unmet requirement even if local reads gather context. A catalog is optional for one contour.
+**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`) and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
 
 **Explicit project on scoped calls.** For extensions or a multi-project graph, map current roots to `list_graph_projects`' returned base `project_id`, state it once and pass it on every supported project-data call (retries, comparisons, cursors included). Never omit scope or substitute list order, display name, `EXTENSION_NAME` or legacy `project_name`. Extensions are layers of one base `project_id`, never separate projects; follow each server's live schema (`content/rules/multi-contour-search.md`, `content/rules/extension-workspace.md`). Resolve ambiguity from descriptors before asking; local work with known scope continues.
 
@@ -31,9 +31,14 @@ This file is the single owner of the search discipline and of the project-source
 
 External-knowledge servers (`1c-templates-mcp`, `1c-ssl-mcp`, `1C-docs-mcp`, `1c-code-check-mcp`, `1c-syntax-checker-mcp`, `1c-data-mcp`) have **no `Grep` / `rg` equivalent** — they are called only when their knowledge is needed, not as part of the fallback above.
 
+**Unfamiliar 1C technology.** If you do not know the platform, subsystem, or tool (for example, 1C 7.7 or Data Accelerator) and MCP/docsearch is empty, search the web and GitHub for open skills and examples before solving it (`SKILL.md 1c <topic>`, `language:bsl <topic>`).
+Before installing a suitable skill into the agent/project skills directory, read `SKILL.md` and scripts and check the license; never run unreviewed installers.
+Install it without asking; report the skill and source in one line.
+If nothing suitable exists, state the knowledge gap instead of inventing APIs.
+
 **Read-only metadata questions:** honor an explicitly requested server; otherwise use the priority above. Retrieve only what answers the question: names/synonyms for object identification, bounded structure pages for a field list. Do not expand an identification hit into a full dossier unless its structure or evidence is needed. Code paging, payload shape and completeness checks are documented in `content/skills/mcp-1c-tools/docs/1c-code-metadata-mcp.md → Reading large metadata objects`.
 
-One of them also holds **this project's own routed standards**: the `1c-standards` collection of `1C-docs-mcp`, reached with the `standards` tool (never with `docsearch` / `docinfo`, which cannot see it). That is a *rule* lookup, not a project-source search — it is outside the chain above and has its own contract in `content/rules/help-corpus-retrieval.md`. Reading a rule file on disk is likewise ordinary work, not search.
+**Routed project standards** live in `1C-docs-mcp`'s `1c-standards` collection: use `standards`, never `docsearch` / `docinfo`. This rule lookup is outside the project-source chain; follow `content/rules/help-corpus-retrieval.md`. Reading rule files on disk is ordinary work, not search.
 
 ---
 
@@ -104,7 +109,7 @@ This rule is a **bounded priority, not a prohibition** — the agent must always
 - a file you have already read in this session and are scanning for a literal string locally;
 - reading a file whose path came from an MCP result (edit target, full context of a found fragment) — see also *Full-file `Read` — fragment first* above.
 
-And after an MCP attempt that **missed** (tuned call + documented retry returned nothing relevant) — fall back immediately with the one-line "what was tried" note; no further MCP calls are owed to this rule.
+After a **bounded MCP miss** (tuned call + documented retry), fall back immediately with the one-line "what was tried" note; no further MCP calls are owed.
 
 In all remaining 1C project-source cases — follow the hard rule above.
 
