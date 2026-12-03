@@ -225,6 +225,8 @@ When the vendor changes the original, an `&ИзменениеИКонтроль`
 
 Narrow the scope with `-ModulePath` (one module) or `-ModulePath` + `-MethodName` (one method).
 
+Before `-Actualize`, review each drifted method against **three inputs**: the previous vendor version, the new vendor version and the existing extension. The previous vendor text separates customer edits from the old original; the new vendor text shows what the supplier changed; the extension identifies the customer behavior to preserve. For every disputed operation, record the vendor change, the customer-owned behavior and the decision required from the developer. `-Actualize` and an LLM may propose a merge, but neither may silently choose the business priority. A syntactically valid candidate is not accepted until every customer operation is explicitly preserved, changed or removed by a recorded decision.
+
 `[АКТУАЛЕН]` follows the platform's own comparison rule (measured on 8.3.24 / 8.3.27): every line is trimmed and blank lines are ignored, everything else is compared byte for byte and **case-sensitively** — whitespace between tokens, string literals and comments count. A changed parameter list of the original is drift too. A marker line may carry a trailing comment (`#Вставка // ТЗ-142`); `-Actualize` writes the marker lines back as they were, comment included. `CommonForm.X` modules are covered like any other.
 
 | Status | Meaning |
@@ -233,6 +235,96 @@ Narrow the scope with `-ModulePath` (one module) or `-ModulePath` + `-MethodName
 | `[АКТУАЛИЗИРОВАН]` | Body updated against the new original, edits preserved |
 | `[АКТУАЛИЗИРОВАН-ЧАСТИЧНО]` | Some edits could not be placed (anchor changed). They are **not lost** — marked `// [РЕСИНК-КОНФЛИКТ]` in the module; the output gives the merge workspace path (start at `index.md`, then each `conflict.md`, place the blocks manually) |
 | `[ПЕРЕНЕСЕНО В ОСНОВНУЮ]` | The edit is already in the new original (vendor adopted it) — removed from the body as obsolete. If that happens to every edit of a method, the interceptor can be deleted. Does not fail `-Check` |
+
+#### Worked example — three versions and a semantic conflict
+
+**Synthetic example.** The following module, methods and helpers are invented for this document. In vendor 1.0, `ОбщийМодуль.ЦенообразованиеСервер` limits the result of `РассчитатьСкидкуПокупателя` to `15`. Extension `Расш1` replaces that cap with the customer's contract cap and cancels the discount for overdue debt. Vendor 2.0 adds a loyalty component after the original cap.
+
+Old typical version:
+
+```bsl
+Функция РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата) Экспорт
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+New typical version:
+
+```bsl
+Функция РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата) Экспорт
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+
+	Скидка = Скидка + СкидкаПоПрограммеЛояльности(Покупатель, СуммаЗаказа, Дата);
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+Existing extension, controlled against the old typical version:
+
+```bsl
+&ИзменениеИКонтроль("РассчитатьСкидкуПокупателя")
+Функция Расш1_РассчитатьСкидкуПокупателя(Покупатель, СуммаЗаказа, Дата)
+
+	СкидкаПоШкале = СкидкаПоШкалеПродаж(Покупатель, СуммаЗаказа, Дата);
+	СкидкаДоговорная = СкидкаПоДоговору(Покупатель, Дата);
+	Скидка = Макс(СкидкаПоШкале, СкидкаДоговорная);
+
+#Удаление
+	Если Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+#КонецУдаления
+#Вставка
+	// Договор может задавать собственный предел скидки вместо типового.
+	ПределПоДоговору = ПределСкидкиПоДоговору(Покупатель, Дата);
+	Если ПределПоДоговору <> Неопределено Тогда
+		Если Скидка > ПределПоДоговору Тогда
+			Скидка = ПределПоДоговору;
+		КонецЕсли;
+	ИначеЕсли Скидка > 15 Тогда
+		Скидка = 15;
+	КонецЕсли;
+#КонецВставки
+
+#Вставка
+	// Покупателям с просроченной задолженностью скидка не предоставляется.
+	Если ЗадолженностьПросрочена(Покупатель, Дата) Тогда
+		Скидка = 0;
+	КонецЕсли;
+#КонецВставки
+
+	Возврат Скидка;
+
+КонецФункции
+```
+
+`-Check` reports drift against vendor 2.0. `-Actualize` can place both customer blocks before the new loyalty line and still return `[АКТУАЛИЗИРОВАН]`. That is only a textual placement: the final amount can now exceed the contract cap, and zeroing for overdue debt can be followed by a nonzero loyalty component. Record every disputed operation before accepting the result:
+
+| Operation | What the vendor changed | What belongs to the customer | Decision required from the developer |
+|---|---|---|---|
+| Contract cap | Added the loyalty component after the vendor's fixed cap | Replace the fixed cap with `ПределСкидкиПоДоговору(...)` | With the business owner, choose whether the contract caps the total or only the pre-loyalty amount, or whether the customer rule is retired; implement and record the chosen scope |
+| Overdue-debt zeroing | The new component is added where the extension previously returned zero | Set the result to zero when `ЗадолженностьПросрочена(...)` | With the business owner, choose whether zeroing covers the loyalty component, or whether the customer rule is retired; implement and record the chosen scope |
+
+Do not infer either answer from syntax or a clean `-Actualize`. After the decision, edit the interceptor, rerun `-Check` and the applicable validation and platform checks, and link the recorded business decision to the verified candidate. Technique source: [the 1C Extension Auditor author's analysis](https://habr.com/ru/articles/1115240/); the example above is original.
 
 **Prerequisite**: Object must be borrowed first (`cfe-borrow`); the source configuration must be reachable via `-ConfigPath`.
 

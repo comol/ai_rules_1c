@@ -260,6 +260,7 @@ $installerText = [IO.File]::ReadAllText($InstallerFile)
 $dispatch = $installerText.IndexOf('# SECTION 14: MAIN DISPATCH')
 if ($dispatch -lt 0) { throw 'Installer dispatch marker missing' }
 . ([scriptblock]::Create($installerText.Substring(0, $dispatch)))
+function Resolve-HookConsent { return @() }
 function Read-YesNo { param($Prompt, $Default) return $true }
 function Read-Required { param($Prompt, $DefaultValue) return $DefaultValue }
 function Read-Choice { param($Prompt, $Options, $Default) return $Default }
