@@ -1826,7 +1826,28 @@ def _(work):
         assert_true(after["lone_lf"] > before["lone_lf"], f"{label}: the edit added no lines")
 
 
-# ---------------------------------------------------------------- meta-validate: form checks
+# ---------------------------------------------------------------- meta-validate
+
+
+@case("meta-validate: Configuration.xml is accepted but its Name is still checked")
+def _(work):
+    directory = os.path.join(work, "validate-configuration")
+    copy_fixture("config-dump", directory)
+    target = os.path.join(directory, "Configuration.xml")
+    run = run_python_tool(META_VALIDATE_PY, ["-ObjectPath", target], directory)
+    combined = run["stdout"] + run["stderr"]
+    assert_equal(0, run["exit_code"], f"meta-validate rejected Configuration.xml: {combined}")
+    assert_true("Validation OK: Configuration." in combined,
+                f"no Configuration success verdict: {combined}")
+
+    edit_text(target, "<Name>КонфM</Name>", "<Name>Invalid Name</Name>")
+    invalid = run_python_tool(META_VALIDATE_PY, ["-ObjectPath", target], directory)
+    combined = invalid["stdout"] + invalid["stderr"]
+    assert_true(invalid["exit_code"] != 0,
+                f"an invalid configuration Name was accepted: {combined}")
+    assert_true("3. Properties: Name" in combined,
+                f"the invalid Name was not checked: {combined}")
+
 
 INLINE_FORM_DESCRIPTOR = (
     "\t\t\t<Form uuid=\"11111111-1111-1111-1111-111111111111\">\n"

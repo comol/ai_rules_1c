@@ -1,4 +1,4 @@
-# meta-validate v1.48 — Validate 1C metadata object structure (Python port)
+# meta-validate v1.49 — Validate 1C metadata object structure (Python port)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills, pinned at
 #         29a3a9e46c6ecaa6d2d2baf4c00b8a7dc511a89e — the same upstream state the
 #         vendored meta-validate.ps1 was synced from.
@@ -19,7 +19,8 @@
 #        a type spelled with an export folder name (cfg:Catalogs.X) is an
 #        error (16a). Format versions follow upstream check 24 (part vs
 #        descriptor = error, object vs the dump = warning); the former local
-#        checks 1e / 6e are retired.
+#        checks 1e / 6e are retired; Configuration gets basic root/uuid/Name
+#        validation, while full configuration checks stay with cf-validate.
 import argparse
 import os
 import re
@@ -306,7 +307,7 @@ valid_types = (
 # Валидные типы метаданных без глубоких правил валидации — раньше падали как "Unrecognized"
 # (ложная ошибка на валидном объекте). Для них выполняется базовая структурная проверка (root/uuid/Name).
 structural_only_types = (
-    "Subsystem", "Role", "CommonForm", "CommonCommand", "CommandGroup", "CommonAttribute",
+    "Configuration", "Subsystem", "Role", "CommonForm", "CommonCommand", "CommandGroup", "CommonAttribute",
     "CommonTemplate", "CommonPicture", "SessionParameter", "SettingsStorage", "FilterCriterion",
     "IntegrationService", "Bot",
     "FunctionalOption", "FunctionalOptionsParameter", "Language", "Style", "StyleItem",

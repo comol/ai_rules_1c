@@ -513,6 +513,10 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Local fix `2026-12-04` — root `Configuration.xml` is accepted
+
+`meta-validate` v1.48 → **v1.49** (PowerShell and Python): the root `Configuration` type receives the existing structural-only checks (root, uuid, Name, format and enum properties) instead of `Unrecognized metadata type`. This is deliberately not a second full configuration validator: `cf-validate` and `dump-validate` still own composition and reference integrity. Both runtimes are pinned against the existing `config-dump` fixture: a valid root passes and an invalid configuration `Name` still fails.
+
 ### Upstream sync 2026-12-03 (168f10a)
 
 `meta-edit` upstream v1.77 → v1.78, downstream v1.78 → **v1.79** (PowerShell and Python; the downstream number advances because v1.78 was already assigned locally). For an adopted catalog or chart of characteristic types, `add-predefined` now requires format 2.19+, writes `PropertyState Predefined=Extended` and marks new items `ExtensionState=Native`. It deliberately leaves the code properties unchanged; fresh `cfe-borrow` shells inherit them. All local refusals, the validator contract, `import-attribute` and the `.dev.env` support guard are preserved.

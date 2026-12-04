@@ -632,7 +632,25 @@ Register-Case 'meta-edit: a missing element or an invalid enum value is refused,
     Assert-True ($text -cnotmatch '<codeallowedlength') 'the property key was written in the case it was given'
 }
 
-# ---------------------------------------------------------------- C. meta-validate form checks
+# ---------------------------------------------------------------- C. meta-validate
+
+Register-Case 'meta-validate: Configuration.xml is accepted but its Name is still checked' {
+    param($Work)
+    Copy-Fixture 'config-dump' $Work "`n"
+    $target = Join-Path $Work 'Configuration.xml'
+    $run = Invoke-Tool $MetaValidate @('-ObjectPath', $target) $Work
+    $combined = "$($run.StdOut)$($run.StdErr)"
+    Assert-Equal 0 $run.ExitCode "meta-validate rejected Configuration.xml: $combined"
+    Assert-True ($combined -match 'Validation OK: Configuration\.') "no Configuration success verdict: $combined"
+
+    $namePattern = [regex]'<Name>[^<]*</Name>'
+    $text = $namePattern.Replace((Get-FileFacts $target).Text, '<Name>Invalid Name</Name>', 1)
+    [System.IO.File]::WriteAllText($target, $text, (New-Object System.Text.UTF8Encoding($true)))
+    $invalid = Invoke-Tool $MetaValidate @('-ObjectPath', $target) $Work
+    $combined = "$($invalid.StdOut)$($invalid.StdErr)"
+    Assert-True ($invalid.ExitCode -ne 0) "an invalid configuration Name was accepted: $combined"
+    Assert-True ($combined -match '3\. Properties: Name') "the invalid Name was not checked: $combined"
+}
 
 Register-Case 'meta-validate: an inline ChildObjects/Form descriptor is rejected (6a)' {
     param($Work)

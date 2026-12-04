@@ -499,7 +499,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 ## Supported Types
 
 **Deep-checked (25):** Catalog, Document, Enum, ExchangePlan, ChartOfAccounts, ChartOfCharacteristicTypes, ChartOfCalculationTypes, BusinessProcess, Task, InformationRegister, AccumulationRegister, AccountingRegister, CalculationRegister, Report, DataProcessor, CommonModule, ScheduledJob, EventSubscription, HTTPService, WebService, Constant, DocumentJournal, DefinedType, ExternalDataSource and its tables.
-**Structural only** (root, uuid, Name): the remaining valid kinds, including IntegrationService and Bot — they are no longer an "Unrecognized metadata type" error.
+**Structural only** (root, uuid, Name): `Configuration` and the remaining valid kinds, including IntegrationService and Bot — they are no longer an "Unrecognized metadata type" error. For the configuration root this is only the basic check; full composition and reference validation stays with `cf-validate` and `dump-validate` (section 4 of [cf-manage.md](cf-manage.md)).
 
 ## Checks Performed
 
