@@ -145,6 +145,29 @@ try {
     Assert-ForeignHooks 'init'
     Invoke-Installer $Project @('update')
     Assert-ForeignHooks 'update'
+
+    $generator = Join-Path $Project 'native-generator.ps1'
+    Write-Fixture $generator @'
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'native-created.bsl'), 'created')
+[IO.File]::AppendAllText((Join-Path $PSScriptRoot 'native-updated.xml'), ' updated')
+'@
+    Write-Fixture (Join-Path $Project 'native-updated.xml') 'initial'
+    Write-Fixture (Join-Path $Project 'native-unchanged.bsl') 'untouched'
+    $before = Invoke-Hook 'cursor' 'beforeShellExecution' 'native-writes' @{ command = '.\native-generator.ps1' }
+    Assert-True ($before.Json.permission -eq 'allow') 'Cursor rejected the native generator'
+    & $generator
+    $stop = Invoke-Hook 'cursor' 'Stop' 'native-writes' @{}
+    $pending = [string]$stop.Json.followup_message
+    Assert-True ($pending.Contains('native-created.bsl') -and $pending.Contains('native-updated.xml') -and -not $pending.Contains('native-unchanged.bsl')) 'Cursor native shell did not report exactly the changed sources on stop'
+    Pass 'Cursor standalone beforeShellExecution tracks created BSL and modified XML on stop'
+
+    $before = Invoke-Hook 'cursor' 'beforeShellExecution' 'native-read' @{ command = 'Get-Content native-updated.xml' }
+    Assert-True ($before.Json.permission -eq 'allow') 'Cursor rejected the native read'
+    $null = Get-Content -LiteralPath (Join-Path $Project 'native-updated.xml')
+    $stop = Invoke-Hook 'cursor' 'Stop' 'native-read' @{}
+    Assert-True ($stop.Raw -eq '{}' -and -not $stop.StdErr) 'Cursor reported pending verification after a read-only native shell command'
+    Pass 'Cursor standalone beforeShellExecution with no writes leaves stop empty'
+
     $codeExamples = (Read-Json (Join-Path $PSScriptRoot 'code-rule-fixtures.json')).bsl
     foreach ($tool in @('claude-code', 'codex', 'cursor')) {
         $configPath = if ($tool -eq 'claude-code') { '.claude/settings.json' } elseif ($tool -eq 'codex') { '.codex/hooks.json' } else { '.cursor/hooks.json' }

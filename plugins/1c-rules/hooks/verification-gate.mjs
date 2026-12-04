@@ -8,6 +8,7 @@ import { changedRanges, eventDelta, lineHashes, worktreeDelta } from './edit-del
 const SOURCE = /\.(?:bsl|xml)$/iu;
 const EDIT = /^(?:edit|write|multiedit|strreplace|editfile|write_file|edit_file|apply_patch)$/iu;
 const SHELL = /^(?:bash|shell|powershell|exec_command|shell_command)$/iu;
+const NATIVE_SHELL_SNAPSHOT = /^shell-native-\d+\.json$/u;
 const blocking = (severity) => /^(?:1|blocker|critical|error)$/iu.test(String(severity));
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -146,7 +147,8 @@ export function verificationGate(input, event, host, root, envFile) {
   const entries = () => existsSync(dir) ? readdirSync(dir) : [];
   const paths = () => entries().filter(n => /^file-[a-f0-9]+\.json$/u.test(n)).map(n => readJson(join(dir, n)).path);
   const shellCall = 'shell-' + (input.tool_use_id ? digest(String(input.tool_use_id)) : process.pid) + '.json';
-  const snapshots = () => entries().filter(n => /^shell-[a-f0-9]+\.json$/u.test(n));
+  const snapshots = (includeNative = false) => entries().filter(n =>
+    /^shell-[a-f0-9]+\.json$/u.test(n) || (includeNative && NATIVE_SHELL_SNAPSHOT.test(n)));
   const checkedPath = path => resolveChecked(path, root, cwd, devEnvValue(envFile, 'EXPORT_PATH'));
   const beforeFile = path => join(dir, 'before-' + digest(JSON.stringify([path, input.tool_use_id || ''])) + '.json');
   const edits = [...new Set(editTargets(input, event).filter(p => typeof p === 'string' && SOURCE.test(p))
@@ -190,7 +192,7 @@ export function verificationGate(input, event, host, root, envFile) {
 
   // A shell call can finish while another generator is still writing.
   // Consume only its own snapshot. Stop reconciles interrupted calls.
-  function reconcileShell(endBatch, inspect = false, saved = snapshots()) {
+  function reconcileShell(endBatch, inspect = false, saved = snapshots(true)) {
     if (!saved.length || (!endBatch && existsSync(scanned))) return;
     const now = sourceStamps(root, envFile);
     const seen = new Set();
@@ -211,6 +213,15 @@ export function verificationGate(input, event, host, root, envFile) {
     if (!endBatch) save(scanned, true);
   }
 
+  if (event === 'beforeshellexecution') {
+    // Cursor can omit both the call ID and the post-event. Keep the earliest
+    // native baseline until Stop, independent of any paired shell calls.
+    if (!entries().some(n => NATIVE_SHELL_SNAPSHOT.test(n))) {
+      save(join(dir, `shell-native-${process.pid}.json`), sourceStamps(root, envFile));
+    }
+    rmSync(scanned, { force: true });
+    return null;
+  }
   if (event === 'pretooluse') {
     for (const target of edits) {
       const bytes = contents(target);

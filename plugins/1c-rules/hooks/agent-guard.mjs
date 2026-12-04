@@ -151,6 +151,8 @@ try {
       if (!output?.hookSpecificOutput?.permissionDecision && output?.permission !== 'deny') {
         verificationGate(input, event, HOST, root, envFile);
       }
+    } else if (!output && event === 'beforeshellexecution') {
+      verificationGate(input, event, HOST, root, envFile);
     }
     if (HOST === 'cursor' && !output) output = { permission: 'allow' };
   } else if (POST_EVENTS.has(event) || event === 'stop') {
