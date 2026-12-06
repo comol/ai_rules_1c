@@ -385,7 +385,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 | # | Check | Severity |
 |---|-------|----------|
-| 1 | XML well-formedness, MetaDataObject/Configuration, version | ERROR |
+| 1 | XML well-formedness, MetaDataObject/Configuration (foreign roots such as a base configuration `Configuration.xml` fail with a validator hint), version | ERROR |
 | 2 | InternalInfo: 7 ContainedObject, valid ClassId | ERROR |
 | 3 | Extension properties: ObjectBelonging=Adopted, Name, Purpose, NamePrefix, KeepMapping | ERROR |
 | 4 | Enum values: CompatibilityMode, DefaultRunMode, ScriptVariant, InterfaceCompatibilityMode | ERROR |

@@ -1829,7 +1829,7 @@ def _(work):
 # ---------------------------------------------------------------- meta-validate
 
 
-@case("meta-validate: Configuration.xml is accepted but its Name is still checked")
+@case("meta-validate: Configuration.xml is accepted with a partial-validator warning and Name is still checked")
 def _(work):
     directory = os.path.join(work, "validate-configuration")
     copy_fixture("config-dump", directory)
@@ -1837,8 +1837,10 @@ def _(work):
     run = run_python_tool(META_VALIDATE_PY, ["-ObjectPath", target], directory)
     combined = run["stdout"] + run["stderr"]
     assert_equal(0, run["exit_code"], f"meta-validate rejected Configuration.xml: {combined}")
-    assert_true("Validation OK: Configuration." in combined,
-                f"no Configuration success verdict: {combined}")
+    assert_true("0 errors, 1 warnings" in combined,
+                f"expected 0 errors, 1 warnings verdict: {combined}")
+    assert_true("Wrong validator: this is a configuration root" in combined and "/cf-validate" in combined,
+                f"missing /cf-validate partial hint: {combined}")
 
     edit_text(target, "<Name>КонфM</Name>", "<Name>Invalid Name</Name>")
     invalid = run_python_tool(META_VALIDATE_PY, ["-ObjectPath", target], directory)
@@ -1847,6 +1849,86 @@ def _(work):
                 f"an invalid configuration Name was accepted: {combined}")
     assert_true("3. Properties: Name" in combined,
                 f"the invalid Name was not checked: {combined}")
+
+
+@case("meta-validate: foreign-root hint, batch partial/OutFile hash and PS1/PY routing-map parity")
+def _(work):
+    directory = os.path.join(work, "validate-routing")
+    copy_fixture("config-dump", directory)
+    base_cfg = os.path.join(directory, "Configuration.xml")
+    ext_dir = os.path.join(directory, "ext")
+    os.makedirs(ext_dir, exist_ok=True)
+    ext_cfg = os.path.join(ext_dir, "Configuration.xml")
+    with open(ext_cfg, "w", encoding="utf-8-sig") as handle:
+        handle.write(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20">\n'
+            '\t<Configuration uuid="11111111-1111-1111-1111-111111111111">\n'
+            '\t\t<Properties>\n'
+            '\t\t\t<ObjectBelonging>Adopted</ObjectBelonging>\n'
+            '\t\t\t<Name>TestExt</Name>\n'
+            '\t\t\t<ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose>\n'
+            '\t\t</Properties>\n'
+            '\t\t<ChildObjects/>\n'
+            '\t</Configuration>\n'
+            '</MetaDataObject>\n'
+        )
+    form_xml = os.path.join(directory, "Form.xml")
+    with open(form_xml, "w", encoding="utf-8-sig") as handle:
+        handle.write('<?xml version="1.0" encoding="UTF-8"?>\n<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" version="2.17"/>\n')
+
+    # Foreign root rejected with hint
+    r_form = run_python_tool(META_VALIDATE_PY, ["-ObjectPath", form_xml], directory)
+    c_form = r_form["stdout"] + r_form["stderr"]
+    assert_true(r_form["exit_code"] != 0, f"meta-validate.py accepted Form.xml: {c_form}")
+    assert_true("Wrong validator: this is a managed form" in c_form and "/form-validate" in c_form,
+                f"missing /form-validate hint: {c_form}")
+
+    # Batch mode: partial counter + hashed OutFile prevents same-leaf collisions
+    cat_xml = os.path.join(directory, "Catalogs", "TestCatalog.xml")
+    out_dir = os.path.join(directory, "batch-out")
+    os.makedirs(out_dir, exist_ok=True)
+    out_base = os.path.join(out_dir, "report.txt")
+    r_batch = run_python_tool(
+        META_VALIDATE_PY,
+        ["-ObjectPath", f"{cat_xml}|{base_cfg}|{ext_cfg}", "-OutFile", out_base],
+        directory,
+    )
+    c_batch = r_batch["stdout"] + r_batch["stderr"]
+    assert_equal(0, r_batch["exit_code"], f"meta-validate.py batch failed: {c_batch}")
+    assert_true("3 objects, 1 passed, 0 failed, 2 partial (wrong validator)" in c_batch,
+                f"unexpected batch summary: {c_batch}")
+    cfg_reports = [n for n in os.listdir(out_dir) if n.startswith("report_Configuration_") and n.endswith(".txt")]
+    assert_equal(2, len(cfg_reports), f"expected 2 distinct hashed Configuration reports, got: {cfg_reports}")
+
+    # Cross-port parity of Get-ForeignValidatorHint (PS1) vs foreign_validator_hint (PY)
+    with open(META_VALIDATE_PS1, encoding="utf-8-sig") as handle:
+        ps_text = handle.read()
+    with open(META_VALIDATE_PY, encoding="utf-8-sig") as handle:
+        py_text = handle.read()
+    ps_fn = re.search(r"function Get-ForeignValidatorHint\(\$Root, \$Path\) \{[\s\S]*?\n\}", ps_text)
+    py_fn = re.search(r"def foreign_validator_hint\(root, path=None\):[\s\S]*?\n(?=\S)", py_text)
+    assert_true(ps_fn is not None and py_fn is not None, "could not locate foreign validator hint functions")
+
+    def parse_ps_map(body, name):
+        block = re.search(rf"\${name}\s*=\s*@\{{([\s\S]*?)\n\s*\}}", body)
+        assert_true(block is not None, f"missing PS1 map ${name}")
+        return {m.group(1).lower(): (m.group(2), m.group(3))
+                for m in re.finditer(r'"([^"]+)"\s*=\s*@\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', block.group(1))}
+
+    def parse_py_map(body, name):
+        block = re.search(rf"{name}\s*=\s*\{{([\s\S]*?)\n\s*\}}", body)
+        assert_true(block is not None, f"missing PY map {name}")
+        return {m.group(1).lower(): (m.group(2), m.group(3))
+                for m in re.finditer(r'"([^"]+)"\s*:\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', block.group(1))}
+
+    assert_equal(parse_ps_map(ps_fn.group(0), "typeHints"), parse_py_map(py_fn.group(0), "type_hints"),
+                 "type_hints mismatch between PS1 and PY")
+    assert_equal(parse_ps_map(ps_fn.group(0), "rootHints"), parse_py_map(py_fn.group(0), "root_hints"),
+                 "root_hints mismatch between PS1 and PY")
+    ps_targets = set(re.findall(r"[a-z][a-z0-9-]*-validate", ps_fn.group(0)))
+    py_targets = set(re.findall(r"[a-z][a-z0-9-]*-validate", py_fn.group(0)))
+    assert_equal(ps_targets, py_targets, "validator targets mismatch between PS1 and PY")
 
 
 INLINE_FORM_DESCRIPTOR = (

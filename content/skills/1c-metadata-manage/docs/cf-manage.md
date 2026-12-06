@@ -96,7 +96,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 | # | Check | Severity |
 |---|-------|----------|
-| 1 | XML well-formedness, MetaDataObject/Configuration, uuid; version: malformed = ERROR, outside the tested 2.17–2.21 = WARN | ERROR/WARN |
+| 1 | XML well-formedness, MetaDataObject/Configuration (foreign roots such as an extension `Configuration.xml` fail with a validator hint), uuid; version: malformed = ERROR, outside the tested 2.17–2.21 = WARN | ERROR/WARN |
 | 2 | InternalInfo: 7 ContainedObject, valid ClassId, uniqueness | ERROR |
 | 3 | Properties: Name non-empty, Synonym, DefaultLanguage, DefaultRunMode | ERROR/WARN |
 | 4 | Properties: enum values (11 properties) | ERROR |

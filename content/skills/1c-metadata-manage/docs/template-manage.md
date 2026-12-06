@@ -42,7 +42,7 @@ User may specify type in free form. Determine the correct one from context:
 |------------|-------------|-----------|---------|
 | HTML | HTMLDocument | `Template.xml` + `Template/<lang>.html` | Descriptor + empty HTML page |
 | Text, text document | TextDocument | `.txt` | Empty file |
-| SpreadsheetDocument, MXL, spreadsheet | SpreadsheetDocument | `.xml` | Minimal spreadsheet |
+| SpreadsheetDocument, MXL, spreadsheet | SpreadsheetDocument | `.xml` | Minimal canonical `<document/>` spreadsheet |
 | BinaryData, binary | BinaryData | `.bin` | Empty file |
 | DataCompositionSchema, DCS, СКД | DataCompositionSchema | `.xml` | Minimal schema with one local data source |
 

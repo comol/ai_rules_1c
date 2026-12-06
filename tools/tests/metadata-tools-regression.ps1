@@ -634,14 +634,16 @@ Register-Case 'meta-edit: a missing element or an invalid enum value is refused,
 
 # ---------------------------------------------------------------- C. meta-validate
 
-Register-Case 'meta-validate: Configuration.xml is accepted but its Name is still checked' {
+Register-Case 'meta-validate: Configuration.xml is accepted with a partial-validator warning and Name is still checked' {
     param($Work)
     Copy-Fixture 'config-dump' $Work "`n"
     $target = Join-Path $Work 'Configuration.xml'
     $run = Invoke-Tool $MetaValidate @('-ObjectPath', $target) $Work
     $combined = "$($run.StdOut)$($run.StdErr)"
     Assert-Equal 0 $run.ExitCode "meta-validate rejected Configuration.xml: $combined"
-    Assert-True ($combined -match 'Validation OK: Configuration\.') "no Configuration success verdict: $combined"
+    Assert-True ($combined -match '0 errors, 1 warnings') "expected 0 errors, 1 warnings on Configuration.xml: $combined"
+    Assert-True ($combined -match 'Wrong validator: this is a configuration root') "missing configuration root hint: $combined"
+    Assert-True ($combined -match '/cf-validate') "missing /cf-validate hint: $combined"
 
     $namePattern = [regex]'<Name>[^<]*</Name>'
     $text = $namePattern.Replace((Get-FileFacts $target).Text, '<Name>Invalid Name</Name>', 1)
@@ -650,6 +652,104 @@ Register-Case 'meta-validate: Configuration.xml is accepted but its Name is stil
     $combined = "$($invalid.StdOut)$($invalid.StdErr)"
     Assert-True ($invalid.ExitCode -ne 0) "an invalid configuration Name was accepted: $combined"
     Assert-True ($combined -match '3\. Properties: Name') "the invalid Name was not checked: $combined"
+}
+
+Register-Case 'validate routing: foreign roots fail with hint, mxl-validate empty roots and B2 stay valid, add-template writes document' {
+    param($Work)
+    Copy-Fixture 'config-dump' $Work "`n"
+    $baseCfg = Join-Path $Work 'Configuration.xml'
+    $extDir = Join-Path $Work 'ext'
+    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+    $extCfg = Join-Path $extDir 'Configuration.xml'
+    $extXml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20">
+	<Configuration uuid="11111111-1111-1111-1111-111111111111">
+		<Properties>
+			<ObjectBelonging>Adopted</ObjectBelonging>
+			<Name>TestExt</Name>
+			<ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose>
+		</Properties>
+		<ChildObjects/>
+	</Configuration>
+</MetaDataObject>
+'@
+    [System.IO.File]::WriteAllText($extCfg, $extXml, (New-Object System.Text.UTF8Encoding($true)))
+
+    $cfValidate = Join-Path $ToolsDir '1c-cf-manage\scripts\cf-validate.ps1'
+    $cfeValidate = Join-Path $ToolsDir '1c-cfe-manage\scripts\cfe-validate.ps1'
+    $mxlValidate = Join-Path $ToolsDir '1c-mxl-validate\scripts\mxl-validate.ps1'
+    $addTemplate = Join-Path $ToolsDir '1c-template-manage\scripts\add-template.ps1'
+
+    $r1 = Invoke-Tool $cfValidate @('-ConfigPath', $extCfg) $Work
+    $c1 = "$($r1.StdOut)$($r1.StdErr)"
+    Assert-True ($r1.ExitCode -ne 0) "cf-validate accepted extension root: $c1"
+    Assert-True ($c1 -match 'Wrong validator: this is a configuration extension root' -and $c1 -match '/cfe-validate') "cf-validate hint: $c1"
+
+    $r2 = Invoke-Tool $cfeValidate @('-ExtensionPath', $baseCfg) $Work
+    $c2 = "$($r2.StdOut)$($r2.StdErr)"
+    Assert-True ($r2.ExitCode -ne 0) "cfe-validate accepted base config root: $c2"
+    Assert-True ($c2 -match 'Wrong validator: this is a configuration root' -and $c2 -match '/cf-validate') "cfe-validate hint: $c2"
+
+    $r3 = Invoke-Tool $mxlValidate @('-TemplatePath', $baseCfg) $Work
+    $c3 = "$($r3.StdOut)$($r3.StdErr)"
+    Assert-True ($r3.ExitCode -ne 0) "mxl-validate accepted Configuration.xml: $c3"
+    Assert-True ($c3 -match 'Wrong validator: this is a configuration root' -and $c3 -match '/cf-validate') "mxl-validate hint: $c3"
+
+    # add-template writes canonical <document/> and passes mxl-validate both directly and via B2 descriptor redirect
+    $rAdd = Invoke-Tool $addTemplate @('-ObjectName', (Join-Path $Work 'Catalogs\TestCatalog.xml'), '-TemplateName', 'BlankMxl', '-TemplateType', 'SpreadsheetDocument', '-SrcDir', $Work) $Work
+    Assert-Equal 0 $rAdd.ExitCode "add-template SpreadsheetDocument failed: $($rAdd.StdErr)"
+    $mxlFile = Join-Path $Work 'Catalogs\TestCatalog\Templates\BlankMxl\Ext\Template.xml'
+    $mxlDesc = Join-Path $Work 'Catalogs\TestCatalog\Templates\BlankMxl.xml'
+    $mxlText = (Get-FileFacts $mxlFile).Text
+    Assert-True ($mxlText -match '<document xmlns="http://v8\.1c\.ru/8\.2/data/spreadsheet"/>') "add-template did not write canonical <document/>: $mxlText"
+    $rMxl1 = Invoke-Tool $mxlValidate @('-TemplatePath', $mxlFile) $Work
+    Assert-Equal 0 $rMxl1.ExitCode "mxl-validate rejected canonical empty document: $($rMxl1.StdOut)$($rMxl1.StdErr)"
+    $rMxl2 = Invoke-Tool $mxlValidate @('-TemplatePath', $mxlDesc) $Work
+    Assert-Equal 0 $rMxl2.ExitCode "mxl-validate B2 descriptor redirect failed: $($rMxl2.StdOut)$($rMxl2.StdErr)"
+
+    # Empty legacy <SpreadsheetDocument/> is accepted; non-empty legacy root is rejected; platform empty <document> is accepted
+    $legacyEmpty = Join-Path $Work 'LegacyEmpty\Ext\Template.xml'
+    New-Item -ItemType Directory -Path (Split-Path $legacyEmpty -Parent) -Force | Out-Null
+    [System.IO.File]::WriteAllText($legacyEmpty, "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<SpreadsheetDocument xmlns=`"http://v8.1c.ru/spreadsheet/document`"/>`n", (New-Object System.Text.UTF8Encoding($true)))
+    $rLeg1 = Invoke-Tool $mxlValidate @('-TemplatePath', $legacyEmpty) $Work
+    Assert-Equal 0 $rLeg1.ExitCode "mxl-validate rejected empty legacy SpreadsheetDocument: $($rLeg1.StdOut)$($rLeg1.StdErr)"
+
+    $legacyFull = Join-Path $Work 'LegacyFull\Ext\Template.xml'
+    New-Item -ItemType Directory -Path (Split-Path $legacyFull -Parent) -Force | Out-Null
+    [System.IO.File]::WriteAllText($legacyFull, "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<SpreadsheetDocument xmlns=`"http://v8.1c.ru/spreadsheet/document`"><rowsItem/></SpreadsheetDocument>`n", (New-Object System.Text.UTF8Encoding($true)))
+    $rLeg2 = Invoke-Tool $mxlValidate @('-TemplatePath', $legacyFull) $Work
+    $cLeg2 = "$($rLeg2.StdOut)$($rLeg2.StdErr)"
+    Assert-True ($rLeg2.ExitCode -ne 0) "mxl-validate accepted non-empty legacy SpreadsheetDocument: $cLeg2"
+    Assert-True ($cLeg2 -match 'Legacy <SpreadsheetDocument> root has content') "missing legacy content error: $cLeg2"
+
+    $platEmpty = Join-Path $Work 'PlatEmpty\Ext\Template.xml'
+    New-Item -ItemType Directory -Path (Split-Path $platEmpty -Parent) -Force | Out-Null
+    $platXml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet">
+	<rowsItem>
+		<index>0</index>
+		<row>
+			<empty>true</empty>
+		</row>
+	</rowsItem>
+</document>
+'@
+    [System.IO.File]::WriteAllText($platEmpty, $platXml, (New-Object System.Text.UTF8Encoding($true)))
+    $rPlat = Invoke-Tool $mxlValidate @('-TemplatePath', $platEmpty) $Work
+    Assert-Equal 0 $rPlat.ExitCode "mxl-validate rejected platform empty document: $($rPlat.StdOut)$($rPlat.StdErr)"
+
+    # meta-validate batch: partial counter + hashed -OutFile for same-leaf paths
+    $catPath = Join-Path $Work 'Catalogs\TestCatalog.xml'
+    $outBase = Join-Path $Work 'batch-out\report.txt'
+    New-Item -ItemType Directory -Path (Split-Path $outBase -Parent) -Force | Out-Null
+    $rBatch = Invoke-Tool $MetaValidate @('-ObjectPath', "$catPath|$baseCfg|$extCfg", '-OutFile', $outBase) $Work
+    $cBatch = "$($rBatch.StdOut)$($rBatch.StdErr)"
+    Assert-Equal 0 $rBatch.ExitCode "meta-validate batch failed: $cBatch"
+    Assert-True ($cBatch -match '3 objects, 1 passed, 0 failed, 2 partial \(wrong validator\)') "unexpected batch summary: $cBatch"
+    $written = @(Get-ChildItem -LiteralPath (Split-Path $outBase -Parent) -Filter 'report_Configuration_*.txt')
+    Assert-Equal 2 $written.Count "same-leaf Configuration.xml batch outputs collided: $($written.Name -join ', ')"
 }
 
 Register-Case 'meta-validate: an inline ChildObjects/Form descriptor is rejected (6a)' {

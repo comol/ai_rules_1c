@@ -12,7 +12,8 @@ and travels with every copy of this skill, including installed ones
 - PowerShell `skd-compile` script only: [`8c30363`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8c303630d5d08685e03a5b961bf137cae082ada3) (2026-11-29). Use this revision as the next merge base for this script.
 - PowerShell `role-compile` and `role-edit` scripts only: [`44e9bbd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/44e9bbddda00dbb2e965a6a770221a50332c43cd) (2026-11-29). Use this revision as the next merge base for these two scripts.
 - PowerShell `cfe-patch-method` and `subsystem-edit` scripts only: [`8656a98`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8656a9885c5d7739b69c8016a48664194ffeab5b) (2026-11-30). Use this revision as the next merge base for these two scripts.
-- PowerShell `cfe-borrow`, `cfe-validate`, `meta-edit` and `skd-edit`, plus Python `meta-edit`, only: [`168f10a`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/168f10af75647d7832998384e876196c007643b5) (2026-12-02). Use this revision as the next merge base for these five files.
+- PowerShell `cfe-borrow`, `meta-edit` and `skd-edit`, plus Python `meta-edit`, only: [`168f10a`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/168f10af75647d7832998384e876196c007643b5) (2026-12-02). Use this revision as the next merge base for these four files.
+- PowerShell `cf-validate`, `cfe-validate`, `epf-validate`, `form-validate`, `interface-validate`, `meta-validate`, `mxl-validate`, `role-validate`, `skd-validate`, `subsystem-validate`, `add-template` and `xdto-validate`, plus Python `meta-validate`, only: [`8b65398`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8b65398b696658ea26d41dcf1cc21eaba75b42d8) (2026-12-05). Use this revision as the next merge base for these thirteen files.
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
@@ -73,7 +74,7 @@ carries its downstream deltas in its own file header:
   discarded; the support guard reads `.dev.env` `SUPPORT_GUARD` first and fails
   closed on an unreadable support state.
 - `tools/1c-meta-validate/scripts/meta-validate.py` — Python runtime of
-  `meta-validate`, upstream base v1.48 (`29a3a9e`). Downstream deltas, the same in
+  `meta-validate`, synced at `8b65398` (v1.50). Downstream deltas, the same in
   both runtimes: checks 6a–6d — a `ChildObjects/Form` registration must be a
   scalar reference (6a), it must resolve to `Forms/<Name>.xml` on disk (6b), that
   descriptor must parse as XML (6c), and the name it declares must be the name

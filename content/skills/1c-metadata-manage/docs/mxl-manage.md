@@ -373,7 +373,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 | # | Check | Severity |
 |---|-------|----------|
-| 1 | `<height>` >= max row index + 1 | ERROR |
+| 0 | Root element: `<document>` (`http://v8.1c.ru/8.2/data/spreadsheet`) or an empty legacy `<SpreadsheetDocument/>` scaffold; foreign 1C XML roots report the matching validator | ERROR |
+| 1 | `<height>` >= max row index + 1 (an empty platform `<document>` with `height=0` and only an empty row placeholder at index 0 is accepted) | ERROR |
 | 2 | `<vgRows>` <= `<height>` | WARN |
 | 3 | Cell and note format indices (`<f>`, note `<formatIndex>`) within the format palette | ERROR |
 | 4 | Row / column `<formatIndex>` within the palette | ERROR |

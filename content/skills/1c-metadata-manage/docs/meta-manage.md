@@ -499,7 +499,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 ## Supported Types
 
 **Deep-checked (25):** Catalog, Document, Enum, ExchangePlan, ChartOfAccounts, ChartOfCharacteristicTypes, ChartOfCalculationTypes, BusinessProcess, Task, InformationRegister, AccumulationRegister, AccountingRegister, CalculationRegister, Report, DataProcessor, CommonModule, ScheduledJob, EventSubscription, HTTPService, WebService, Constant, DocumentJournal, DefinedType, ExternalDataSource and its tables.
-**Structural only** (root, uuid, Name): `Configuration` and the remaining valid kinds, including IntegrationService and Bot — they are no longer an "Unrecognized metadata type" error. For the configuration root this is only the basic check; full composition and reference validation stays with `cf-validate` and `dump-validate` (section 4 of [cf-manage.md](cf-manage.md)).
+**Structural only** (root, uuid, Name): the remaining valid kinds, including IntegrationService and Bot — they are no longer an "Unrecognized metadata type" error.
+**Partial (structural + warning):** `Configuration`, `Subsystem` and `XDTOPackage` receive the basic structural checks (exit `0` when valid) plus a `[WARN]` pointing to the dedicated validator (`cf-validate` / `cfe-validate`, `subsystem-validate`, `xdto-validate`). Foreign XML roots (such as a managed `Form`, `Rights`, `ExternalDataProcessor` or `document`) fail immediately with a `Wrong validator` hint naming the right tool. In batch mode (`|`-separated paths), partial runs are counted separately (`partial (wrong validator)`) and `-OutFile` appends a short path hash so same-named leaves do not overwrite each other.
 
 ## Checks Performed
 

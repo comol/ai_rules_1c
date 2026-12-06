@@ -513,6 +513,15 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Upstream sync 2026-12-06 (8b65398)
+
+`meta-validate` v1.49 (local) → **v1.50** (PowerShell and Python), plus all ten other PowerShell validators (`cf-validate` v1.14 → **v1.16**, `cfe-validate` v1.39 → **v1.41**, `epf-validate` v1.12 → **v1.14**, `form-validate` v1.42 → **v1.45**, `interface-validate` v1.7 → **v1.9**, `mxl-validate` v1.12 → **v1.15**, `role-validate` v1.10 → **v1.12**, `skd-validate` v1.9 → **v1.11**, `subsystem-validate` v1.8 → **v1.10**, `xdto-validate` v1.7 → **v1.10**) and `add-template` v1.30 → **v1.31** (see also `mxl-manage.md` and `template-manage.md`).
+
+- **Cross-validator foreign-root diagnostics** (9c5141a, 4b97a05, 30b7d13, 2568ec1): new shared inline family `Get-ForeignValidatorHint` / `foreign_validator_hint` (authority: `meta-validate`, registered in `tools/tests/vendored-drift.registry.json`). Passing a foreign XML file fails immediately with `1. Wrong validator: this is <family> — use /<skill> "<path>"`, closing false greens in `cf-validate` on extension roots and `mxl-validate` on arbitrary XML. Early errors in `meta-validate` include the offending file path.
+- **`meta-validate` partial roots and batch output** (9c5141a, 30b7d13): `Configuration`, `Subsystem` and `XDTOPackage` move into `partialValidatorTypes` — basic structural checks (root, uuid, Name, enum properties, check 26) still run and exit 0 when valid, with a `[WARN]` pointing to `cf-validate` / `cfe-validate` / `subsystem-validate` / `xdto-validate`. Removing `Configuration` from `structuralOnlyTypes` supersedes the local `2026-12-04` workaround and keeps `Configuration` out of check 17 `knownRoots`. Batch mode counts partial runs separately (`partial (wrong validator)`) and appends an 8-character SHA-1 hash of each input path to `-OutFile` so same-leaf objects do not overwrite each other.
+
+Local deltas kept: all `meta-validate` checks (6a–6d, 2, 6f, 6g, 6h, 8, 12, 16a) in both runtimes; `cfe-validate` checks 11 & 12; `epf-validate` `CommonForm.*` check 5; `form-validate` checks 12, 22, 28, 29; `mxl-validate` B2 descriptor redirect; `skd-validate` `.dev.env` `V8_XSD_PATH`; `add-template` `.dev.env` `SUPPORT_GUARD`, XML-path `-ObjectName` and `PositionalBinding=$false`. The eleven non-vendored Python ports, upstream test fixtures, `check-validator-routing.mjs` and test-runner commits (`83efe32`, `b9b0092`, `23f1948`, `8b65398`) are not shipped directly; routing-map parity and regression cases are pinned in `tools/tests/`.
+
 ### Local fix `2026-12-04` — root `Configuration.xml` is accepted
 
 `meta-validate` v1.48 → **v1.49** (PowerShell and Python): the root `Configuration` type receives the existing structural-only checks (root, uuid, Name, format and enum properties) instead of `Unrecognized metadata type`. This is deliberately not a second full configuration validator: `cf-validate` and `dump-validate` still own composition and reference integrity. Both runtimes are pinned against the existing `config-dump` fixture: a valid root passes and an invalid configuration `Name` still fails.
@@ -623,6 +632,15 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 - Returns exit code 1 when the object is not found (was silently 0).
 
 ## mxl-manage.md
+
+### Upstream sync 2026-12-06 (8b65398)
+
+`mxl-validate` v1.12 → **v1.15** (4b97a05, e78cbab, 30b7d13, 2568ec1, with `Get-ForeignValidatorHint` from 9c5141a).
+
+- **Root guard**: requires `<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet">` or an empty legacy `<SpreadsheetDocument xmlns="http://v8.1c.ru/spreadsheet/document"/>` scaffold. Non-empty legacy `<SpreadsheetDocument>` is rejected; foreign 1C XML roots report the matching validator (`Wrong validator: ...`) instead of passing silently.
+- **Empty platform document**: accepts a platform-exported `<document>` with `height=0` and only an empty row placeholder at index 0 (`<row><empty>true</empty></row>`).
+
+Local delta kept: B2 descriptor redirect (`Templates/<Name>.xml` → `Templates/<Name>/Ext/Template.xml` when the layout exists).
 
 ### Local fix `2026-11-26` — the width unit measured on the platform; `mxl-compile` page targets 820 / 1196
 
@@ -880,6 +898,10 @@ Local: `.dev.env` `SUPPORT_GUARD` wins in every copy, fail-closed on an unreadab
 Local fix (same sync): the fail-closed branch also caught a `ParentConfigurations.bin` of 32 bytes or less — the empty container a configuration keeps once vendor support was removed completely (upstream spec: ~16 bytes; the `*-info` tools already reported it as "removed") — and refused every edit of such a configuration. All 19 PowerShell copies of `Assert-EditAllowed`, the three Python copies and the Claude Code hook now treat it as "nothing on support"; an unparseable larger file stays fail-closed. Pinned by `metadata-tools-regression.ps1` (meta-edit on both shapes) and the hook parity test.
 
 ## template-manage.md
+
+### Upstream sync 2026-12-06 (8b65398)
+
+`template-add` (`add-template.ps1`) v1.30 → **v1.31** (2f11b11): an empty `SpreadsheetDocument` template is now written as the canonical self-closing `<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet"/>` (matching what 8.3.24 and 8.5.1 export) instead of legacy `<SpreadsheetDocument .../>`. Local deltas kept: `.dev.env` `SUPPORT_GUARD` fail-closed, object XML paths in `-ObjectName` and `PositionalBinding=$false`.
 
 ### Upstream sync `2026-11-01` (`2e75b0f`)
 

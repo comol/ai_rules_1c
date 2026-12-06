@@ -600,6 +600,12 @@
       "authority": "1c-role-compile/scripts/role-compile.ps1",
       "note": "role rights: case-insensitive aliases canonicalize to English",
       "localVariants": []
+    },
+    {
+      "function": "Get-ForeignValidatorHint",
+      "authority": "1c-meta-validate/scripts/meta-validate.ps1",
+      "note": "cross-validator foreign-root diagnostic (upstream family foreign_validator_hint); identical copy in all 11 *-validate.ps1 scripts",
+      "localVariants": []
     }
   ],
   "declaredBeforeUse": {
