@@ -37,7 +37,7 @@ param(
     # Name of the environment variable that holds the 1C password; never the password itself.
     [string]$PasswordEnv,
     [switch]$Hidden,
-    # Platform version, e.g. 8.3.27.2130; the newest installed one by default.
+    # Optional exact version. Prefer the configured installation, then the newest standard one.
     [string]$Version,
     # capture: PNG path; default %TEMP%\mcp_qa_testclient\<port>-<time>.png
     [string]$Out,
@@ -432,19 +432,39 @@ function Get-Listener {
 }
 
 function Find-Client {
+    $settingsHelper = Join-Path $PSScriptRoot '..\..\1c-metadata-manage\tools\_common\DevEnv.ps1'
+    if (Test-Path -LiteralPath $settingsHelper -PathType Leaf) {
+        . $settingsHelper
+        $platformPath = Get-1CDevEnvValue 'PLATFORM_PATH'
+        if ($platformPath) {
+            if (-not (Split-Path -Path $platformPath -IsAbsolute)) {
+                $platformPath = Join-Path (Split-Path -Parent (Find-1CDevEnvFile)) $platformPath
+            }
+            $client = Get-Item -LiteralPath "$platformPath\bin\1cv8c.exe" -ErrorAction SilentlyContinue
+            if ($client -is [IO.FileInfo]) {
+                $parsed = $null
+                if (-not [version]::TryParse($client.VersionInfo.FileVersion, [ref]$parsed)) {
+                    [void][version]::TryParse($client.Directory.Parent.Name, [ref]$parsed)
+                }
+                if (-not $Version -or $parsed -eq [version]$Version) {
+                    return [pscustomobject]@{ Version = $parsed; Exe = $client.FullName }
+                }
+            }
+        }
+    }
     $found = foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
         if (-not $root) { continue }
-        Get-ChildItem -Path (Join-Path $root '1cv8') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        Get-ChildItem -LiteralPath (Join-Path $root '1cv8') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
             $parsed = $null
             $exe = Join-Path $_.FullName 'bin\1cv8c.exe'
-            if ([version]::TryParse($_.Name, [ref]$parsed) -and (Test-Path -LiteralPath $exe)) {
+            if ([version]::TryParse($_.Name, [ref]$parsed) -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
                 [pscustomobject]@{ Version = $parsed; Exe = $exe }
             }
         }
     }
     if ($Version) { $found = $found | Where-Object { $_.Version -eq [version]$Version } }
     $pick = $found | Sort-Object Version -Descending | Select-Object -First 1
-    if (-not $pick) { throw "1cv8c.exe $Version not found under Program Files\1cv8" }
+    if (-not $pick) { throw "1cv8c.exe $Version not found in the configured installation or under Program Files\1cv8" }
     return $pick
 }
 
