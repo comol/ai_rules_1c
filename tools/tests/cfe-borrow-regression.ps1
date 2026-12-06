@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Focused regression tests for cfe-borrow / cfe-validate of the 1c-metadata-manage
@@ -73,11 +73,13 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot    = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $FixturesDir = Join-Path $PSScriptRoot 'fixtures\cfe-borrow'
-$ScriptsDir  = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools\1c-cfe-manage\scripts'
-$CfeBorrow   = Join-Path $ScriptsDir 'cfe-borrow.ps1'
-$CfeValidate = Join-Path $ScriptsDir 'cfe-validate.ps1'
+$ScriptsDir    = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools\1c-cfe-manage\scripts'
+$CfeBorrow     = Join-Path $ScriptsDir 'cfe-borrow.ps1'
+$CfeValidate   = Join-Path $ScriptsDir 'cfe-validate.ps1'
+$MetaEdit      = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools\1c-meta-edit\scripts\meta-edit.ps1'
+$SubsystemEdit = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools\1c-subsystem-manage\scripts\subsystem-edit.ps1'
 
-foreach ($required in @($CfeBorrow, $CfeValidate, (Join-Path $FixturesDir 'base'), (Join-Path $FixturesDir 'extension'))) {
+foreach ($required in @($CfeBorrow, $CfeValidate, $MetaEdit, $SubsystemEdit, (Join-Path $FixturesDir 'base'), (Join-Path $FixturesDir 'extension'))) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
 
@@ -817,6 +819,174 @@ $saved
     $v = Invoke-Validate $ws
     Assert-Equal 0 $v.ExitCode "cfe-validate after the Form-mode borrow:`n$($v.StdOut)"
     Assert-True (-not ($v.StdOut -match 'FieldSelectionBackColor')) "platform style reported:`n$($v.StdOut)"
+}
+
+Register-Case 'nested subsystem: borrow chain, shorthand, add-content and rename -Actualize' {
+    param($work)
+    $ws = New-Workspace $work
+    $bom = New-Object System.Text.UTF8Encoding($true)
+    $hdr = '<?xml version="1.0" encoding="UTF-8"?>' + "`r`n" +
+        '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:cmi="http://v8.1c.ru/8.2/managed-application/cmi" xmlns:ent="http://v8.1c.ru/8.1/data/enterprise" xmlns:lf="http://v8.1c.ru/8.2/managed-application/logform" xmlns:style="http://v8.1c.ru/8.1/data/ui/style" xmlns:sys="http://v8.1c.ru/8.1/data/ui/fonts/system" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:v8ui="http://v8.1c.ru/8.1/data/ui" xmlns:web="http://v8.1c.ru/8.1/data/ui/colors/web" xmlns:win="http://v8.1c.ru/8.1/data/ui/colors/windows" xmlns:xen="http://v8.1c.ru/8.3/xcf/enums" xmlns:xpr="http://v8.1c.ru/8.3/xcf/predef" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.20">'
+
+    # Register top-level Subsystem.Razdel -> Subsystem.Podrazdel -> Subsystem.Listok in base config.
+    $baseCfgPath = Join-Path $ws.Base 'Configuration.xml'
+    $baseCfg = Read-Text $baseCfgPath
+    $baseCfg = $baseCfg.Replace('</Language>', "</Language>`n`t`t`t<Subsystem>Razdel</Subsystem>")
+    [System.IO.File]::WriteAllText($baseCfgPath, ($baseCfg -replace "`n", "`r`n"), $bom)
+
+    $subRootDir = Join-Path $ws.Base 'Subsystems'
+    $subChildDir = Join-Path $subRootDir 'Razdel\Subsystems'
+    $subLeafDir = Join-Path $subChildDir 'Podrazdel\Subsystems'
+    New-Item -ItemType Directory -Path $subLeafDir -Force | Out-Null
+
+    $makeSub = {
+        param([string]$uuid, [string]$name, [string]$childXml)
+        return $hdr + "`r`n" +
+            "`t<Subsystem uuid=`"$uuid`">`r`n" +
+            "`t`t<Properties>`r`n" +
+            "`t`t`t<Name>$name</Name>`r`n" +
+            "`t`t`t<Synonym/>`r`n" +
+            "`t`t`t<Comment/>`r`n" +
+            "`t`t`t<IncludeHelpInContents>true</IncludeHelpInContents>`r`n" +
+            "`t`t`t<IncludeInCommandInterface>true</IncludeInCommandInterface>`r`n" +
+            "`t`t`t<UseOneCommand>false</UseOneCommand>`r`n" +
+            "`t`t`t<Explanation/>`r`n" +
+            "`t`t`t<Picture/>`r`n" +
+            "`t`t`t<Content/>`r`n" +
+            "`t`t</Properties>`r`n" +
+            $childXml + "`r`n" +
+            "`t</Subsystem>`r`n" +
+            "</MetaDataObject>`r`n"
+    }
+
+    [System.IO.File]::WriteAllText((Join-Path $subRootDir 'Razdel.xml'), (& $makeSub '55110000-0000-4000-8000-000000000001' 'Razdel' "`t`t<ChildObjects>`r`n`t`t`t<Subsystem>Podrazdel</Subsystem>`r`n`t`t</ChildObjects>"), $bom)
+    [System.IO.File]::WriteAllText((Join-Path $subChildDir 'Podrazdel.xml'), (& $makeSub '55110000-0000-4000-8000-000000000002' 'Podrazdel' "`t`t<ChildObjects>`r`n`t`t`t<Subsystem>Listok</Subsystem>`r`n`t`t</ChildObjects>"), $bom)
+    [System.IO.File]::WriteAllText((Join-Path $subLeafDir 'Listok.xml'), (& $makeSub '55110000-0000-4000-8000-000000000003' 'Listok' "`t`t<ChildObjects/>"), $bom)
+
+    # Borrow 3-level nested subsystem chain.
+    Invoke-Borrow $ws 'Subsystem.Razdel.Subsystem.Podrazdel.Subsystem.Listok' | Out-Null
+    $extTop = Join-Path $ws.Ext 'Subsystems\Razdel.xml'
+    $extMid = Join-Path $ws.Ext 'Subsystems\Razdel\Subsystems\Podrazdel.xml'
+    $extLeaf = Join-Path $ws.Ext 'Subsystems\Razdel\Subsystems\Podrazdel\Subsystems\Listok.xml'
+    foreach ($p in @($extTop, $extMid, $extLeaf)) {
+        Assert-True (Test-Path -LiteralPath $p) "borrowed nested subsystem missing: $p"
+        $txt = Read-Text $p
+        Assert-True ($txt -match '<ObjectBelonging>Adopted</ObjectBelonging>') "not Adopted: $p"
+        Assert-True ($txt -match '<xr:Property>CommandInterface</xr:Property>') "missing CommandInterface PropertyState: $p"
+        Assert-True ($txt -match '<Content/>') "missing empty Content: $p"
+    }
+    $midUuidBefore = [regex]::Match((Read-Text $extMid), '<Subsystem uuid="([^"]+)"').Groups[1].Value
+    Assert-True ((Read-Text $extTop) -match '<Subsystem>Podrazdel</Subsystem>') 'top subsystem missing child registration'
+    Assert-True ((Read-Text $extMid) -match '<Subsystem>Listok</Subsystem>') 'mid subsystem missing leaf registration'
+
+    # Re-borrow via one-level shorthand must be idempotent and keep the UUID.
+    Invoke-Borrow $ws 'Subsystem.Razdel.Podrazdel' | Out-Null
+    $midUuidAfter = [regex]::Match((Read-Text $extMid), '<Subsystem uuid="([^"]+)"').Groups[1].Value
+    Assert-Equal $midUuidBefore $midUuidAfter 'shorthand re-borrow changed subsystem UUID'
+
+    # Add an extension object into the borrowed nested subsystem content via subsystem-edit.
+    # Adopted subsystem shells omit native-only properties checked by subsystem-validate; cfe-validate checks the extension below.
+    $se = Invoke-Tool $SubsystemEdit @('-SubsystemPath', $extLeaf, '-Operation', 'add-content', '-Value', 'Catalog.Zeta', '-NoValidate') $ws.Work
+    Assert-Equal 0 $se.ExitCode "subsystem-edit add-content failed:`n$($se.StdOut)`n$($se.StdErr)"
+    Assert-True ((Read-Text $extLeaf) -match 'Catalog\.Zeta') 'subsystem-edit did not add Catalog.Zeta to nested subsystem'
+
+    $v = Invoke-Validate $ws
+    Assert-Equal 0 $v.ExitCode "cfe-validate after nested subsystem borrow:`n$($v.StdOut)"
+
+    # Provide matching base/Catalogs/Zeta.xml so batch -Check / -Actualize has a complete base for pre-existing extension Zeta.
+    $zetaBase = (Read-Text (Join-Path $ws.Base 'Catalogs\Alpha.xml')).Replace(
+        'ca0a0a0a-0000-4000-8000-00000000000a', 'ca0d0d0d-0000-4000-8000-00000000000d'
+    ).Replace('<Name>Alpha</Name>', '<Name>Zeta</Name>')
+    [System.IO.File]::WriteAllText((Join-Path $ws.Base 'Catalogs\Zeta.xml'), ($zetaBase -replace "`n", "`r`n"), $bom)
+
+    # Rename middle subsystem in base config, then run -Check (for the renamed target) and batch -Actualize.
+    $baseTopTxt = (Read-Text (Join-Path $subRootDir 'Razdel.xml')).Replace('<Subsystem>Podrazdel</Subsystem>', '<Subsystem>PodrazdelNov</Subsystem>')
+    [System.IO.File]::WriteAllText((Join-Path $subRootDir 'Razdel.xml'), ($baseTopTxt -replace "`n", "`r`n"), $bom)
+    $baseMidTxt = (Read-Text (Join-Path $subChildDir 'Podrazdel.xml')).Replace('<Name>Podrazdel</Name>', '<Name>PodrazdelNov</Name>')
+    [System.IO.File]::WriteAllText((Join-Path $subChildDir 'PodrazdelNov.xml'), ($baseMidTxt -replace "`n", "`r`n"), $bom)
+    Remove-Item -LiteralPath (Join-Path $subChildDir 'Podrazdel.xml') -Force
+    Rename-Item -LiteralPath (Join-Path $subChildDir 'Podrazdel') -NewName 'PodrazdelNov'
+
+    $chk = Invoke-Tool $CfeBorrow @('-ExtensionPath', $ws.Ext, '-ConfigPath', $ws.Base, '-Object', 'Subsystem.Razdel.Subsystem.Podrazdel', '-Check') $ws.Work
+    Assert-Equal 1 $chk.ExitCode "cfe-borrow -Check should report drift (exit 1) after nested rename:`n$($chk.StdOut)`n$($chk.StdErr)"
+    Assert-True ($chk.StdOut -match '\[RENAMED\].*Podrazdel' -and $chk.StdOut -match 'PodrazdelNov') "cfe-borrow -Check did not detect nested rename:`n$($chk.StdOut)"
+
+    $act = Invoke-Tool $CfeBorrow @('-ExtensionPath', $ws.Ext, '-ConfigPath', $ws.Base, '-Actualize') $ws.Work
+    Assert-Equal 0 $act.ExitCode "cfe-borrow -Actualize after nested rename:`n$($act.StdOut)`n$($act.StdErr)"
+    $extMidNew = Join-Path $ws.Ext 'Subsystems\Razdel\Subsystems\PodrazdelNov.xml'
+    $extLeafNew = Join-Path $ws.Ext 'Subsystems\Razdel\Subsystems\PodrazdelNov\Subsystems\Listok.xml'
+    Assert-True (Test-Path -LiteralPath $extMidNew) 'renamed middle subsystem XML not moved'
+    Assert-True (Test-Path -LiteralPath $extLeafNew) 'leaf subsystem under renamed parent not moved'
+    Assert-True (-not (Test-Path -LiteralPath $extMid)) 'old middle subsystem XML remained'
+    Assert-True ((Read-Text $extTop) -match '<Subsystem>PodrazdelNov</Subsystem>') 'parent registration not updated'
+    $chkAfter = Invoke-Tool $CfeBorrow @('-ExtensionPath', $ws.Ext, '-ConfigPath', $ws.Base, '-Check') $ws.Work
+    Assert-Equal 0 $chkAfter.ExitCode "cfe-borrow -Check after -Actualize should be clean (exit 0):`n$($chkAfter.StdOut)`n$($chkAfter.StdErr)"
+    $v2 = Invoke-Validate $ws
+    Assert-Equal 0 $v2.ExitCode "cfe-validate after nested subsystem -Actualize:`n$($v2.StdOut)"
+}
+
+Register-Case 'borrowed predefined: inherited code props, meta-edit add-predefined and cfe-validate check 21' {
+    param($work)
+    $ws = New-Workspace $work
+    $bom = New-Object System.Text.UTF8Encoding($true)
+
+    # Declare full code properties in base Catalog.Alpha and ChartOfCharacteristicTypes.VidySvoystv.
+    $alphaPath = Join-Path $ws.Base 'Catalogs\Alpha.xml'
+    $alphaTxt = (Read-Text $alphaPath).Replace(
+        "<CodeLength>9</CodeLength>",
+        "<CodeLength>9</CodeLength>`n`t`t`t<CodeType>String</CodeType>`n`t`t`t<CodeAllowedLength>Variable</CodeAllowedLength>"
+    )
+    [System.IO.File]::WriteAllText($alphaPath, ($alphaTxt -replace "`n", "`r`n"), $bom)
+
+    $cctPath = Join-Path $ws.Base 'ChartsOfCharacteristicTypes\VidySvoystv.xml'
+    $cctTxt = (Read-Text $cctPath).Replace(
+        "<CodeLength>9</CodeLength>",
+        "<CodeLength>9</CodeLength>`n`t`t`t<CodeAllowedLength>Variable</CodeAllowedLength>"
+    )
+    [System.IO.File]::WriteAllText($cctPath, ($cctTxt -replace "`n", "`r`n"), $bom)
+
+    # Borrow both objects and verify inherited code properties.
+    Invoke-Borrow $ws 'Catalog.Alpha ;; ChartOfCharacteristicTypes.VidySvoystv' | Out-Null
+    $extAlpha = Join-Path $ws.Ext 'Catalogs\Alpha.xml'
+    $extCct = Join-Path $ws.Ext 'ChartsOfCharacteristicTypes\VidySvoystv.xml'
+    $extAlphaTxt = Read-Text $extAlpha
+    $extCctTxt = Read-Text $extCct
+    foreach ($tag in @('<CodeLength>9</CodeLength>', '<CodeType>String</CodeType>', '<CodeAllowedLength>Variable</CodeAllowedLength>')) {
+        Assert-True ($extAlphaTxt.Contains($tag)) "borrowed Catalog.Alpha missing $tag"
+    }
+    foreach ($tag in @('<CodeLength>9</CodeLength>', '<CodeAllowedLength>Variable</CodeAllowedLength>')) {
+        Assert-True ($extCctTxt.Contains($tag)) "borrowed ChartOfCharacteristicTypes missing $tag"
+    }
+    Assert-True (-not $extCctTxt.Contains('<CodeType>')) 'borrowed ChartOfCharacteristicTypes must not declare CodeType'
+
+    # Add own predefined items to both adopted objects via meta-edit add-predefined.
+    $me1 = Invoke-Tool $MetaEdit @('-ObjectPath', $extAlpha, '-Operation', 'add-predefined', '-Value', '(001) ExtItemOne [Ext Item One]') $ws.Work
+    Assert-Equal 0 $me1.ExitCode "meta-edit add-predefined on borrowed Catalog failed:`n$($me1.StdOut)`n$($me1.StdErr)"
+    $me2 = Invoke-Tool $MetaEdit @('-ObjectPath', $extCct, '-Operation', 'add-predefined', '-Value', '(001) ExtCharOne [Ext Char One]') $ws.Work
+    Assert-Equal 0 $me2.ExitCode "meta-edit add-predefined on borrowed CCT failed:`n$($me2.StdOut)`n$($me2.StdErr)"
+
+    foreach ($pair in @(
+        @($extAlpha, (Join-Path $ws.Ext 'Catalogs\Alpha\Ext\Predefined.xml')),
+        @($extCct, (Join-Path $ws.Ext 'ChartsOfCharacteristicTypes\VidySvoystv\Ext\Predefined.xml'))
+    )) {
+        $objXml = Read-Text $pair[0]
+        Assert-True ($objXml -match '<xr:Property>Predefined</xr:Property>\s*<xr:State>Extended</xr:State>') "missing Predefined=Extended in $($pair[0])"
+        Assert-True (Test-Path -LiteralPath $pair[1]) "missing Predefined.xml: $($pair[1])"
+        $pdXml = Read-Text $pair[1]
+        Assert-True ($pdXml -match '<ExtensionState>Native</ExtensionState>') "missing ExtensionState=Native in $($pair[1])"
+    }
+
+    # cfe-validate Check 21 must pass cleanly on both borrowed objects.
+    $v = Invoke-Validate $ws
+    Assert-Equal 0 $v.ExitCode "cfe-validate Check 21 should pass:`n$($v.StdOut)"
+    Assert-True ($v.StdOut -match '21\. Borrowed predefined:.*2 checked') "expected Check 21 OK for 2 objects:`n$($v.StdOut)"
+
+    # Negative check: removing CodeLength must trigger Check 21 error pointing to modify-property.
+    $broken = (Read-Text $extAlpha).Replace("`t`t`t<CodeLength>9</CodeLength>`n", '')
+    [System.IO.File]::WriteAllText($extAlpha, ($broken -replace "`n", "`r`n"), $bom)
+    $vBad = Invoke-Validate $ws
+    Assert-Equal 1 $vBad.ExitCode "cfe-validate Check 21 must fail when CodeLength is missing:`n$($vBad.StdOut)"
+    Assert-True ($vBad.StdOut -match '21\. Catalog\.Alpha:.*CodeLength.*modify-property') "unexpected Check 21 diagnostic:`n$($vBad.StdOut)"
 }
 
 # ---------------------------------------------------------------- run

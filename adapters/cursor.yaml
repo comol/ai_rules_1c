@@ -36,16 +36,16 @@ agents:
       target: readonly
       whenNoneOf: [Write, Edit, Shell]
       value: true
-    keep: [name, description, readonly, modelHint, allowParallel, isSubagent]
+    keep: [name, description, readonly, modelHint]
     rename:
       modelHint: model
-    drop: [tools, reasoningEffort]
+    drop: [tools, reasoningEffort, allowParallel, isSubagent]
 
 commands:
   copyTo: ".cursor/commands/{name}.md"
   frontmatter:
     keep: [description, argumentHint]
-    drop: [allowedTools]
+    drop: [allowedTools, userOnly]
 
 skills:
   copyTo: ".cursor/skills/{name}/"

@@ -145,9 +145,115 @@ try {
             $null = (Get-Content -LiteralPath $path -Raw) | ConvertFrom-Json
         }
         $cursorMarket = (Get-Content -LiteralPath (Join-Path $RepoRoot '.cursor-plugin\marketplace.json') -Raw) | ConvertFrom-Json
-        $pluginDir = Join-Path $RepoRoot ($cursorMarket.plugins[0].source -replace '/', '\')
-        if (-not (Test-Path -LiteralPath (Join-Path $pluginDir '.cursor-plugin\plugin.json'))) {
+        $kebabPattern = '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
+        $semverPattern = '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?$'
+
+        # Cursor marketplace.json schema (https://github.com/cursor/plugins schemas/marketplace.schema.json)
+        $marketAllowed = @('name', 'owner', 'metadata', 'plugins')
+        foreach ($prop in @($cursorMarket.PSObject.Properties.Name)) {
+            if ($prop -notin $marketAllowed) { throw "Unexpected key in .cursor-plugin/marketplace.json: $prop" }
+        }
+        if (-not $cursorMarket.name -or -not $cursorMarket.plugins -or @($cursorMarket.plugins).Count -lt 1) {
+            throw 'Cursor marketplace.json requires name and non-empty plugins array'
+        }
+        if ($cursorMarket.owner) {
+            foreach ($prop in @($cursorMarket.owner.PSObject.Properties.Name)) {
+                if ($prop -notin @('name', 'email')) { throw "Unexpected key in marketplace owner: $prop" }
+            }
+            if (-not $cursorMarket.owner.name) { throw 'Cursor marketplace owner requires name' }
+        }
+        $marketEntry = $cursorMarket.plugins[0]
+        foreach ($prop in @($marketEntry.PSObject.Properties.Name)) {
+            if ($prop -notin @('name', 'source', 'description', 'minClientVersions')) {
+                throw "Unexpected key in Cursor marketplace pluginEntry: $prop"
+            }
+        }
+        if ($marketEntry.name -notmatch $kebabPattern) {
+            throw "Cursor marketplace plugin name violates kebab-case pattern: $($marketEntry.name)"
+        }
+        $pluginDir = Join-Path $RepoRoot ($marketEntry.source -replace '/', '\')
+        $cursorManifestPath = Join-Path $pluginDir '.cursor-plugin\plugin.json'
+        if (-not (Test-Path -LiteralPath $cursorManifestPath)) {
             throw 'Cursor marketplace source does not contain plugin.json'
+        }
+
+        # Cursor plugin.json schema (https://github.com/cursor/plugins schemas/plugin.schema.json)
+        $cursorManifest = (Get-Content -LiteralPath $cursorManifestPath -Raw) | ConvertFrom-Json
+        $pluginAllowed = @(
+            'name', 'displayName', 'description', 'version', 'minClientVersions',
+            'author', 'publisher', 'homepage', 'repository', 'license', 'logo',
+            'keywords', 'category', 'tags', 'commands', 'agents', 'skills',
+            'rules', 'hooks', 'variables', 'mcpServers'
+        )
+        foreach ($prop in @($cursorManifest.PSObject.Properties.Name)) {
+            if ($prop -notin $pluginAllowed) { throw "Unexpected key in .cursor-plugin/plugin.json: $prop" }
+        }
+        if (-not $cursorManifest.name -or $cursorManifest.name -notmatch $kebabPattern) {
+            throw "Cursor plugin.json name violates kebab-case pattern: $($cursorManifest.name)"
+        }
+        Assert-Eq $cursorManifest.name $marketEntry.name 'Cursor marketplace name must match plugin.json name'
+        if ($cursorManifest.version -and ($cursorManifest.version -notmatch $semverPattern)) {
+            throw "Cursor plugin.json version is not semver: $($cursorManifest.version)"
+        }
+        if ($cursorManifest.author) {
+            foreach ($prop in @($cursorManifest.author.PSObject.Properties.Name)) {
+                if ($prop -notin @('name', 'email')) { throw "Unexpected key in plugin.json author: $prop" }
+            }
+            if (-not $cursorManifest.author.name) { throw 'Cursor plugin.json author requires name' }
+        }
+        $claudeManifest = (Get-Content -LiteralPath (Join-Path $pluginDir '.claude-plugin\plugin.json') -Raw) | ConvertFrom-Json
+        $pkgManifest = (Get-Content -LiteralPath (Join-Path $pluginDir 'package.json') -Raw) | ConvertFrom-Json
+        Assert-Eq $cursorManifest.version $claudeManifest.version 'Cursor and Claude plugin manifest versions must match'
+        Assert-Eq $cursorManifest.version $pkgManifest.version 'Cursor plugin.json and package.json versions must match'
+
+        # All declared relative paths stay inside the plugin directory and exist.
+        $pluginRootNorm = [System.IO.Path]::GetFullPath($pluginDir).TrimEnd('\', '/') + '\'
+        foreach ($field in @('skills', 'commands', 'rules', 'agents', 'hooks', 'logo')) {
+            $prop = $cursorManifest.PSObject.Properties[$field]
+            if (-not $prop -or $prop.Value -isnot [string]) { continue }
+            $relPath = [string]$prop.Value
+            if ([System.IO.Path]::IsPathRooted($relPath) -or $relPath -match '(^|[\\/])\.\.([\\/]|$)') {
+                throw "Cursor plugin.json $field must be a safe relative path: $relPath"
+            }
+            $resolved = [System.IO.Path]::GetFullPath((Join-Path $pluginDir ($relPath -replace '/', '\')))
+            if (-not $resolved.StartsWith($pluginRootNorm, [System.StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $resolved)) {
+                throw "Cursor plugin.json $field does not resolve inside plugin dir: $relPath"
+            }
+        }
+
+        # Cursor hooks config requires version: 1 and valid Cursor hook event names.
+        $cursorHooksPath = Join-Path $pluginDir ($cursorManifest.hooks -replace '/', '\')
+        $cursorHooks = (Get-Content -LiteralPath $cursorHooksPath -Raw) | ConvertFrom-Json
+        Assert-Eq $cursorHooks.version 1 'Cursor plugin hooks config requires version: 1'
+        if (-not $cursorHooks.hooks) { throw 'Cursor plugin hooks config missing hooks object' }
+        $validCursorEvents = @(
+            'sessionStart', 'sessionEnd', 'preToolUse', 'postToolUse', 'postToolUseFailure',
+            'subagentStart', 'subagentStop', 'beforeShellExecution', 'afterShellExecution',
+            'beforeMCPExecution', 'afterMCPExecution', 'beforeReadFile', 'afterFileEdit',
+            'beforeSubmitPrompt', 'preCompact', 'stop', 'afterAgentResponse', 'afterAgentThought',
+            'beforeTabFileRead', 'afterTabFileEdit', 'workspaceOpen'
+        )
+        foreach ($ev in @($cursorHooks.hooks.PSObject.Properties.Name)) {
+            if ($ev -notin $validCursorEvents) { throw "Unknown Cursor hook event in cursor-hooks.json: $ev" }
+            foreach ($entry in @($cursorHooks.hooks.$ev)) {
+                if (-not $entry.command) { throw "Cursor hook $ev entry missing command" }
+            }
+        }
+
+        # Plugin skill and command frontmatter requires name and description.
+        foreach ($skillMd in (Get-ChildItem -LiteralPath (Join-Path $pluginDir 'skills') -Recurse -Filter 'SKILL.md')) {
+            $txt = Get-Content -LiteralPath $skillMd.FullName -Raw
+            $dirName = Split-Path -Leaf $skillMd.DirectoryName
+            if ($txt -notmatch ('(?ms)\A---\r?\n.*?^name:\s*' + [regex]::Escape($dirName) + '\r?$.*?^description:\s*\S+.*?^---')) {
+                throw "Plugin skill frontmatter missing matching name/description: $($skillMd.FullName)"
+            }
+        }
+        foreach ($cmdMd in (Get-ChildItem -LiteralPath (Join-Path $pluginDir 'commands') -Filter '*.md')) {
+            $txt = Get-Content -LiteralPath $cmdMd.FullName -Raw
+            $stem = [System.IO.Path]::GetFileNameWithoutExtension($cmdMd.Name)
+            if ($txt -notmatch ('(?ms)\A---\r?\n.*?^name:\s*' + [regex]::Escape($stem) + '\r?$.*?^description:\s*\S+.*?^---')) {
+                throw "Plugin command frontmatter missing matching name/description: $($cmdMd.FullName)"
+            }
         }
         $codexMarket = (Get-Content -LiteralPath (Join-Path $RepoRoot '.agents\plugins\marketplace.json') -Raw) | ConvertFrom-Json
         $codexPath = [string]$codexMarket.plugins[0].source.path

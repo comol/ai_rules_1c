@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Offline installer regressions for DSH, Claude Code, ZCode, MiMo Code, Kimi, Cline, Command Code and Codex.
@@ -56,6 +56,7 @@ try {
     }
     Write-Fixture (Join-Path $SourceRoot 'content/rules/probe.md') "---`ndescription: Fixture`nalwaysApply: false`ncategory: workflow`n---`n# Probe"
     Write-Fixture (Join-Path $SourceRoot 'content/commands/probe.md') "---`ndescription: Fixture command`nargumentHint: input`n---`n# Probe"
+    Write-Fixture (Join-Path $SourceRoot 'content/commands/cursor-service.md') "---`ndescription: Fixture service command`nuserOnly: true`nallowedTools: [Read]`n---`n# Service"
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/SKILL.md') "---`nname: probe`ndescription: Fixture skill`n---`n# Probe"
     foreach ($name in @('explorer', 'developer')) {
         $path = Join-Path $SourceRoot "content/agents/$name.md"
@@ -64,6 +65,28 @@ try {
     }
     $catalog = '{"servers":[{"id":"fixture-http","url":"http://127.0.0.1:1/mcp","headers":{"X-Test":"fixture"},"connectionId":"omit-in-strict-clients","description":"fixture"},{"id":"fixture-stdio","command":"node","args":["server.js"],"env":{"FIXTURE":"yes"}},{"id":"user-collision","url":"http://127.0.0.1:2/mcp"}]}'
     Write-Fixture (Join-Path $SourceRoot 'content/mcp-servers.json') $catalog
+
+    # Cursor: agents emit documented frontmatter only (name, description, model,
+    # readonly - no tools, allowParallel or isSubagent); commands drop allowedTools
+    # and userOnly; rules keep description / alwaysApply and drop category.
+    $cursorProject = Join-Path $Work 'cursor'
+    [void][IO.Directory]::CreateDirectory((Join-Path $cursorProject '.cursor'))
+    Write-Fixture (Join-Path $cursorProject '.dev.env') "SUBAGENT_MODEL_LIGHT=fixture-light`nSUBAGENT_MODEL_CODING=fixture-coding`n"
+    $null = Invoke-Installer $cursorProject @('init', '-Tools', 'cursor')
+    $cursorReader = Get-Content -LiteralPath (Join-Path $cursorProject '.cursor/agents/explorer.md') -Raw
+    $cursorWriter = Get-Content -LiteralPath (Join-Path $cursorProject '.cursor/agents/developer.md') -Raw
+    $cursorRule = Get-Content -LiteralPath (Join-Path $cursorProject '.cursor/rules/probe.mdc') -Raw
+    $cursorCmd = Get-Content -LiteralPath (Join-Path $cursorProject '.cursor/commands/cursor-service.md') -Raw
+    Assert-True ($cursorReader -match '(?m)^readonly:\s*true\r?$') 'cursor: read-only agent missing readonly: true'
+    Assert-True ($cursorReader -match '(?m)^model:\s*fixture-light\r?$') 'cursor: read-only agent missing model'
+    Assert-True ($cursorWriter -notmatch '(?m)^readonly:') 'cursor: writer unexpectedly marked readonly'
+    Assert-True ($cursorWriter -match '(?m)^model:\s*fixture-coding\r?$') 'cursor: writer missing model'
+    foreach ($text in @($cursorReader, $cursorWriter)) {
+        Assert-True ($text -notmatch '(?m)^(tools|allowParallel|isSubagent|reasoningEffort):') 'cursor: undocumented agent frontmatter leaked'
+    }
+    Assert-True ($cursorRule -match '(?m)^description:' -and $cursorRule -match '(?m)^alwaysApply:\s*false\r?$' -and $cursorRule -notmatch '(?m)^category:') 'cursor: rule frontmatter mismatch'
+    Assert-True ($cursorCmd -match '(?m)^description:' -and $cursorCmd -notmatch '(?m)^(allowedTools|userOnly):') 'cursor: command frontmatter leaked dropped keys'
+    Pass 'cursor: documented agent/rule/command frontmatter without undocumented keys'
 
     # Claude Code: a read-only agent inherits the whole MCP pool, so the adapter denies the
     # state-changing tools of the servers this ruleset installs (toolsToDenylist.readOnly).
