@@ -457,7 +457,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `InputFile` (alias `CfeFile`) | Path to binary `.cfe` file (required) | — |
 | `ExtensionPath` (alias `OutputDir`) | Target extension XML source directory — existing to update, or new/empty to import (required) | — |
 | `V8Path` | Platform path (`1cv8.exe`, `ibcmd.exe`, `bin`, or version install dir) | `.dev.env` `PLATFORM_PATH` → auto-detect |
-| `Extension` | Expected extension name; refuses if `.cfe` internal `<Name>` differs (unless `-Force`) | existing `<Name>` or auto from `.cfe` |
+| `Extension` | Expected extension name; refuses if `.cfe` internal `<Name>` differs (unless `-Force`). On `1cv8`, omitting it for a fresh import auto-detects the name from `.cfe` via temporary slot `TempCfeImport`; pass explicitly when asserting a name or using `ibcmd` | existing `<Name>` or auto from `.cfe` |
 | `ConfigPath` | Base configuration XML sources passed to `cfe-validate.ps1` | `.dev.env` `EXPORT_PATH` when valid |
 | `Format` | XML dump format: `Hierarchical` or `Plain` | `Hierarchical` |
 | `DryRun` | Stage `.cfe`, check identity, print `Added` / `Modified` / `Removed` / `Unchanged` plan without writing | off |
@@ -470,7 +470,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 1. **Isolated temporary infobase:** creates a throwaway file infobase in `%TEMP%` (`db-create`), loads the `.cfe` with `-NoApplyCheck` (`db-load-cf`), dumps full XML into a staging folder (`db-dump-xml`), and removes the temporary infobase in `finally`. Works with both `1cv8.exe` and `ibcmd.exe`; never locks or modifies any real infobase.
 2. **Identity & main-config protection (`content/rules/extension-workspace.md → Preserve extension identity`):** refuses to write over a main configuration directory (`ObjectBelonging != Adopted` or no `ConfigurationExtensionPurpose`) and refuses if the binary unpacks as a non-extension. When updating existing sources, verifies `<Name>` and root `<Configuration uuid>` match; mismatches fail unless `-Force` is explicitly passed.
-3. **Safe metadata-only sync with rollback:** writes only `Added` / `Modified` files (SHA-256 comparison leaves unchanged files untouched), deletes stale 1C metadata files/empty directories removed in the `.cfe`, and **preserves** non-1C files (`.git/`, `.gitignore`, `.gitattributes`, `README*`, `CHANGELOG*`, `LICENSE*`, `docs/`, etc.). File writes and deletions use `WindowsFs.ps1` lock retries/diagnostics and roll back from backup on error.
+3. **Safe metadata-only sync with rollback:** writes only `Added` / `Modified` files (SHA-256 comparison leaves unchanged files untouched), deletes stale 1C metadata files/empty directories removed in the `.cfe` (in `Plain` format strictly scoped to 1C `<MetadataKind>.<Name>.*` / `Configuration.*` files), and **preserves** non-1C files (`.git/`, `.gitignore`, `.gitattributes`, `README*`, `CHANGELOG*`, `LICENSE*`, `notes.txt`, `report.html`, `docs/`, etc.). File writes and deletions use `WindowsFs.ps1` lock retries/diagnostics and roll back from backup on error.
 4. **Post-update check:** runs sibling `cfe-validate.ps1` (in `Hierarchical` mode unless `-NoValidate`) and reports any findings alongside the sync summary.
 
 ---

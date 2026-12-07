@@ -342,6 +342,23 @@ foreach ($d in @(
     [void]$script:CfeMetadataTopDirs.Add($d)
 }
 
+# Known 1C Configurator Plain-format root file prefixes (<MetadataKind>.<Name>.* and Configuration.<Part>.*).
+$script:CfePlainMetadataPrefixes = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+foreach ($p in @(
+    'Configuration', 'Language', 'Subsystem', 'StyleItem', 'Style', 'CommonPicture',
+    'SessionParameter', 'Role', 'CommonTemplate', 'FilterCriterion', 'CommonModule',
+    'CommonAttribute', 'ExchangePlan', 'XDTOPackage', 'WebService', 'HTTPService',
+    'WSReference', 'IntegrationService', 'EventSubscription', 'ScheduledJob', 'Bot',
+    'FunctionalOption', 'FunctionalOptionsParameter', 'DefinedType', 'SettingsStorage',
+    'CommonForm', 'CommonCommand', 'CommandGroup', 'Constant', 'Catalog', 'Document',
+    'DocumentNumerator', 'Sequence', 'DocumentJournal', 'Enum', 'Report', 'DataProcessor',
+    'ChartOfCharacteristicTypes', 'ChartOfAccounts', 'ChartOfCalculationTypes',
+    'InformationRegister', 'AccumulationRegister', 'AccountingRegister', 'CalculationRegister',
+    'BusinessProcess', 'Task', 'ExternalDataSource', 'PaletteColor', 'Interface'
+)) {
+    [void]$script:CfePlainMetadataPrefixes.Add($p)
+}
+
 function Test-CfeBinManagedRelPath {
     param(
         [string]$RelPath,
@@ -355,8 +372,15 @@ function Test-CfeBinManagedRelPath {
     if ($parts.Count -eq 1) {
         if ($first -in @('Configuration.xml', 'ConfigDumpInfo.xml')) { return $true }
         if ($DumpFormat -eq 'Plain') {
-            if ($first -match '^(?i)(README|CHANGELOG|LICENSE|NOTICE)(\.|$)') { return $false }
-            if ($first -match '\.(?i)(xml|bsl|bin|mxl|html|txt)$') { return $true }
+            # In 1C Plain format every metadata file is <MetadataKind>.<Name>[.<Sub>...].<ext>
+            # (or Configuration.<Sub>.<ext>) with at least 3 dot-separated segments, so user files
+            # like notes.txt, report.html or custom.xml at root are never treated as managed dump files.
+            $segs = $first.Split('.')
+            if ($segs.Count -ge 3 -and
+                $script:CfePlainMetadataPrefixes.Contains($segs[0]) -and
+                $segs[-1] -match '^(?i)(xml|bsl|txt|bin|mxl|html|png|jpg|jpeg|gif|ico|bmp|svg|xsd)$') {
+                return $true
+            }
         }
         return $false
     }

@@ -881,6 +881,82 @@ Register-Case 'cfe-update-from-bin: guards main config, UUID/name mismatch witho
     Assert-True (@($forceJson.warnings).Count -ge 1) 'UUID change warning missing'
 }
 
+Register-Case 'cfe-update-from-bin: fresh import into empty directory uses TempCfeImport slot and auto-detects Name' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $cfeBin = Join-Path $proj 'fresh.cfe'
+    Write-Utf8 $cfeBin 'fake-fresh-cfe'
+
+    $staged = Join-Path $Work 'staged_fresh'
+    [void][IO.Directory]::CreateDirectory((Join-Path $staged 'Catalogs'))
+    $extXml = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="66666666-6666-6666-6666-666666666666"><Properties><Name>ImportedExt</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose><NamePrefix>Imp_</NamePrefix></Properties></Configuration></MetaDataObject>'
+    Write-Utf8 (Join-Path $staged 'Configuration.xml') $extXml
+    Write-Utf8 (Join-Path $staged 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+    Write-Utf8 (Join-Path $staged 'Catalogs\Cat1.xml') '<cat/>'
+
+    $emptyTarget = Join-Path $proj 'src_cfe\FreshNewDir'
+    $run = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $emptyTarget, '-NoValidate', '-Json') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $staged }
+    Assert-Equal 0 $run.ExitCode "fresh import exit code (stdout: $($run.StdOut) stderr: $($run.StdErr))"
+    Assert-Equal 3 $run.Launches.Count 'expected create + load-cf + dump-xml'
+    Assert-True ($run.Launches[1] -match '/LoadCfg' -and $run.Launches[1] -match '-Extension "TempCfeImport"') "load-cf slot mismatch: $($run.Launches[1])"
+    Assert-True ($run.Launches[2] -match '/DumpConfigToFiles' -and $run.Launches[2] -match '-Extension "TempCfeImport"') "dump-xml slot mismatch: $($run.Launches[2])"
+    $res = $run.StdOut | ConvertFrom-Json
+    Assert-Equal 'ok' $res.status 'fresh import status'
+    Assert-Equal 'import' $res.mode 'fresh import mode'
+    Assert-Equal 'ImportedExt' $res.extensionName 'auto-detected extensionName'
+    Assert-Equal '66666666-6666-6666-6666-666666666666' $res.extensionUuid 'auto-detected extensionUuid'
+    Assert-Equal 3 @($res.added).Count 'added count'
+    Assert-Equal 0 @($res.removed).Count 'removed count'
+    Assert-True (Test-Path -LiteralPath (Join-Path $emptyTarget 'Catalogs\Cat1.xml')) 'imported file missing'
+}
+
+Register-Case 'cfe-update-from-bin: -Format Plain deletes only 1C <Kind>.<Name>.* files and preserves user root files' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $cfeBin = Join-Path $proj 'plain.cfe'
+    Write-Utf8 $cfeBin 'fake-plain-cfe'
+
+    $extUuid = '77777777-7777-7777-7777-777777777777'
+    $extXml = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><MetaDataObject xmlns=`"http://v8.1c.ru/8.3/MDClasses`" version=`"2.20`"><Configuration uuid=`"$extUuid`"><Properties><Name>PlainExt</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose></Properties></Configuration></MetaDataObject>"
+
+    $plainDir = Join-Path $proj 'plain_ext'
+    [void][IO.Directory]::CreateDirectory($plainDir)
+    Write-Utf8 (Join-Path $plainDir 'Configuration.xml') $extXml
+    Write-Utf8 (Join-Path $plainDir 'CommonModule.OldMod.xml') '<old-mod/>'
+    Write-Utf8 (Join-Path $plainDir 'CommonModule.OldMod.Module.txt') '// old bsl'
+    Write-Utf8 (Join-Path $plainDir 'Configuration.ManagedApplicationModule.txt') '// old app'
+    # User files that MUST NOT be deleted even in -Format Plain
+    Write-Utf8 (Join-Path $plainDir 'notes.txt') 'keep notes'
+    Write-Utf8 (Join-Path $plainDir 'report.html') '<html>keep report</html>'
+    Write-Utf8 (Join-Path $plainDir 'custom.xml') '<keep-custom/>'
+    Write-Utf8 (Join-Path $plainDir 'README.md') '# keep readme'
+
+    $stagedPlain = Join-Path $Work 'staged_plain'
+    [void][IO.Directory]::CreateDirectory($stagedPlain)
+    Write-Utf8 (Join-Path $stagedPlain 'Configuration.xml') $extXml
+    Write-Utf8 (Join-Path $stagedPlain 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+    Write-Utf8 (Join-Path $stagedPlain 'Catalog.KeepCat.xml') '<cat/>'
+    Write-Utf8 (Join-Path $stagedPlain 'Catalog.KeepCat.ObjectModule.txt') '// cat bsl'
+
+    $run = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $plainDir, '-Format', 'Plain', '-NoValidate', '-Json') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedPlain }
+    Assert-Equal 0 $run.ExitCode "plain update exit code (stdout: $($run.StdOut) stderr: $($run.StdErr))"
+    Assert-True ($run.Launches[2] -match '-Format Plain') "Plain format flag missing: $($run.Launches[2])"
+    $res = $run.StdOut | ConvertFrom-Json
+    Assert-Equal 3 @($res.added).Count 'plain added count'
+    Assert-Equal 3 @($res.removed).Count 'plain removed count (stale 1C files only)'
+    Assert-Equal 4 $res.preservedCount 'plain preserved count (notes.txt, report.html, custom.xml, README.md)'
+
+    # Stale 1C Plain files deleted
+    foreach ($gone in @('CommonModule.OldMod.xml', 'CommonModule.OldMod.Module.txt', 'Configuration.ManagedApplicationModule.txt')) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $plainDir $gone))) "stale Plain file not removed: $gone"
+    }
+    # User files preserved verbatim
+    Assert-Equal 'keep notes' ([IO.File]::ReadAllText((Join-Path $plainDir 'notes.txt'), [Text.Encoding]::UTF8)) 'notes.txt altered'
+    Assert-Equal '<html>keep report</html>' ([IO.File]::ReadAllText((Join-Path $plainDir 'report.html'), [Text.Encoding]::UTF8)) 'report.html altered'
+    Assert-Equal '<keep-custom/>' ([IO.File]::ReadAllText((Join-Path $plainDir 'custom.xml'), [Text.Encoding]::UTF8)) 'custom.xml altered'
+    Assert-Equal '# keep readme' ([IO.File]::ReadAllText((Join-Path $plainDir 'README.md'), [Text.Encoding]::UTF8)) 'README.md altered'
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-dbregr-" + [guid]::NewGuid().ToString('N').Substring(0, 8))

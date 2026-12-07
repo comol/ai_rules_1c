@@ -524,7 +524,7 @@ Connection parameters (`-InfoBasePath` or `-InfoBaseServer` + `-InfoBaseRef`, `-
   - Main configuration: `.build/snapshots/cf`
   - Single extension: `.build/snapshots/cfe/<Extension>`
   - All extensions: `.build/snapshots/cfe-all`
-- **Atomic staging:** full/partial snapshots dump into `.build/.staging-<id>` via sibling `db-dump-xml.ps1` and swap atomically into the target directory (using `WindowsFs.ps1` lock retries/diagnostics), so deleted objects never linger as stale files and a failed dump leaves any previous snapshot intact.
+- **Atomic staging:** full/partial snapshots dump into `.build/.staging-<id>` via sibling `db-dump-xml.ps1` and swap atomically into the target directory (using `WindowsFs.ps1` lock retries/diagnostics), so deleted objects never linger as stale files and a failed dump leaves any previous snapshot intact. If removing the replaced `.old-*` backup hits a lock after the new snapshot is already published, `db-fetch` still writes metadata and exits 0 with a warning (stdout / JSON `warnings`).
 - **Pure XML tree:** metadata sidecars (`.build/snapshot-meta.json` and `<snapshotDir>.meta.json`) are written **outside** the XML dump root so `diff`, `dump-validate` and `/merge1c` see a clean Configurator dump. Passwords are never stored in metadata.
 - **Working-copy guard:** refuses if `-BuildDir` or the target snapshot overlaps `EXPORT_PATH`, `EXTENSIONS_PATH`, `.v8-project.json` `configSrc`, the file infobase directory, `.git`, or a symlink/junction.
 - **Git hygiene:** `db-fetch.ps1` writes `.build/.gitignore` (`*`) automatically. Keep `.build/` in the project's root `.gitignore` as well:

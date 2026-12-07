@@ -646,6 +646,7 @@ try {
     }
 
     # --- Atomic swap from stagingDir into targetDir ---
+    $cleanupWarnings = @()
     if ($stagingDir) {
         $swapped = $false
         $movedOld = $false
@@ -673,12 +674,17 @@ try {
             throw
         }
         if ($swapped -and $backupDir -and (Test-Path -LiteralPath $backupDir)) {
-            if ($hasWinFs) {
-                Remove-1CPathWithLockDiag -Path $backupDir -Recurse -Operation 'очистка прежнего снимка'
-            } else {
-                Remove-Item -LiteralPath $backupDir -Recurse -Force
+            try {
+                if ($hasWinFs) {
+                    Remove-1CPathWithLockDiag -Path $backupDir -Recurse -Operation 'очистка прежнего снимка'
+                } else {
+                    Remove-Item -LiteralPath $backupDir -Recurse -Force
+                }
+                $backupDir = $null
+            } catch {
+                $cleanupWarnings += "Не удалось удалить временный каталог прежнего снимка '$backupDir': $($_.Exception.Message)"
+                $backupDir = $null
             }
-            $backupDir = $null
         }
     }
 
@@ -707,6 +713,7 @@ try {
         infobaseKind         = if ($InfoBaseServer -and $InfoBaseRef) { 'server' } else { 'file' }
         infobaseTarget       = if ($InfoBaseServer -and $InfoBaseRef) { "$InfoBaseServer/$InfoBaseRef" } else { $InfoBasePath }
         connectionSource     = if ($usedDevEnvConn) { '.dev.env' } else { 'args' }
+        warnings             = @($cleanupWarnings)
     }
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -719,6 +726,7 @@ try {
     if ($Json) {
         Write-Output ($meta | ConvertTo-Json -Depth 6)
     } else {
+        foreach ($w in $cleanupWarnings) { Write-Host "[WARN] $w" -ForegroundColor Yellow }
         Write-Host "[OK] Isolated snapshot ready: $targetDir ($fileCount files)" -ForegroundColor Green
         Write-Host "     Metadata: $slotMetaPath"
         Write-Host "     Working copy untouched; .build/ is ignored via $buildGitignore"
