@@ -1156,8 +1156,16 @@ Write-Host ""
 Write-Host "--- Files ---"
 
 if (-not $KeepFiles) {
+	$__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+	$__hasWinFs = Test-Path -LiteralPath $__winFs
+	if ($__hasWinFs -and -not $DryRun) { . $__winFs }
+
 	if ($hasDir -and -not $DryRun) {
-		Remove-Item $objDir -Recurse -Force
+		if ($__hasWinFs) {
+			Remove-1CPathWithLockDiag -Path $objDir -Recurse -Operation 'удаление каталога объекта метаданных'
+		} else {
+			Remove-Item -LiteralPath $objDir -Recurse -Force
+		}
 		Write-Host "[OK]    Deleted directory: $typePlural/$objName/"
 		$actions++
 	} elseif ($hasDir) {
@@ -1166,7 +1174,11 @@ if (-not $KeepFiles) {
 	}
 
 	if ($hasXml -and -not $DryRun) {
-		Remove-Item $objXml -Force
+		if ($__hasWinFs) {
+			Remove-1CPathWithLockDiag -Path $objXml -Operation 'удаление XML-файла объекта метаданных'
+		} else {
+			Remove-Item -LiteralPath $objXml -Force
+		}
 		Write-Host "[OK]    Deleted file: $typePlural/$objName.xml"
 		$actions++
 	} elseif ($hasXml) {

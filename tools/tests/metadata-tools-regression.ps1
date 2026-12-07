@@ -1585,6 +1585,52 @@ exit $LASTEXITCODE
     Assert-TreeIdentical $before (Get-TreeSnapshot (Join-Path $src 'Obrabotka')) 'restored form payloads'
 }
 
+Register-Case 'remove-form: Windows directory lock keeps tree intact and reports locking process and PID' {
+    param($Work)
+    # 1) Persistent lock on Ext\Form.xml blocks directory rename -> rollback keeps original tree,
+    #    stderr names Win32 code + exact locking PID + recovery guidance.
+    $src = Join-Path $Work 'src-persist'
+    Copy-Fixture 'epf-with-form' $src "`n"
+    $before = Get-TreeSnapshot $src
+    $lockTarget = Join-Path $src 'Obrabotka\Forms\MainForm\Ext\Form.xml'
+    $ready = Join-Path $Work 'rf-ready.flag'
+    $lockCode = "`$fs = [System.IO.File]::Open('$($lockTarget.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockCode))
+    $locker = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready) 'locker did not open Ext\Form.xml'
+        $run = Invoke-Tool $RemoveForm @('-ObjectName', 'Obrabotka', '-FormName', 'MainForm', '-SrcDir', $src, '-Force') $src
+        Assert-Equal 1 $run.ExitCode "locked directory must fail (stdout: $($run.StdOut))"
+        Assert-True ($run.StdErr.Contains("PID $($locker.Id)")) "stderr missing locking PID $($locker.Id): $($run.StdErr)"
+        Assert-True ($run.StdErr -match 'Win32=(5|32|33)') "stderr missing Win32 code: $($run.StdErr)"
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $src '.remove-form-quarantine'))) 'empty quarantine must be cleaned on rollback'
+        Assert-TreeIdentical $before (Get-TreeSnapshot $src) 'tree after locked directory rename failure'
+    } finally {
+        if ($locker -and -not $locker.HasExited) { try { Stop-Process -Id $locker.Id -Force } catch {} }
+    }
+
+    # 2) Transient lock (400 ms) -> retry clears it and removal succeeds.
+    $src2 = Join-Path $Work 'src-transient'
+    Copy-Fixture 'epf-with-form' $src2 "`n"
+    $lockTarget2 = Join-Path $src2 'Obrabotka\Forms\MainForm\Ext\Form.xml'
+    $ready2 = Join-Path $Work 'rf-ready2.flag'
+    $lockCode2 = "`$fs = [System.IO.File]::Open('$($lockTarget2.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready2.Replace("'", "''"))', 'ok'); Start-Sleep -Milliseconds 400; `$fs.Dispose()"
+    $enc2 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockCode2))
+    $locker2 = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc2) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready2) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready2) 'transient locker did not open Ext\Form.xml'
+        $run2 = Invoke-Tool $RemoveForm @('-ObjectName', 'Obrabotka', '-FormName', 'MainForm', '-SrcDir', $src2, '-Force') $src2
+        Assert-Equal 0 $run2.ExitCode "transient lock should succeed after retry (stderr: $($run2.StdErr))"
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $src2 'Obrabotka\Forms\MainForm'))) 'form directory was not removed'
+    } finally {
+        if ($locker2 -and -not $locker2.HasExited) { try { Stop-Process -Id $locker2.Id -Force } catch {} }
+    }
+} -SkipReason $WindowsOnlyReason
+
 Register-Case 'remove-form: an object directory reached through a junction is refused' {
     param($Work)
     # Containment has to start at -SrcDir. Checking Forms\ against the object
@@ -2115,6 +2161,42 @@ Register-Case 'support guard: xdto-compile allows an editable typical configurat
     Assert-True ($run.StdErr -match 'support-guard') "stderr does not name the guard: $($run.StdErr)"
     Assert-TreeIdentical $before (Get-TreeSnapshot $locked) 'refused xdto-compile'
 }
+
+Register-Case 'xdto-edit: Windows directory lock on rename keeps package untouched and reports locking process and PID' {
+    param($Work)
+    $xsd = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://example.com/probe" elementFormDefault="qualified"><xs:complexType name="Probe"><xs:sequence><xs:element name="Id" type="xs:string"/></xs:sequence></xs:complexType></xs:schema>'
+    $xdtoCompile = Join-Path $ToolsDir '1c-xdto-manage\scripts\xdto-compile.ps1'
+    $xdtoEdit    = Join-Path $ToolsDir '1c-xdto-manage\scripts\xdto-edit.ps1'
+
+    $cfg = Join-Path $Work 'cfg'
+    Copy-Fixture 'config-dump' $cfg "`n"
+    $xsdPath = Join-Path $Work 'probe.xsd'
+    [IO.File]::WriteAllText($xsdPath, $xsd, (New-Object Text.UTF8Encoding($false)))
+    $init = Invoke-Tool $xdtoCompile @('-XsdPath', $xsdPath, '-OutputDir', $cfg, '-Name', 'OldPkg') $Work
+    Assert-Equal 0 $init.ExitCode "xdto-compile failed: $($init.StdErr)"
+
+    $before = Get-TreeSnapshot $cfg
+    $pkgFile = Join-Path $cfg 'XDTOPackages\OldPkg\Ext\Package.bin'
+    Assert-True (Test-Path -LiteralPath $pkgFile) "missing compiled package file: $pkgFile"
+
+    $ready = Join-Path $Work 'xdto-ready.flag'
+    $lockCode = "`$fs = [System.IO.File]::Open('$($pkgFile.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockCode))
+    $locker = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready) 'locker did not open Package.bin'
+        $run = Invoke-Tool $xdtoEdit @('-PackagePath', (Join-Path $cfg 'XDTOPackages\OldPkg.xml'), '-Operation', 'rename', '-Value', 'NewPkg', '-NoValidate') $Work
+        Assert-True ($run.ExitCode -ne 0) "xdto-edit rename should fail under lock (stdout: $($run.StdOut))"
+        $allOut = "$($run.StdOut)`n$($run.StdErr)"
+        Assert-True ($allOut.Contains("PID $($locker.Id)")) "output missing locking PID $($locker.Id): $allOut"
+        Assert-True ($allOut -match 'Win32=(5|32|33)') "output missing Win32 code: $allOut"
+        Assert-TreeIdentical $before (Get-TreeSnapshot $cfg) 'locked xdto rename must leave package untouched'
+    } finally {
+        if ($locker -and -not $locker.HasExited) { try { Stop-Process -Id $locker.Id -Force } catch {} }
+    }
+} -SkipReason $WindowsOnlyReason
 
 Register-Case 'support xml: cfe-borrow preserves compact tags in extension' {
     param($work)

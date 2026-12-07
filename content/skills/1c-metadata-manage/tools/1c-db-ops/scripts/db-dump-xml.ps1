@@ -165,7 +165,7 @@ function Find-ProjectDatabase {
     # Запись базы в реестре, соответствующая переданному соединению. $null, если не найдена.
     $pf = Find-V8Project (Get-Location).ProviderPath
     if (-not $pf) { return $null }
-    try { $proj = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+    try { $proj = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
     if (-not $proj.databases) { return $null }
     foreach ($db in $proj.databases) {
         if ($InfoBasePath -and $db.path) {
@@ -205,7 +205,7 @@ function Resolve-RepositorySettings {
     # both. An extension's own repository is described only by the registry (extensions[].repository).
     if (-not $Extension) {
         $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-        if (Test-Path $__devEnvHelper) {
+        if (Test-Path -LiteralPath $__devEnvHelper) {
             . $__devEnvHelper
             $__devEnvRepo = Get-1CDevEnvValue 'REPOSITORY_PATH'
             if ($__devEnvRepo) {
@@ -222,7 +222,20 @@ function Resolve-RepositorySettings {
     # Пустой пароль = отсутствующий: 1С требует опускать ключ целиком, а не передавать пустое значение.
     $pwd  = if ($RepositoryPassword) { $RepositoryPassword } elseif ($rec -and $rec.password) { [string]$rec.password } else { $null }
     return @{
-        Path         = if ($path) { $path.Trim().Trim('"') } else { $null }
+        Path         = if ($path) {
+            $rp = $path.Trim()
+            if ($rp.Length -ge 2 -and $rp[0] -eq $rp[-1] -and ($rp[0] -eq '"' -or $rp[0] -eq "'")) {
+                $rp = $rp.Substring(1, $rp.Length - 2).Trim()
+            }
+            if ($rp -notmatch '^(?i)tcp://') {
+                while ($rp.Length -gt 3 -and ($rp[-1] -eq '\' -or $rp[-1] -eq '/')) { $rp = $rp.Substring(0, $rp.Length - 1) }
+            }
+            if ($rp.Contains('"')) {
+                Write-Host "Error: repository path contains a quote character: $path" -ForegroundColor Red
+                exit 1
+            }
+            $rp
+        } else { $null }
         User         = $user
         Password     = $pwd
         FromRegistry = [bool]($rec -and $rec.path)
@@ -296,7 +309,7 @@ function Get-ProjectExtraArgs {
     param([string]$Name)
     # 1c-rules: .dev.env wins over .v8-project.json (single source of truth).
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvKey = if ($Name -eq 'ibcmdargs') { 'IBCMD_ARGS' } else { 'PLATFORM_ARGS' }
         $__devEnvArgs = @(Get-1CDevEnvArgs $__devEnvKey)
@@ -305,9 +318,9 @@ function Get-ProjectExtraArgs {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.$Name) { return @($j.$Name | ForEach-Object { [string]$_ }) }
             } catch {}
             return @()
@@ -432,6 +445,18 @@ function ConvertTo-CleanPath {
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2).Trim()
     }
+    if ($ParamName -in @('-InfoBasePath', 'INFOBASE_PATH', '-TempBasePath') -and $v -match '^(?i)File\s*=') {
+        # Accept a bare File="..." / File=...; connection string (including ';' inside quotes);
+        # reject compound strings carrying extra keys (Locale=, Usr=, ...) so nothing is silently dropped.
+        if ($v -match '^(?i)File\s*=\s*"([^"]+)"\s*;?$') {
+            $v = $Matches[1].Trim()
+        } elseif ($v -match '^(?i)File\s*=\s*([^;"'']+)\s*;?$') {
+            $v = $Matches[1].Trim()
+        } else {
+            Write-Host "Error: $ParamName expects a file infobase directory path (or bare File=`"...`"), not a compound connection string: $Value" -ForegroundColor Red
+            exit 1
+        }
+    }
     # «C:x» — от текущего каталога диска C, своего у каждого процесса: смысл не угадать, почти
     # всегда это опечатка в «C:\x». Отказ с подсказкой, а не путь «где-то» у платформы.
     if ($v -match '^[A-Za-z]:(?![\\/])') {
@@ -439,7 +464,7 @@ function ConvertTo-CleanPath {
         Write-Host "Error: $ParamName is relative to the current directory of drive $drive ($Value) - use $drive\$($v.Substring(2)) or a path without a drive" -ForegroundColor Red
         exit 1
     }
-    if ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
+    while ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
     if ($v.Contains('"')) {
         Write-Host "Error: $ParamName contains a quote character: $Value" -ForegroundColor Red
         exit 1
@@ -500,7 +525,7 @@ function Assert-InfoBaseExists {
     # "Неверные или отсутствующие параметры соединения" after a launch.
     param([string]$Path)
     if (-not $Path) { return }
-    if (-not (Test-Path (Join-Path $Path "1Cv8.1CD"))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Path "1Cv8.1CD"))) {
         Write-Host "Error: information base not found at $Path (no 1Cv8.1CD)" -ForegroundColor Red
         exit 1
     }
@@ -514,7 +539,7 @@ function Find-ProjectV8Path {
     # database record -> root v8path -> auto-detect. .dev.env is this project's single source of
     # truth; .v8-project.json stays supported as the upstream fallback below.
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvV8 = Get-1CDevEnvValue 'PLATFORM_PATH'
         if ($__devEnvV8) { return $__devEnvV8 }
@@ -526,9 +551,9 @@ function Find-ProjectV8Path {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.v8path) { return [string]$j.v8path }
             } catch {}
             return $null
@@ -555,14 +580,14 @@ if (-not $V8Path) {
         exit 1
     }
 }
-if (Test-Path $V8Path -PathType Container) {
+if (Test-Path -LiteralPath $V8Path -PathType Container) {
     # PLATFORM_PATH (.dev.env) may point at the platform install dir — 1cv8.exe lives in bin.
     $v8Candidate = Join-Path $V8Path "1cv8.exe"
-    if (-not (Test-Path $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
+    if (-not (Test-Path -LiteralPath $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
     $V8Path = $v8Candidate
 }
 
-if (-not (Test-Path $V8Path)) {
+if (-not (Test-Path -LiteralPath $V8Path)) {
     Write-Host "Error: 1C executable not found at $V8Path" -ForegroundColor Red
     exit 1
 }
@@ -755,7 +780,13 @@ function Invoke-PlatformProcess {
     $arguments = if ($PreQuoted) {
         $ProcArgs -join ' '
     } else {
-        ($ProcArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+        ($ProcArgs | ForEach-Object {
+            if ($_ -eq '' -or $_ -match '[\s"]') {
+                '"' + (($_ -replace '(\\*)(")', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+            } else {
+                $_
+            }
+        }) -join ' '
     }
     # Wait for the process, not for EOF: a child it leaves behind (crashpad_handler on 8.5)
     # inherits the pipes and keeps them open. By the time the platform exits, what it wrote
@@ -832,7 +863,7 @@ function Test-DirNonEmpty {
     # Postcondition: the platform must have written files into the output directory.
     # Exit code 0 with an empty dir (broken/headless env) is a false success — reject it.
     param([string]$Path)
-    return (Test-Path $Path -PathType Container) -and ([bool](Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue | Select-Object -First 1))
+    return (Test-Path -LiteralPath $Path -PathType Container) -and ([bool](Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue | Select-Object -First 1))
 }
 
 function Copy-TreeOver {
@@ -840,13 +871,21 @@ function Copy-TreeOver {
     # так пишет полную выгрузку конфигуратор (устаревшие объекты, .git и прочее не трогает).
     # Через .NET: исключение на первой же ошибке (а не пропуск файла с продолжением), и без
     # накладных расходов командлетов на десятках тысяч файлов. Пустые каталоги не переносятся.
+    # 1c-rules: при блокировке файла на Windows — ограниченный повтор и диагностика процесса.
     param([string]$From, [string]$To)
+    $__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+    $__hasWinFs = Test-Path -LiteralPath $__winFs
+    if ($__hasWinFs) { . $__winFs }
     $root = [System.IO.Path]::GetFullPath($From).TrimEnd('\')
     $dest = (Resolve-Path -LiteralPath $To).ProviderPath
     foreach ($f in [System.IO.Directory]::EnumerateFiles($root, '*', [System.IO.SearchOption]::AllDirectories)) {
         $dst = [System.IO.Path]::Combine($dest, $f.Substring($root.Length + 1))
         [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($dst))
-        [System.IO.File]::Copy($f, $dst, $true)
+        if ($__hasWinFs) {
+            Copy-1CFileWithLockDiag -Source $f -Destination $dst -Overwrite $true
+        } else {
+            [System.IO.File]::Copy($f, $dst, $true)
+        }
     }
 }
 
@@ -868,6 +907,12 @@ $argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; 
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 # --- Validate connection ---
+if ($InfoBaseServer) { $InfoBaseServer = $InfoBaseServer.Trim().Trim('"', "'").Trim() }
+if ($InfoBaseRef)    { $InfoBaseRef    = $InfoBaseRef.Trim().Trim('"', "'").Trim() }
+if (($InfoBaseServer -and $InfoBaseServer.Contains('"')) -or ($InfoBaseRef -and $InfoBaseRef.Contains('"'))) {
+    Write-Host "Error: -InfoBaseServer / -InfoBaseRef contains a quote character" -ForegroundColor Red
+    exit 1
+}
 if ($engine -eq "ibcmd") {
     if (-not $InfoBasePath) {
         Write-Host "Error: ibcmd supports file infobases only (use -InfoBasePath)" -ForegroundColor Red
@@ -882,7 +927,7 @@ if ($engine -eq "ibcmd") {
 # Список объектов приходит либо строкой, либо файлом: файл нужен, чтобы не перепечатывать
 # то, что уже напечатал другой навык (например /db-repo update со списком полученных объектов).
 if ($ObjectsFile) {
-    if (-not (Test-Path $ObjectsFile)) {
+    if (-not (Test-Path -LiteralPath $ObjectsFile)) {
         Write-Host "Error: -ObjectsFile not found: $ObjectsFile" -ForegroundColor Red
         exit 1
     }
@@ -930,14 +975,14 @@ if ($Mode -eq "Changes") {
 }
 
 # --- Create output dir if needed ---
-if (-not (Test-Path $ConfigDir)) {
-    New-Item -ItemType Directory -Path $ConfigDir -Force | Out-Null
+if (-not (Test-Path -LiteralPath $ConfigDir)) {
+    [void][System.IO.Directory]::CreateDirectory($ConfigDir)
     Write-Host "Created output directory: $ConfigDir"
 }
 
 # --- Temp dir ---
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_dump_xml_$(Get-Random)"
-New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+[void][System.IO.Directory]::CreateDirectory($tempDir)
 
 try {
     if ($engine -eq "ibcmd") {
@@ -955,7 +1000,7 @@ try {
         $overlay = ($Mode -ne "Partial") -and ($AllExtensions -or $Mode -eq "Full") -and (Test-DirNonEmpty $ConfigDir)
         $outDir = if ($overlay) { Join-Path $tempDir "export" } else { $ConfigDir }
         $dataDir = Join-Path $tempDir "data"
-        New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
+        [void][System.IO.Directory]::CreateDirectory($dataDir)
         if ($Mode -eq "UpdateInfo") {
             # Раньше развилки по -AllExtensions: иначе вместо обновления файла версий ушла бы
             # полная выгрузка всех расширений.
@@ -1000,7 +1045,18 @@ try {
             Write-Host "Error exporting configuration (code: $exitCode)" -ForegroundColor Red
         }
         Write-PlatformOutput $output
-        if ($exitCode -ne 0) { Write-FormatMismatchHint $output }
+        if ($exitCode -ne 0) {
+            Write-FormatMismatchHint $output
+            if (-not $copyError) {
+                $__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+                if (Test-Path -LiteralPath $__winFs) {
+                    . $__winFs
+                    $__cands = @($ConfigDir)
+                    if ($InfoBasePath) { $__cands += (Join-Path $InfoBasePath '1Cv8.1CD') }
+                    Write-1CLockHintIfApplicable -LogText ($output -join "`n") -CandidatePaths $__cands
+                }
+            }
+        }
         exit $exitCode
     }
 
@@ -1091,8 +1147,8 @@ try {
     }
 
     $logContent = $null
-    if (Test-Path $outFile) {
-        $logContent = Get-Content $outFile -Raw -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $outFile) {
+        $logContent = Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue
         if ($logContent) {
             Write-Host "--- Log ---"
             Write-Host $logContent
@@ -1100,12 +1156,21 @@ try {
         }
     }
     Write-PlatformOutput $__v8.Output
-    if ($exitCode -ne 0) { Write-FormatMismatchHint "$logContent`n$($__v8.Output)" }
+    if ($exitCode -ne 0) {
+        Write-FormatMismatchHint "$logContent`n$($__v8.Output)"
+        $__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+        if (Test-Path -LiteralPath $__winFs) {
+            . $__winFs
+            $__cands = @($ConfigDir)
+            if ($InfoBasePath) { $__cands += (Join-Path $InfoBasePath '1Cv8.1CD') }
+            Write-1CLockHintIfApplicable -LogText "$logContent`n$($__v8.Output)" -CandidatePaths $__cands
+        }
+    }
 
     exit $exitCode
 
 } finally {
-    if ($tempDir -and (Test-Path $tempDir)) {
-        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
+        Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

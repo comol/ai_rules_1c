@@ -137,7 +137,7 @@ function Get-ProjectExtraArgs {
     param([string]$Name)
     # 1c-rules: .dev.env wins over .v8-project.json (single source of truth).
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvKey = if ($Name -eq 'ibcmdargs') { 'IBCMD_ARGS' } else { 'PLATFORM_ARGS' }
         $__devEnvArgs = @(Get-1CDevEnvArgs $__devEnvKey)
@@ -146,9 +146,9 @@ function Get-ProjectExtraArgs {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.$Name) { return @($j.$Name | ForEach-Object { [string]$_ }) }
             } catch {}
             return @()
@@ -273,6 +273,18 @@ function ConvertTo-CleanPath {
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2).Trim()
     }
+    if ($ParamName -in @('-InfoBasePath', 'INFOBASE_PATH', '-TempBasePath') -and $v -match '^(?i)File\s*=') {
+        # Accept a bare File="..." / File=...; connection string (including ';' inside quotes);
+        # reject compound strings carrying extra keys (Locale=, Usr=, ...) so nothing is silently dropped.
+        if ($v -match '^(?i)File\s*=\s*"([^"]+)"\s*;?$') {
+            $v = $Matches[1].Trim()
+        } elseif ($v -match '^(?i)File\s*=\s*([^;"'']+)\s*;?$') {
+            $v = $Matches[1].Trim()
+        } else {
+            Write-Host "Error: $ParamName expects a file infobase directory path (or bare File=`"...`"), not a compound connection string: $Value" -ForegroundColor Red
+            exit 1
+        }
+    }
     # «C:x» — от текущего каталога диска C, своего у каждого процесса: смысл не угадать, почти
     # всегда это опечатка в «C:\x». Отказ с подсказкой, а не путь «где-то» у платформы.
     if ($v -match '^[A-Za-z]:(?![\\/])') {
@@ -280,7 +292,7 @@ function ConvertTo-CleanPath {
         Write-Host "Error: $ParamName is relative to the current directory of drive $drive ($Value) - use $drive\$($v.Substring(2)) or a path without a drive" -ForegroundColor Red
         exit 1
     }
-    if ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
+    while ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
     if ($v.Contains('"')) {
         Write-Host "Error: $ParamName contains a quote character: $Value" -ForegroundColor Red
         exit 1
@@ -341,7 +353,7 @@ function Assert-InfoBaseExists {
     # "Неверные или отсутствующие параметры соединения" after a launch.
     param([string]$Path)
     if (-not $Path) { return }
-    if (-not (Test-Path (Join-Path $Path "1Cv8.1CD"))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Path "1Cv8.1CD"))) {
         Write-Host "Error: information base not found at $Path (no 1Cv8.1CD)" -ForegroundColor Red
         exit 1
     }
@@ -377,7 +389,7 @@ function Find-ProjectDatabase {
     # Запись базы в реестре, соответствующая переданному соединению. $null, если не найдена.
     $pf = Find-V8Project (Get-Location).ProviderPath
     if (-not $pf) { return $null }
-    try { $proj = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
+    try { $proj = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json } catch { return $null }
     if (-not $proj.databases) { return $null }
     foreach ($db in $proj.databases) {
         if ($InfoBasePath -and $db.path) {
@@ -398,7 +410,7 @@ function Find-ProjectV8Path {
     # database record -> root v8path -> auto-detect. .dev.env is this project's single source of
     # truth; .v8-project.json stays supported as the upstream fallback below.
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvV8 = Get-1CDevEnvValue 'PLATFORM_PATH'
         if ($__devEnvV8) { return $__devEnvV8 }
@@ -410,9 +422,9 @@ function Find-ProjectV8Path {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.v8path) { return [string]$j.v8path }
             } catch {}
             return $null
@@ -439,14 +451,14 @@ if (-not $V8Path) {
         exit 1
     }
 }
-if (Test-Path $V8Path -PathType Container) {
+if (Test-Path -LiteralPath $V8Path -PathType Container) {
     # PLATFORM_PATH (.dev.env) may point at the platform install dir — 1cv8.exe lives in bin.
     $v8Candidate = Join-Path $V8Path "1cv8.exe"
-    if (-not (Test-Path $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
+    if (-not (Test-Path -LiteralPath $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
     $V8Path = $v8Candidate
 }
 
-if (-not (Test-Path $V8Path)) {
+if (-not (Test-Path -LiteralPath $V8Path)) {
     Write-Host "Error: 1C executable not found at $V8Path" -ForegroundColor Red
     exit 1
 }
@@ -639,7 +651,13 @@ function Invoke-PlatformProcess {
     $arguments = if ($PreQuoted) {
         $ProcArgs -join ' '
     } else {
-        ($ProcArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+        ($ProcArgs | ForEach-Object {
+            if ($_ -eq '' -or $_ -match '[\s"]') {
+                '"' + (($_ -replace '(\\*)(")', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+            } else {
+                $_
+            }
+        }) -join ' '
     }
     # Wait for the process, not for EOF: a child it leaves behind (crashpad_handler on 8.5)
     # inherits the pipes and keeps them open. By the time the platform exits, what it wrote
@@ -716,7 +734,7 @@ function Test-OutputNonEmpty {
     # Postcondition: the platform must have produced a non-empty output file.
     # Exit code 0 without it (broken/headless env) is a false success — reject it.
     param([string]$Path)
-    return (Test-Path $Path -PathType Leaf) -and ((Get-Item $Path -ErrorAction SilentlyContinue).Length -gt 0)
+    return (Test-Path -LiteralPath $Path -PathType Leaf) -and ((Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue).Length -gt 0)
 }
 
 $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1cv8" }
@@ -726,6 +744,12 @@ $argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; 
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 # --- Validate connection ---
+if ($InfoBaseServer) { $InfoBaseServer = $InfoBaseServer.Trim().Trim('"', "'").Trim() }
+if ($InfoBaseRef)    { $InfoBaseRef    = $InfoBaseRef.Trim().Trim('"', "'").Trim() }
+if (($InfoBaseServer -and $InfoBaseServer.Contains('"')) -or ($InfoBaseRef -and $InfoBaseRef.Contains('"'))) {
+    Write-Host "Error: -InfoBaseServer / -InfoBaseRef contains a quote character" -ForegroundColor Red
+    exit 1
+}
 if ($engine -eq "ibcmd") {
     if (-not $InfoBasePath) {
         Write-Host "Error: ibcmd supports file infobases only (use -InfoBasePath)" -ForegroundColor Red
@@ -738,13 +762,13 @@ if ($engine -eq "ibcmd") {
 
 # --- Ensure output directory exists ---
 $outDir = Split-Path $OutputFile -Parent
-if ($outDir -and -not (Test-Path $outDir)) {
-    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
+    [void][System.IO.Directory]::CreateDirectory($outDir)
 }
 
 # --- Temp dir ---
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_dump_dt_$(Get-Random)"
-New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+[void][System.IO.Directory]::CreateDirectory($tempDir)
 
 try {
     if ($engine -eq "ibcmd") {
@@ -819,8 +843,8 @@ try {
         Write-Host "Error dumping information base (code: $exitCode)" -ForegroundColor Red
     }
 
-    if (Test-Path $outFile) {
-        $logContent = Get-Content $outFile -Raw -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $outFile) {
+        $logContent = Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue
         if ($logContent) {
             Write-Host "--- Log ---"
             Write-Host $logContent
@@ -828,11 +852,20 @@ try {
         }
     }
     Write-PlatformOutput $__v8.Output
+    if ($exitCode -ne 0) {
+        $__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+        if (Test-Path -LiteralPath $__winFs) {
+            . $__winFs
+            $__cands = @($OutputFile)
+            if ($InfoBasePath) { $__cands += (Join-Path $InfoBasePath '1Cv8.1CD') }
+            Write-1CLockHintIfApplicable -LogText "$logContent`n$($__v8.Output)" -CandidatePaths $__cands
+        }
+    }
 
     exit $exitCode
 
 } finally {
-    if ($tempDir -and (Test-Path $tempDir)) {
-        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
+        Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

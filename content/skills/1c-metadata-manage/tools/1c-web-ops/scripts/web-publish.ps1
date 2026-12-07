@@ -102,6 +102,18 @@ function ConvertTo-CleanPath {
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2).Trim()
     }
+    if ($ParamName -in @('-InfoBasePath', 'INFOBASE_PATH', '-TempBasePath') -and $v -match '^(?i)File\s*=') {
+        # Accept a bare File="..." / File=...; connection string (including ';' inside quotes);
+        # reject compound strings carrying extra keys (Locale=, Usr=, ...) so nothing is silently dropped.
+        if ($v -match '^(?i)File\s*=\s*"([^"]+)"\s*;?$') {
+            $v = $Matches[1].Trim()
+        } elseif ($v -match '^(?i)File\s*=\s*([^;"'']+)\s*;?$') {
+            $v = $Matches[1].Trim()
+        } else {
+            Write-Host "Error: $ParamName expects a file infobase directory path (or bare File=`"...`"), not a compound connection string: $Value" -ForegroundColor Red
+            exit 1
+        }
+    }
     # «C:x» — от текущего каталога диска C, своего у каждого процесса: смысл не угадать, почти
     # всегда это опечатка в «C:\x». Отказ с подсказкой, а не путь «где-то» у платформы.
     if ($v -match '^[A-Za-z]:(?![\\/])') {
@@ -109,7 +121,7 @@ function ConvertTo-CleanPath {
         Write-Host "Error: $ParamName is relative to the current directory of drive $drive ($Value) - use $drive\$($v.Substring(2)) or a path without a drive" -ForegroundColor Red
         exit 1
     }
-    if ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
+    while ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
     if ($v.Contains('"')) {
         Write-Host "Error: $ParamName contains a quote character: $Value" -ForegroundColor Red
         exit 1
@@ -132,7 +144,7 @@ function Resolve-InfoBasePath {
         $cwd = (Get-Location).ProviderPath
         $base = $null
         $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-        if (Test-Path $__devEnvHelper) {
+        if (Test-Path -LiteralPath $__devEnvHelper) {
             . $__devEnvHelper
             $__devEnvFile = Find-1CDevEnvFile $cwd
             if ($__devEnvFile) { $base = [System.IO.Path]::GetDirectoryName($__devEnvFile) }
@@ -202,7 +214,7 @@ function Find-ProjectV8Path {
     # 1c-rules: .dev.env is this project's single source of truth — it wins over
     # .v8-project.json, which stays supported as the upstream fallback below.
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvV8 = Get-1CDevEnvValue 'PLATFORM_PATH'
         if ($__devEnvV8) { return $__devEnvV8 }
@@ -214,9 +226,9 @@ function Find-ProjectV8Path {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.v8path) { return [string]$j.v8path }
             } catch {}
             return $null

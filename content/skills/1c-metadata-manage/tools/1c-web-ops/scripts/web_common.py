@@ -136,14 +136,23 @@ def project_settings():
 def infobase_path(value, root):
     """Absolute file-infobase path; the same rules as web-publish.ps1.
 
-    Surrounding whitespace / quotes and a trailing separator are forgiven; a quote left
-    inside, or a drive-relative "C:x", is refused. A relative path is anchored at the
-    project root (the .dev.env directory, else the working directory), never at the
-    platform's own current directory.
+    Surrounding whitespace / quotes, a bare File="..." wrapper and trailing separators
+    are forgiven; a compound connection string, a quote left inside, or a drive-relative
+    "C:x" is refused. A relative path is anchored at the project root (the .dev.env
+    directory, else the working directory), never at the platform's own current directory.
     """
     text = value.strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
+    if re.match(r"(?i)^File\s*=", text):
+        m_quoted = re.match(r'(?i)^File\s*=\s*"([^"]+)"\s*;?$', text)
+        m_plain = re.match(r"""(?i)^File\s*=\s*([^;"']+)\s*;?$""", text)
+        if m_quoted:
+            text = m_quoted.group(1).strip()
+        elif m_plain:
+            text = m_plain.group(1).strip()
+        else:
+            raise WebError(f'Ожидается путь к каталогу файловой ИБ (или File="..."), а не составная строка соединения: {value}', 2)
     require(not re.match(r"^[A-Za-z]:(?![\\/])", text),
             f"Путь к базе относителен текущему каталогу диска ({value}); укажите полный путь")
     require('"' not in text, "Путь к базе содержит кавычку")

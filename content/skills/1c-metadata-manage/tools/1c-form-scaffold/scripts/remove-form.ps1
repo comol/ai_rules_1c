@@ -368,8 +368,12 @@ $parkedMeta = Join-Path $quarantine "form-meta.xml"
 # outstanding for exactly as long as it is still there, which is read off the
 # filesystem rather than off a flag. The root backup is a copy, so its own restore
 # result decides.
+$__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+$__hasWinFs = Test-Path -LiteralPath $__winFs
+if ($__hasWinFs) { . $__winFs }
+
 $undo = New-Object System.Collections.ArrayList
-New-Item -ItemType Directory -Path $quarantine -Force | Out-Null
+[void][System.IO.Directory]::CreateDirectory($quarantine)
 
 try {
 	Copy-Item -LiteralPath $rootTarget -Destination $backup -Force
@@ -378,22 +382,40 @@ try {
 		Action = { Copy-Item -LiteralPath $backup -Destination $rootTarget -Force } })
 
 	if ($formDirExisted) {
-		[System.IO.Directory]::Move($formDirTarget, $parkedDir)
-		[void]$undo.Add(@{ What = "put back $formDirTarget"; Parked = $true; Restored = $false
-			Recovery = [pscustomobject]@{ From = $parkedDir; To = $formDirTarget }
-			Action = { [System.IO.Directory]::Move($parkedDir, $formDirTarget) } })
+		if ($__hasWinFs) {
+			Move-1CPathWithLockDiag -Source $formDirTarget -Destination $parkedDir -IsDirectory -Operation 'переименование каталога формы в карантин'
+			[void]$undo.Add(@{ What = "put back $formDirTarget"; Parked = $true; Restored = $false
+				Recovery = [pscustomobject]@{ From = $parkedDir; To = $formDirTarget }
+				Action = { Move-1CPathWithLockDiag -Source $parkedDir -Destination $formDirTarget -IsDirectory -Operation 'восстановление каталога формы из карантина' } })
+		} else {
+			[System.IO.Directory]::Move($formDirTarget, $parkedDir)
+			[void]$undo.Add(@{ What = "put back $formDirTarget"; Parked = $true; Restored = $false
+				Recovery = [pscustomobject]@{ From = $parkedDir; To = $formDirTarget }
+				Action = { [System.IO.Directory]::Move($parkedDir, $formDirTarget) } })
+		}
 	}
 
-	[System.IO.File]::Move($metaTarget, $parkedMeta)
-	[void]$undo.Add(@{ What = "put back $metaTarget"; Parked = $true; Restored = $false
-		Recovery = [pscustomobject]@{ From = $parkedMeta; To = $metaTarget }
-		Action = { [System.IO.File]::Move($parkedMeta, $metaTarget) } })
+	if ($__hasWinFs) {
+		Move-1CPathWithLockDiag -Source $metaTarget -Destination $parkedMeta -Operation 'перемещение дескриптора формы в карантин'
+		[void]$undo.Add(@{ What = "put back $metaTarget"; Parked = $true; Restored = $false
+			Recovery = [pscustomobject]@{ From = $parkedMeta; To = $metaTarget }
+			Action = { Move-1CPathWithLockDiag -Source $parkedMeta -Destination $metaTarget -Operation 'восстановление дескриптора формы из карантина' } })
+	} else {
+		[System.IO.File]::Move($metaTarget, $parkedMeta)
+		[void]$undo.Add(@{ What = "put back $metaTarget"; Parked = $true; Restored = $false
+			Recovery = [pscustomobject]@{ From = $parkedMeta; To = $metaTarget }
+			Action = { [System.IO.File]::Move($parkedMeta, $metaTarget) } })
+	}
 
 	# Serialize into the quarantine first, then swap the file in atomically.
 	$encBom = New-Object System.Text.UTF8Encoding($true)
 	$staged = Join-Path $quarantine "root-new.xml"
 	[System.IO.File]::WriteAllText($staged, $rootPayload, $encBom)
-	Move-Item -LiteralPath $staged -Destination $rootTarget -Force
+	if ($__hasWinFs) {
+		Move-1CPathWithLockDiag -Source $staged -Destination $rootTarget -Force -Operation 'обновление корневого XML-файла объекта'
+	} else {
+		Move-Item -LiteralPath $staged -Destination $rootTarget -Force
+	}
 
 	# -CleanReferences: the other files, each backed up first so the rollback can put
 	# its original bytes back.
@@ -409,7 +431,11 @@ try {
 			Action = { Copy-Item -LiteralPath $refBackup -Destination $refTarget -Force }.GetNewClosure() })
 		$refStaged = Join-Path $quarantine "ref-new-$refIndex.xml"
 		[System.IO.File]::WriteAllText($refStaged, $ref.Payload, $encBom)
-		Move-Item -LiteralPath $refStaged -Destination $refTarget -Force
+		if ($__hasWinFs) {
+			Move-1CPathWithLockDiag -Source $refStaged -Destination $refTarget -Force -Operation 'очистка внешней ссылки в XML'
+		} else {
+			Move-Item -LiteralPath $refStaged -Destination $refTarget -Force
+		}
 	}
 }
 catch {
@@ -437,7 +463,10 @@ catch {
 	}
 	else {
 		$kept = $false
-		try { Remove-Item -LiteralPath $quarantine -Recurse -Force } catch { $kept = $true }
+		try {
+			if ($__hasWinFs) { Remove-1CPathWithLockDiag -Path $quarantine -Recurse -Operation 'удаление каталога карантина' }
+			else { Remove-Item -LiteralPath $quarantine -Recurse -Force }
+		} catch { $kept = $true }
 		if ($kept) {
 			[Console]::Error.WriteLine("[error] Откат (rollback) выполнен, дерево исходников не изменено, но каталог карантина остался — удалите вручную: $quarantine")
 		}
@@ -449,7 +478,8 @@ catch {
 }
 
 try {
-	Remove-Item -LiteralPath $quarantine -Recurse -Force
+	if ($__hasWinFs) { Remove-1CPathWithLockDiag -Path $quarantine -Recurse -Operation 'удаление каталога карантина' }
+	else { Remove-Item -LiteralPath $quarantine -Recurse -Force }
 }
 catch {
 	[Console]::Error.WriteLine("[error] Форма удалена, но каталог карантина не удалён ($($_.Exception.Message)). Удалите вручную: $quarantine")

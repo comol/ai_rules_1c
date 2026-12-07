@@ -167,7 +167,13 @@ function Invoke-RepoOps($Case, [string[]]$ToolArgs, [string]$Log = '', [int]$Exi
         $all += $ToolArgs
         $psArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$RepoOps`"")
         foreach ($a in $all) {
-            if ($a -match '[\s]' -or $a -eq '') { $psArgs += "`"$a`"" } else { $psArgs += $a }
+            if ($a -eq '' -or $a -match '[\s"]') {
+                $esc = [regex]::Replace($a, '(\\*)"', '$1$1\"')
+                $esc = [regex]::Replace($esc, '(\\+)$', '$1$1')
+                $psArgs += ('"' + $esc + '"')
+            } else {
+                $psArgs += $a
+            }
         }
         $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs `
             -WorkingDirectory $Case.Work -NoNewWindow -Wait -PassThru `
@@ -473,6 +479,32 @@ Register-Case 'gates: INFOBASE_ROLE=prod allows only read-only operations on the
     $r = Invoke-RepoOps $c ($base + @('-Operation', 'status')) '' 0 -NoDefaults
     Assert-Equal 0 $r.ExitCode 'status runs'
     Assert-Contains $r.CommandLine ('/F "' + $c.Ib + '"') 'relative INFOBASE_PATH anchored at the .dev.env root'
+}
+
+Register-Case 'paths: spaces, Cyrillic, brackets and File="..." wrapper work in repo-ops, compound string and quotes are refused' {
+    param($Work)
+    $cyr = [regex]::Unescape('\u0411\u0430\u0437\u0430 1\u0421 [\u0442\u0435\u0441\u0442]')
+    $ibDir = Join-Path $Work $cyr
+    $repoDir = Join-Path $Work ([regex]::Unescape('\u0425\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435 [1\u0421] \u043f\u0440\u043e\u0431\u0435\u043b'))
+    $reportFile = Join-Path (Join-Path $Work ([regex]::Unescape('\u041e\u0442\u0447\u0451\u0442\u044b [1\u0421]'))) 'status report.txt'
+    [void][System.IO.Directory]::CreateDirectory($ibDir)
+    [System.IO.File]::WriteAllBytes((Join-Path $ibDir '1Cv8.1CD'), [byte[]]@())
+    $c = New-RepoCase $Work @()
+
+    $wrappedIb = "File=`"$ibDir\\\`";"
+    $r = Invoke-RepoOps $c @('-V8Path', $script:FakeExe, '-Operation', 'status', '-InfoBasePath', $wrappedIb, '-RepositoryPath', ($repoDir + '\\'), '-RepositoryUser', 'Admin', '-ReportFile', $reportFile) '' 0 -NoDefaults
+    Assert-Equal 0 $r.ExitCode "spaced/bracketed status failed: $($r.Out)"
+    Assert-Contains $r.CommandLine ('/F "' + $ibDir + '"') 'unwrapped /F path'
+    Assert-Contains $r.CommandLine ('/ConfigurationRepositoryF "' + $repoDir + '"') 'cleaned repository path'
+    Assert-True (Test-Path -LiteralPath $reportFile) 'report file in nested bracketed dir created'
+
+    $rBad = Invoke-RepoOps $c @('-V8Path', $script:FakeExe, '-Operation', 'status', '-InfoBasePath', "File=`"$ibDir`";Locale=`"ru_RU`"", '-RepositoryPath', $repoDir) '' 0 -NoDefaults
+    Assert-Equal 1 $rBad.ExitCode 'compound connection string refused'
+    Assert-True (-not $rBad.Launched) 'compound string must not launch platform'
+
+    $rSrv = Invoke-RepoOps $c @('-V8Path', $script:FakeExe, '-Operation', 'status', '-InfoBaseServer', 'srv"bad', '-InfoBaseRef', 'db', '-RepositoryPath', $repoDir) '' 0 -NoDefaults
+    Assert-Equal 1 $rSrv.ExitCode 'quote in -InfoBaseServer refused'
+    Assert-True (-not $rSrv.Launched) 'bad server must not launch platform'
 }
 
 # ---------------------------------------------------------------- run

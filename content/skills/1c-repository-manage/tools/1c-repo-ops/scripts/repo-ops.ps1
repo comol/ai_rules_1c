@@ -254,7 +254,19 @@ function ConvertTo-CleanPath {
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2).Trim()
     }
-    if ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
+    if ($ParamName -in @('-InfoBasePath', 'INFOBASE_PATH') -and $v -match '^(?i)File\s*=') {
+        if ($v -match '^(?i)File\s*=\s*"([^"]+)"\s*;?$') {
+            $v = $Matches[1].Trim()
+        } elseif ($v -match '^(?i)File\s*=\s*([^;"'']+)\s*;?$') {
+            $v = $Matches[1].Trim()
+        } else {
+            Write-Host "Error: $ParamName expects a file infobase directory path (or bare File=`"...`"), not a compound connection string: $Value" -ForegroundColor Red
+            exit 1
+        }
+    }
+    while ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/') -and $v -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://$') {
+        $v = $v.Substring(0, $v.Length - 1)
+    }
     if ($v.Contains('"')) {
         Write-Host "Error: $ParamName contains a quote character: $Value" -ForegroundColor Red
         exit 1
@@ -465,7 +477,7 @@ $script:ReportRoot = Join-Path ([System.IO.Path]::GetTempPath()) "1c-repo-report
 
 function Save-NameList {
     param([string[]]$Names, [string]$Key)
-    if (-not (Test-Path $script:ReportRoot)) { New-Item -ItemType Directory -Path $script:ReportRoot -Force | Out-Null }
+    [void][System.IO.Directory]::CreateDirectory($script:ReportRoot)
     $path = Join-Path $script:ReportRoot ("{0}-{1}-{2}.txt" -f $Key, (Get-Date -Format "yyyyMMdd-HHmmss"), (Get-Random))
     [System.IO.File]::WriteAllLines($path, [string[]]$Names, (New-Object System.Text.UTF8Encoding($true)))
     return $path
@@ -684,12 +696,24 @@ function Write-ConnectionHint {
     }
 }
 
+$__winFsHelper = Join-Path $PSScriptRoot '..\..\..\..\1c-metadata-manage\tools\_common\WindowsFs.ps1'
+if (Test-Path -LiteralPath $__winFsHelper -PathType Leaf) { . $__winFsHelper }
+
 # --- Resolve connection parameters (explicit > .dev.env > autodetect) ---
 $V8Path = ConvertTo-CleanPath $V8Path '-V8Path'
 $InfoBasePath = ConvertTo-CleanPath $InfoBasePath '-InfoBasePath'
 $RepositoryPath = ConvertTo-CleanPath $RepositoryPath '-RepositoryPath'
+$OutputFile = ConvertTo-CleanPath $OutputFile '-OutputFile'
+$ReportFile = ConvertTo-CleanPath $ReportFile '-ReportFile'
+$CommentFile = ConvertTo-CleanPath $CommentFile '-CommentFile'
+foreach ($pair in @(@($InfoBaseServer, '-InfoBaseServer'), @($InfoBaseRef, '-InfoBaseRef'), @($Extension, '-Extension'))) {
+    if ($pair[0] -and $pair[0].Contains('"')) {
+        Write-Host "Error: $($pair[1]) contains a quote character: $($pair[0])" -ForegroundColor Red
+        exit 1
+    }
+}
 
-if (-not $V8Path) { $V8Path = Get-DevEnvValue 'PLATFORM_PATH' }
+if (-not $V8Path) { $V8Path = ConvertTo-CleanPath (Get-DevEnvValue 'PLATFORM_PATH') 'PLATFORM_PATH' }
 if (-not $V8Path) {
     $found = Get-ChildItem @("C:\Program Files\1cv8\*\bin\1cv8.exe", "C:\Program Files (x86)\1cv8\*\bin\1cv8.exe") -ErrorAction SilentlyContinue |
         Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]"0.0" } } -Descending |
@@ -702,12 +726,12 @@ if (-not $V8Path) {
         exit 1
     }
 }
-if (Test-Path $V8Path -PathType Container) {
+if (Test-Path -LiteralPath $V8Path -PathType Container) {
     $v8Candidate = Join-Path $V8Path "1cv8.exe"
-    if (-not (Test-Path $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
+    if (-not (Test-Path -LiteralPath $v8Candidate)) { $v8Candidate = Join-Path $V8Path "bin\1cv8.exe" }
     $V8Path = $v8Candidate
 }
-if (-not (Test-Path $V8Path)) {
+if (-not (Test-Path -LiteralPath $V8Path)) {
     Write-Host "Error: 1C executable not found at $V8Path" -ForegroundColor Red
     exit 1
 }
@@ -741,6 +765,7 @@ if ($InfoBaseServer -and $InfoBaseRef) {
     }
     $targetIsDevEnvBase = $true
     if ($devIbKind -eq 'server') {
+        $devIbPath = ConvertTo-CleanPath $devIbPath 'INFOBASE_PATH'
         $connectionToken = "/S `"$devIbPath`""
         $srvParts = $devIbPath -split '[\\/]', 2
         $script:ConnServer = $srvParts[0]; $script:ConnRef = if ($srvParts.Count -gt 1) { $srvParts[1] } else { '' }
@@ -750,14 +775,14 @@ if ($InfoBaseServer -and $InfoBaseRef) {
         $script:ConnFile = $InfoBasePath
     }
 }
-if ($InfoBasePath -and -not (Test-Path (Join-Path $InfoBasePath "1Cv8.1CD"))) {
+if ($InfoBasePath -and -not (Test-Path -LiteralPath (Join-Path $InfoBasePath "1Cv8.1CD"))) {
     Write-Host "Error: information base not found at $InfoBasePath (no 1Cv8.1CD)" -ForegroundColor Red
     exit 1
 }
 
 if (-not $UserName) { $UserName = Get-DevEnvValue 'IB_USER' }
 if (-not $Password) { $Password = Get-DevEnvValue 'IB_PASSWORD' }
-if (-not $RepositoryPath) { $RepositoryPath = Get-DevEnvValue 'REPOSITORY_PATH' }
+if (-not $RepositoryPath) { $RepositoryPath = ConvertTo-CleanPath (Get-DevEnvValue 'REPOSITORY_PATH') 'REPOSITORY_PATH' }
 if (-not $RepositoryUser) { $RepositoryUser = Get-DevEnvValue 'REPOSITORY_USER' }
 if (-not $RepositoryPassword) { $RepositoryPassword = Get-DevEnvValue 'REPOSITORY_PASSWORD' }
 
@@ -863,14 +888,14 @@ if ($Operation -eq 'dump') {
         Write-Host "Error: -OutputFile is required for dump" -ForegroundColor Red
         exit 1
     }
-    $OutputFile = [System.IO.Path]::GetFullPath($OutputFile)
+    $OutputFile = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location).ProviderPath, $OutputFile))
     $ext = [System.IO.Path]::GetExtension($OutputFile).ToLowerInvariant()
     if ($ext -ne '.cf' -and $ext -ne '.cfe') {
         Write-Host "Error: -OutputFile must have a .cf or .cfe extension" -ForegroundColor Red
         exit 1
     }
     $outDir = Split-Path $OutputFile -Parent
-    if ($outDir -and -not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
+    if ($outDir) { [void][System.IO.Directory]::CreateDirectory($outDir) }
 }
 
 if ($Extension -and $Operation -eq 'diff') {
@@ -912,14 +937,20 @@ if ($Force) {
 
 # --- Temp workspace ---
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) "repo_ops_$(Get-Random)"
-New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+[void][System.IO.Directory]::CreateDirectory($tempDir)
 
 # Reports survive the run: the agent reads the file instead of swallowing
 # megabytes of history/diff into its context.
 $reportOps = @('status', 'history', 'diff')
-if (($reportOps -contains $Operation) -and -not $ReportFile) {
-    if (-not (Test-Path $script:ReportRoot)) { New-Item -ItemType Directory -Path $script:ReportRoot -Force | Out-Null }
-    $ReportFile = Join-Path $script:ReportRoot ("{0}-{1}.txt" -f $Operation, (Get-Date -Format "yyyyMMdd-HHmmss"))
+if ($reportOps -contains $Operation) {
+    if (-not $ReportFile) {
+        [void][System.IO.Directory]::CreateDirectory($script:ReportRoot)
+        $ReportFile = Join-Path $script:ReportRoot ("{0}-{1}.txt" -f $Operation, (Get-Date -Format "yyyyMMdd-HHmmss"))
+    } else {
+        $ReportFile = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine((Get-Location).ProviderPath, $ReportFile))
+        $repDir = Split-Path $ReportFile -Parent
+        if ($repDir) { [void][System.IO.Directory]::CreateDirectory($repDir) }
+    }
 }
 
 function Write-ObjectListXml {
@@ -1130,8 +1161,8 @@ try {
     if ($exitCode -eq 0) {
         Write-Host "Repository operation '$Operation' completed successfully" -ForegroundColor Green
         if ($Operation -eq 'dump') {
-            if (Test-Path $OutputFile) {
-                $size = (Get-Item $OutputFile).Length
+            if (Test-Path -LiteralPath $OutputFile) {
+                $size = (Get-Item -LiteralPath $OutputFile).Length
                 Write-Host "Dump file: $OutputFile ($size bytes)"
             } else {
                 Write-Host "[error] the platform exited 0 but $OutputFile was not created" -ForegroundColor Red
@@ -1141,6 +1172,9 @@ try {
     } else {
         Write-Host "Repository operation '$Operation' failed (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
         Write-ConnectionHint $logContent $RepositoryPath $RepositoryUser
+        if (Get-Command Write-1CLockHintIfApplicable -ErrorAction SilentlyContinue) {
+            Write-1CLockHintIfApplicable -Paths @($InfoBasePath, $OutputFile) -DiagnosticText ("$logContent`n$($run.Output)")
+        }
     }
 
     if ($logContent) {
@@ -1174,7 +1208,7 @@ try {
     exit $exitCode
 
 } finally {
-    if (Test-Path $tempDir) {
-        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $tempDir) {
+        Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

@@ -171,6 +171,9 @@ function Install-FilesUpdate($Plan) {
 }
 
 function Invoke-FilesUpdate($Plan) {
+    $winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+    $hasWinFs = Test-Path -LiteralPath $winFs
+    if ($hasWinFs) { . $winFs }
     $lock = [IO.File]::Open((Join-Path $Plan.State 'run.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     $log = Join-Path $Plan.State 'last-run.log'
     $stage = [IO.Path]::GetFullPath((Join-Path $Plan.State 'staging'))
@@ -179,7 +182,13 @@ function Invoke-FilesUpdate($Plan) {
         # Check the resolved deletion boundary before every recursive cleanup.
         if (-not (Test-WithinPath $stage $Plan.State) -or $stage -eq $Plan.State) { throw 'Некорректный временный каталог.' }
         Assert-NoReparsePoint $stage -Recurse
-        if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+        if (Test-Path -LiteralPath $stage) {
+            if ($hasWinFs) {
+                Remove-1CPathWithLockDiag -Path $stage -Recurse -Operation 'очистка временного каталога staging'
+            } else {
+                Remove-Item -LiteralPath $stage -Recurse -Force
+            }
+        }
         [void][IO.Directory]::CreateDirectory($stage)
         $params = $Plan.Dump
         $params.ConfigDir = $stage
@@ -204,7 +213,16 @@ function Invoke-FilesUpdate($Plan) {
         Assert-NoReparsePoint $Plan.Destination -Recurse
         Copy-Item -LiteralPath $Plan.Owner -Destination (Join-Path $stage '.1c-files-update.json')
         & (Join-Path $env:SystemRoot 'System32/robocopy.exe') $stage $Plan.Destination /MIR /R:1 /W:1 /NP /NFL /NDL /NJH /NJS 2>&1 | Out-File -LiteralPath $log -Append -Encoding UTF8
-        if ($LASTEXITCODE -lt 0 -or $LASTEXITCODE -ge 8) { throw 'Ошибка копирования файлов MCP. Каталог может быть обновлён частично; см. журнал.' }
+        if ($LASTEXITCODE -lt 0 -or $LASTEXITCODE -ge 8) {
+            $lockNote = ''
+            if ($hasWinFs) {
+                $holders = @(Get-1CPathLockHolders -Path $Plan.Destination)
+                if ($holders.Count -gt 0) {
+                    $lockNote = " Заблокировано процессом: $($holders -join ', '). Закройте указанный процесс и повторите."
+                }
+            }
+            throw "Ошибка копирования файлов MCP (robocopy exit $LASTEXITCODE). Каталог может быть обновлён частично; см. журнал.$lockNote"
+        }
         Add-Content -LiteralPath $log -Value ((Get-Date).ToString('o') + ' SUCCESS') -Encoding UTF8
     } catch {
         Add-Content -LiteralPath $log -Value ('FAILED: ' + $_.Exception.Message) -Encoding UTF8

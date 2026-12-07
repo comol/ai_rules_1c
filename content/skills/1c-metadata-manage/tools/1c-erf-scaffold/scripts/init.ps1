@@ -139,16 +139,14 @@ $xml = @"
 $rootFile = Join-Path $SrcDir "$Name.xml"
 $reportDir = Join-Path $SrcDir $Name
 
-if (Test-Path $rootFile) {
+if (Test-Path -LiteralPath $rootFile) {
 	Write-Error "Файл уже существует: $rootFile"
 	exit 1
 }
 
-if (-not (Test-Path $SrcDir)) {
-	New-Item -ItemType Directory -Path $SrcDir -Force | Out-Null
-}
+[void][System.IO.Directory]::CreateDirectory($SrcDir)
 $extDir = Join-Path $reportDir "Ext"
-New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+[void][System.IO.Directory]::CreateDirectory($extDir)
 
 $enc = New-Object System.Text.UTF8Encoding($true)
 # XML в каноне выгрузки Конфигуратора: CRLF в разделителях, без перевода в конце.
@@ -160,7 +158,7 @@ function Write-XmlFile([string]$path, [string]$text, $encoding) {
 	[System.IO.File]::WriteAllText($path, $t.TrimEnd("`r", "`n"), $encoding)
 }
 
-Write-XmlFile (Join-Path (Resolve-Path $SrcDir).ProviderPath "$Name.xml") $xml $enc
+Write-XmlFile (Join-Path (Resolve-Path -LiteralPath $SrcDir).ProviderPath "$Name.xml") $xml $enc
 
 # --- Модуль объекта ---
 
@@ -197,7 +195,7 @@ if ($WithSKD) {
 	$skdName = "ОсновнаяСхемаКомпоновкиДанных"
 	$skdMetaPath = Join-Path $templatesDir "$skdName.xml"
 	$skdExtDir = Join-Path (Join-Path $templatesDir $skdName) "Ext"
-	New-Item -ItemType Directory -Path $skdExtDir -Force | Out-Null
+	[void][System.IO.Directory]::CreateDirectory($skdExtDir)
 
 	$skdUuid = [guid]::NewGuid().ToString()
 

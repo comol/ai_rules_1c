@@ -47,12 +47,18 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ToolsDir = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools'
 $DbOps    = Join-Path $ToolsDir '1c-db-ops\scripts'
+$Create   = Join-Path $DbOps 'db-create.ps1'
 $LoadXml  = Join-Path $DbOps 'db-load-xml.ps1'
 $DumpXml  = Join-Path $DbOps 'db-dump-xml.ps1'
 $DumpCf   = Join-Path $DbOps 'db-dump-cf.ps1'
+$LoadCf   = Join-Path $DbOps 'db-load-cf.ps1'
+$DumpDt   = Join-Path $DbOps 'db-dump-dt.ps1'
+$LoadDt   = Join-Path $DbOps 'db-load-dt.ps1'
 $Update   = Join-Path $DbOps 'db-update.ps1'
 $CfeAdmin = Join-Path $DbOps 'db-cfe-admin.ps1'
-foreach ($required in @($LoadXml, $DumpXml, $DumpCf, $Update, $CfeAdmin)) {
+$EpfBuild = Join-Path $ToolsDir '1c-epf-build\scripts\epf-build.ps1'
+$EpfDump  = Join-Path $ToolsDir '1c-epf-dump\scripts\epf-dump.ps1'
+foreach ($required in @($Create, $LoadXml, $DumpXml, $DumpCf, $LoadCf, $DumpDt, $LoadDt, $Update, $CfeAdmin, $EpfBuild, $EpfDump)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
 
@@ -77,21 +83,72 @@ using System;
 using System.IO;
 using System.Text;
 public static class FakePlatform {
-    // FAKE1C_LOG    - append the command line here (one launch per line)
-    // FAKE1C_RESULT - text written to the /DumpResult file ("none" = do not write it)
-    // FAKE1C_OUT    - UTF-8 file copied into the /Out file
-    // FAKE1C_EXIT   - exit code
+    // FAKE1C_LOG         - append the command line here (one launch per line)
+    // FAKE1C_ARGV        - append tab-separated parsed args[] here (one launch per line)
+    // FAKE1C_RESULT      - text written to the /DumpResult file ("none" = do not write it)
+    // FAKE1C_OUT         - UTF-8 file copied into the /Out file
+    // FAKE1C_EXIT        - exit code
+    // FAKE1C_CREATE_IB   - "1" => CREATEINFOBASE creates 1Cv8.1CD at File="..."
+    // FAKE1C_DUMP_SAMPLE - file name created inside /DumpConfigToFiles target directory
+    // FAKE1C_CREATE_OUT  - "1" => create non-empty files for /DumpCfg, /DumpIB, /LoadExternal...
     public static int Main(string[] args) {
         string log = Environment.GetEnvironmentVariable("FAKE1C_LOG");
         if (!String.IsNullOrEmpty(log)) File.AppendAllText(log, Environment.CommandLine + "\n", new UTF8Encoding(false));
+        string argvLog = Environment.GetEnvironmentVariable("FAKE1C_ARGV");
+        if (!String.IsNullOrEmpty(argvLog)) File.AppendAllText(argvLog, String.Join("\t", args) + "\n", new UTF8Encoding(false));
+        if (Environment.GetEnvironmentVariable("FAKE1C_CREATE_IB") == "1" && args.Length >= 2
+            && String.Equals(args[0], "CREATEINFOBASE", StringComparison.OrdinalIgnoreCase)) {
+            string conn = args[1];
+            int p = conn.IndexOf("File=", StringComparison.OrdinalIgnoreCase);
+            if (p >= 0) {
+                string rest = conn.Substring(p + 5).Trim().TrimEnd(';');
+                if (rest.Length >= 2 && rest[0] == '"' && rest[rest.Length - 1] == '"') rest = rest.Substring(1, rest.Length - 2);
+                Directory.CreateDirectory(rest);
+                File.WriteAllText(Path.Combine(rest, "1Cv8.1CD"), "fake 1cd", new UTF8Encoding(false));
+            }
+        }
         string result = Environment.GetEnvironmentVariable("FAKE1C_RESULT");
         string outSrc = Environment.GetEnvironmentVariable("FAKE1C_OUT");
+        string dumpSample = Environment.GetEnvironmentVariable("FAKE1C_DUMP_SAMPLE");
+        bool createOut = Environment.GetEnvironmentVariable("FAKE1C_CREATE_OUT") == "1";
         for (int i = 0; i + 1 < args.Length; i++) {
             if (String.Equals(args[i], "/DumpResult", StringComparison.OrdinalIgnoreCase) && result != "none")
                 File.WriteAllText(args[i + 1], String.IsNullOrEmpty(result) ? "0" : result);
             if (String.Equals(args[i], "/Out", StringComparison.OrdinalIgnoreCase)) {
                 string text = (!String.IsNullOrEmpty(outSrc) && File.Exists(outSrc)) ? File.ReadAllText(outSrc, Encoding.UTF8) : "";
                 File.WriteAllText(args[i + 1], text, new UTF8Encoding(true));
+            }
+            if (!String.IsNullOrEmpty(dumpSample) && String.Equals(args[i], "/DumpConfigToFiles", StringComparison.OrdinalIgnoreCase)) {
+                Directory.CreateDirectory(args[i + 1]);
+                File.WriteAllText(Path.Combine(args[i + 1], dumpSample), "<dump/>", new UTF8Encoding(true));
+            }
+            if (createOut && (
+                String.Equals(args[i], "/DumpCfg", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(args[i], "/DumpIB", StringComparison.OrdinalIgnoreCase))) {
+                string dir = Path.GetDirectoryName(args[i + 1]);
+                if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(args[i + 1], "fake binary", new UTF8Encoding(false));
+            }
+            if (createOut && String.Equals(args[i], "/LoadExternalDataProcessorOrReportFromFiles", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length) {
+                string dir = Path.GetDirectoryName(args[i + 2]);
+                if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(args[i + 2], "fake epf", new UTF8Encoding(false));
+            }
+            if (createOut && String.Equals(args[i], "/DumpExternalDataProcessorOrReportToFiles", StringComparison.OrdinalIgnoreCase)) {
+                Directory.CreateDirectory(args[i + 1]);
+                File.WriteAllText(Path.Combine(args[i + 1], "Proc.xml"), "<x/>", new UTF8Encoding(true));
+            }
+        }
+        if (!String.IsNullOrEmpty(dumpSample) && args.Length >= 4
+            && String.Equals(args[0], "infobase", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[1], "config", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[2], "export", StringComparison.OrdinalIgnoreCase)) {
+            for (int j = 3; j < args.Length; j++) {
+                if (!args[j].StartsWith("-") && !String.Equals(args[j], "all-extensions", StringComparison.OrdinalIgnoreCase) && !String.Equals(args[j], "objects", StringComparison.OrdinalIgnoreCase)) {
+                    Directory.CreateDirectory(args[j]);
+                    File.WriteAllText(Path.Combine(args[j], dumpSample), "<dump/>", new UTF8Encoding(true));
+                    break;
+                }
             }
         }
         string code = Environment.GetEnvironmentVariable("FAKE1C_EXIT");
@@ -126,8 +183,9 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
     $stdout = [System.IO.Path]::GetTempFileName()
     $stderr = [System.IO.Path]::GetTempFileName()
     $log = Join-Path $WorkDir ('fake-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
+    $argvLog = $log + '.argv'
     $saved = @{}
-    $vars = @{ FAKE1C_LOG = $log; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = '' }
+    $vars = @{ FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_CREATE_OUT = '' }
     foreach ($k in $Fake.Keys) { $vars[$k] = $Fake[$k] }
     try {
         foreach ($k in $vars.Keys) {
@@ -136,7 +194,15 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
         }
         $psArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"")
         foreach ($a in $ToolArgs) {
-            if ($a -match '\s') { $psArgs += "`"$a`"" } else { $psArgs += $a }
+            if ($a -eq '""') {
+                $psArgs += '""'
+            } elseif ($a -eq '' -or $a -match '[\s"]') {
+                $esc = [regex]::Replace($a, '(\\*)"', '$1$1\"')
+                $esc = [regex]::Replace($esc, '(\\+)$', '$1$1')
+                $psArgs += ('"' + $esc + '"')
+            } else {
+                $psArgs += $a
+            }
         }
         $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList $psArgs `
             -WorkingDirectory $WorkDir -NoNewWindow -Wait -PassThru `
@@ -145,11 +211,16 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
         if (Test-Path -LiteralPath $log) {
             $launches = @([IO.File]::ReadAllLines($log, [System.Text.Encoding]::UTF8) | Where-Object { $_ })
         }
+        $argvs = @()
+        if (Test-Path -LiteralPath $argvLog) {
+            $argvs = @([IO.File]::ReadAllLines($argvLog, [System.Text.Encoding]::UTF8) | Where-Object { $_ })
+        }
         return [pscustomobject]@{
             ExitCode = $proc.ExitCode
             StdOut   = [string](Get-Content -LiteralPath $stdout -Raw -Encoding UTF8)
             StdErr   = [string](Get-Content -LiteralPath $stderr -Raw -Encoding UTF8)
             Launches = $launches
+            Argvs    = $argvs
         }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
@@ -373,6 +444,188 @@ Register-Case 'db-cfe-admin: delete prints the plan with -DryRun and needs -Forc
     Assert-Equal 2 $run.ExitCode 'exit code without -Force'
     Assert-True (-not ($run.Launches -match '/DeleteCfg')) 'deleted without -Force'
     Assert-True ($run.Launches[0] -match '/DumpDBCfgList' -and $run.Launches[0] -match '/DumpResult') "list launch: $($run.Launches[0])"
+}
+
+Register-Case 'paths: spaces, Cyrillic, brackets and semicolons work across db-* and epf-* tools' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibName = U '\u0411\u0430\u0437\u0430 1\u0421 [\u0442\u0435\u0441\u0442]; \u043f\u0440\u043e\u0431\u0435\u043b'
+    $srcName = U '\u041a\u043e\u043d\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u044f [1\u0421] \u043f\u0440\u043e\u0431\u0435\u043b'
+    $outName = U '\u0412\u044b\u0432\u043e\u0434 [1\u0421] \u043f\u0440\u043e\u0431\u0435\u043b'
+    $ibPath = Join-Path $proj $ibName
+    $srcDir = Join-Path $proj $srcName
+    $outDir = Join-Path $proj $outName
+    [void][System.IO.Directory]::CreateDirectory((Join-Path $srcDir 'Catalogs'))
+    [void][System.IO.Directory]::CreateDirectory($outDir)
+    Write-Utf8 (Join-Path $srcDir 'Configuration.xml') '<x/>'
+    Write-Utf8 (Join-Path $srcDir 'Catalogs\Item.xml') '<x/>'
+    $inCf = Join-Path $outDir 'in [1].cf'
+    $inDt = Join-Path $outDir 'in [1].dt'
+    $inEpf = Join-Path $outDir 'in [1].epf'
+    foreach ($f in @($inCf, $inDt, $inEpf)) { Write-Utf8 $f 'fake' }
+
+    # db-create on a spaced/Cyrillic/bracketed/semicolon path
+    $run = Invoke-Tool $Create @('-InfoBasePath', $ibPath) $proj @{ FAKE1C_CREATE_IB = '1' }
+    Assert-Equal 0 $run.ExitCode "db-create exit code (stdout: $($run.StdOut))"
+    Assert-True ($run.Launches[0].Contains("CREATEINFOBASE File=`"$ibPath`"")) "db-create cmdline: $($run.Launches[0])"
+
+    # All remaining Designer tools against that infobase
+    $calls = @(
+        @{ Script = $LoadXml;  Args = @('-ConfigDir', $srcDir, '-Files', 'Catalogs/Item.xml'); Fake = @{} },
+        @{ Script = $DumpXml;  Args = @('-ConfigDir', (Join-Path $outDir 'dump [1]')); Fake = @{ FAKE1C_DUMP_SAMPLE = 'ConfigDumpInfo.xml' } },
+        @{ Script = $Update;   Args = @(); Fake = @{} },
+        @{ Script = $DumpCf;   Args = @('-OutputFile', (Join-Path $outDir 'out [1].cf')); Fake = @{ FAKE1C_CREATE_OUT = '1' } },
+        @{ Script = $LoadCf;   Args = @('-InputFile', $inCf); Fake = @{} },
+        @{ Script = $DumpDt;   Args = @('-OutputFile', (Join-Path $outDir 'out [1].dt')); Fake = @{ FAKE1C_CREATE_OUT = '1' } },
+        @{ Script = $LoadDt;   Args = @('-InputFile', $inDt); Fake = @{} },
+        @{ Script = $CfeAdmin; Args = @('-Command', 'list'); Fake = @{} },
+        @{ Script = $EpfBuild; Args = @('-SourceFile', (Join-Path $srcDir 'Catalogs\Item.xml'), '-OutputFile', (Join-Path $outDir 'built [1].epf'), '-Checks', 'off'); Fake = @{ FAKE1C_CREATE_OUT = '1' } },
+        @{ Script = $EpfDump;  Args = @('-InputFile', $inEpf, '-OutputDir', (Join-Path $outDir 'epf-src [1]')); Fake = @{ FAKE1C_CREATE_OUT = '1' } }
+    )
+    foreach ($c in $calls) {
+        $run = Invoke-Tool $c.Script (@('-InfoBasePath', $ibPath) + $c.Args) $proj $c.Fake
+        $name = Split-Path $c.Script -Leaf
+        Assert-Equal 0 $run.ExitCode "$name exit code (stdout: $($run.StdOut) stderr: $($run.StdErr))"
+        Assert-True ($run.Launches.Count -ge 1) "$name did not launch platform"
+        Assert-True ($run.Launches[-1].Contains("/F `"$ibPath`"")) "$name missing quoted /F path: $($run.Launches[-1])"
+    }
+}
+
+Register-Case 'paths: bare File="..." wrapper and multiple trailing slashes unwrap, compound string and server quotes are refused' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibName = U '\u0411\u0430\u0437\u0430 [\u0442\u0435\u0441\u0442]; \u043f\u0440\u043e\u0431\u0435\u043b'
+    $ibPath = Join-Path $proj $ibName
+    [void][System.IO.Directory]::CreateDirectory($ibPath)
+    Write-Utf8 (Join-Path $ibPath '1Cv8.1CD') 'x'
+
+    $wrapped = "File=`"$ibPath\\\`";"
+    $run = Invoke-Tool $Update @('-InfoBasePath', $wrapped) $proj
+    Assert-Equal 0 $run.ExitCode "wrapped File=... exit code (stdout: $($run.StdOut))"
+    Assert-True ($run.Launches[0].Contains("/F `"$ibPath`"")) "unwrapped /F mismatch: $($run.Launches[0])"
+
+    $compound = "File=`"$ibPath`";Locale=`"ru_RU`""
+    $run = Invoke-Tool $Update @('-InfoBasePath', $compound) $proj
+    Assert-Equal 1 $run.ExitCode 'compound connection string should be refused'
+    Assert-Equal 0 $run.Launches.Count 'compound string must not launch platform'
+    Assert-True ($run.StdOut -match 'compound connection string') "compound refusal message missing: $($run.StdOut)"
+
+    $run = Invoke-Tool $Update @('-InfoBaseServer', 'srv"bad', '-InfoBaseRef', 'db') $proj
+    Assert-Equal 1 $run.ExitCode 'quote in -InfoBaseServer should be refused'
+    Assert-Equal 0 $run.Launches.Count 'bad server must not launch platform'
+}
+
+Register-Case 'ibcmd: Windows CRT quoting preserves spaces, Cyrillic, brackets and embedded quotes in argv' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $ibName = U '\u0411\u0430\u0437\u0430 1\u0421 [\u0442\u0435\u0441\u0442]'
+    $ibPath = Join-Path $proj $ibName
+    [void][System.IO.Directory]::CreateDirectory($ibPath)
+    Write-Utf8 (Join-Path $ibPath '1Cv8.1CD') 'x'
+
+    $run = Invoke-Tool $Update @('-V8Path', $ibcmd, '-InfoBasePath', $ibPath, '-AdditionalIbcmdArguments', '--note=a "b" c\') $proj
+    Assert-Equal 0 $run.ExitCode "ibcmd exit code (stdout: $($run.StdOut))"
+    Assert-Equal 1 $run.Argvs.Count 'ibcmd argv count'
+    $parsed = @($run.Argvs[0] -split "`t")
+    Assert-True ($parsed -contains "--db-path=$ibPath") "ibcmd --db-path corrupted: $($run.Argvs[0])"
+    Assert-True ($parsed -contains '--note=a "b" c\') "ibcmd embedded quote/backslash corrupted: $($run.Argvs[0])"
+}
+
+Register-Case 'epf-build: stub launch via -EncodedCommand preserves quotes in extra args and bracketed Cyrillic paths' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $dirName = U '\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0430 [1\u0421] \u043f\u0440\u043e\u0431\u0435\u043b'
+    $epfDir = Join-Path $proj $dirName
+    [void][System.IO.Directory]::CreateDirectory($epfDir)
+    $srcXml = Join-Path $epfDir 'TestProc.xml'
+    $outEpf = Join-Path $epfDir 'Result [1].epf'
+    Write-Utf8 $srcXml '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><ExternalDataProcessor uuid="11111111-1111-1111-1111-111111111111"><Properties><Name>TestProc</Name></Properties></ExternalDataProcessor></MetaDataObject>'
+
+    $run = Invoke-Tool $EpfBuild @('-SourceFile', $srcXml, '-OutputFile', $outEpf, '-Checks', 'off', '-AdditionalV8Arguments', '/L"ru"') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $run.ExitCode "epf-build stub exit code (stdout: $($run.StdOut) stderr: $($run.StdErr))"
+    Assert-True ($run.Launches.Count -ge 2) "expected stub create + build launches, got $($run.Launches.Count)"
+    Assert-True ($run.Launches[0] -match 'CREATEINFOBASE File="') "stub create launch missing: $($run.Launches[0])"
+    Assert-True ($run.Launches[-1].Contains('/L"ru"')) "quotes in -AdditionalV8Arguments lost across stub launch: $($run.Launches[-1])"
+    Assert-True ($run.Launches[-1].Contains("/LoadExternalDataProcessorOrReportFromFiles `"$srcXml`" `"$outEpf`"")) "bracketed paths lost in epf-build: $($run.Launches[-1])"
+}
+
+Register-Case 'db-load-dt: -UnlockCode doubles embedded quotes and is redacted in output' {
+    param($Work)
+    $proj = New-Project $Work @()
+    Write-Utf8 (Join-Path $proj 'in.dt') 'fake'
+    $run = Invoke-Tool $LoadDt @('-InfoBasePath', 'ib', '-InputFile', 'in.dt', '-UnlockCode', 'code"Secret123') $proj
+    Assert-Equal 0 $run.ExitCode "db-load-dt exit code (stdout: $($run.StdOut))"
+    Assert-True ($run.Launches[0].Contains('/UC"code""Secret123"')) "UnlockCode quote doubling missing: $($run.Launches[0])"
+    Assert-True (-not $run.StdOut.Contains('Secret123')) "UnlockCode leaked in output: $($run.StdOut)"
+}
+
+Register-Case 'db-dump-xml: Copy-TreeOver retries transient Windows file lock and diagnoses persistent lock with PID' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $targetDir = Join-Path $proj (U '\u0412\u044b\u0433\u0440\u0443\u0437\u043a\u0430 [1\u0421]')
+    [void][System.IO.Directory]::CreateDirectory($targetDir)
+    $targetFile = Join-Path $targetDir 'ConfigDumpInfo.xml'
+    Write-Utf8 $targetFile '<old/>'
+
+    # 1) Transient lock (400 ms) during ibcmd Full overlay -> Copy-1CFileWithLockDiag retries and succeeds
+    $ready1 = Join-Path $Work 'ready1.flag'
+    $lockScript1 = "`$fs = [System.IO.File]::Open('$($targetFile.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None); [System.IO.File]::WriteAllText('$($ready1.Replace("'", "''"))', 'ok'); Start-Sleep -Milliseconds 400; `$fs.Dispose()"
+    $enc1 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockScript1))
+    $p1 = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc1) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready1) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready1) 'transient locker did not acquire lock'
+        $run1 = Invoke-Tool $DumpXml @('-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-ConfigDir', $targetDir, '-Mode', 'Full') $proj @{ FAKE1C_DUMP_SAMPLE = 'ConfigDumpInfo.xml' }
+        Assert-Equal 0 $run1.ExitCode "transient lock should succeed after retry (stdout: $($run1.StdOut))"
+        Assert-Equal '<dump/>' ([System.IO.File]::ReadAllText($targetFile, [System.Text.Encoding]::UTF8).TrimStart([char]0xFEFF)) 'updated content after retry'
+    } finally {
+        if ($p1 -and -not $p1.HasExited) { try { Stop-Process -Id $p1.Id -Force } catch {} }
+    }
+
+    # 2) Persistent lock -> fails with Win32 code + exact locking PID + hint
+    $ready2 = Join-Path $Work 'ready2.flag'
+    $lockScript2 = "`$fs = [System.IO.File]::Open('$($targetFile.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None); [System.IO.File]::WriteAllText('$($ready2.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc2 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockScript2))
+    $p2 = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc2) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready2) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready2) 'persistent locker did not acquire lock'
+        $run2 = Invoke-Tool $DumpXml @('-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-ConfigDir', $targetDir, '-Mode', 'Full') $proj @{ FAKE1C_DUMP_SAMPLE = 'ConfigDumpInfo.xml' }
+        Assert-Equal 1 $run2.ExitCode "persistent lock must fail (stdout: $($run2.StdOut))"
+        $allOut = "$($run2.StdOut)`n$($run2.StdErr)"
+        Assert-True ($allOut.Contains("PID $($p2.Id)")) "lock diagnostic missing locking PID $($p2.Id): $allOut"
+        Assert-True ($allOut -match 'Win32=(5|32|33)') "lock diagnostic missing Win32 code: $allOut"
+    } finally {
+        if ($p2 -and -not $p2.HasExited) { try { Stop-Process -Id $p2.Id -Force } catch {} }
+    }
+}
+
+Register-Case 'WindowsFs: failed 1cv8 launch prints lock hint with locking PID when 1Cv8.1CD is held open' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibFile = Join-Path $proj 'ib\1Cv8.1CD'
+    $logFile = Join-Path $Work 'locked-out.txt'
+    Write-Utf8 $logFile (U '\u0411\u0430\u0437\u0430 \u0434\u0430\u043d\u043d\u044b\u0445 \u0437\u0430\u0431\u043b\u043e\u043a\u0438\u0440\u043e\u0432\u0430\u043d\u0430')
+    $ready = Join-Path $Work 'ready-ib.flag'
+    $lockScript = "`$fs = [System.IO.File]::Open('$($ibFile.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockScript))
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready) '1Cv8.1CD locker did not start'
+        $run = Invoke-Tool $Update @('-InfoBasePath', 'ib') $proj @{ FAKE1C_OUT = $logFile; FAKE1C_EXIT = '1'; FAKE1C_RESULT = '1' }
+        Assert-Equal 1 $run.ExitCode 'locked IB failure exit code'
+        Assert-True ($run.StdOut.Contains('[hint]') -and $run.StdOut.Contains("PID $($p.Id)")) "lock hint missing PID $($p.Id): $($run.StdOut)"
+    } finally {
+        if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force } catch {} }
+    }
 }
 
 # ---------------------------------------------------------------- run

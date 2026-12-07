@@ -55,23 +55,26 @@ Regression cases: `Ошибок: 0; предупреждений: 1` fails a che
 ## Common launch shape
 
 ```powershell
-Remove-Item '{RESULT_PATH}' -ErrorAction SilentlyContinue   # a stale file reads as this run's verdict
+Remove-Item -LiteralPath '{RESULT_PATH}' -ErrorAction SilentlyContinue   # a stale file reads as this run's verdict
 
-$designerArgs = @(
+# PowerShell 5.1 joins Start-Process -ArgumentList arrays with bare spaces without quoting
+# elements that contain spaces — a spaced /F or /Out path arrives split and breaks the launch.
+# Pre-quote every path / text value and pass a single joined string.
+$designerArgList = @(
     'DESIGNER',
-    '{INFOBASE_FLAG}', '{INFOBASE_PATH}',
-    '/N', '{IB_USER}',
-    '/P', '{IB_PASSWORD}',
+    '{INFOBASE_FLAG} "{INFOBASE_PATH}"',
+    '/N"{IB_USER}"',
+    '/P"{IB_PASSWORD}"',
     '/DisableStartupMessages', '/DisableStartupDialogs',
     # ---- the check itself goes here ----
-    '/Out', '{LOG_PATH}',
-    '/DumpResult', '{RESULT_PATH}'
+    '/Out "{LOG_PATH}"',
+    '/DumpResult "{RESULT_PATH}"'
 )
-$p = Start-Process -FilePath '{PLATFORM_PATH}\bin\1cv8.exe' -ArgumentList $designerArgs -PassThru -WindowStyle Hidden
+$p = Start-Process -FilePath '{PLATFORM_PATH}\bin\1cv8.exe' -ArgumentList ($designerArgList -join ' ') -PassThru -WindowStyle Hidden
 if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force }   # PID-scoped only
 ```
 
-Drop empty optional keys (`/N`, `/P`). A resolved `{LOG_PATH}` / `{RESULT_PATH}` that contains `$env:` goes in double quotes — single quotes do not expand it. `/DisableStartupDialogs` belongs next to `/DisableStartupMessages` — without it a modal dialog can hang the run until the timeout. Kill **only the PID this run started**; never blanket-kill `1cv8` (canon — `content/commands/update1cbase.md → Update retry loop`, step 2).
+Drop empty optional keys (`/N`, `/P`); double any `"` inside `{IB_USER}` / `{IB_PASSWORD}` as `""`, and strip trailing `\` from `{INFOBASE_PATH}` (except a drive root like `C:\`). When interpolating PowerShell variables (such as `$env:TEMP` in `{LOG_PATH}` / `{RESULT_PATH}`), use double-quoted strings with escaped inner quotes (e.g. `"/Out `"$logPath`""`) — single quotes do not expand variables. `/DisableStartupDialogs` belongs next to `/DisableStartupMessages` — without it a modal dialog can hang the run until the timeout. Kill **only the PID this run started**; never blanket-kill `1cv8` (canon — `content/commands/update1cbase.md → Update retry loop`, step 2).
 
 ## Bind the check to the current artifact
 

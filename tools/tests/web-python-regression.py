@@ -362,8 +362,13 @@ class WebRegression(unittest.TestCase):
             self.assertEqual(0, code, output)
             root = ET.parse(self.apache / "publish/rel/default.vrd").getroot()
             self.assertIn(f'File="{self.ib}";', root.get("ib"))
+            code, output = self.run_tool("publish", "-WebExtension", str(self.module), "-AppName", "wrapped",
+                                         "-InfoBasePath", f'File="{self.ib}{os.sep}{os.sep}";')
+            self.assertEqual(0, code, output)
+            root = ET.parse(self.apache / "publish/wrapped/default.vrd").getroot()
+            self.assertIn(f'File="{self.ib}";', root.get("ib"))
             before = self.snapshot()
-            for bad in ('C:base', f'{self.ib}"x'):
+            for bad in ('C:base', f'{self.ib}"x', f'File="{self.ib}";Locale="ru_RU"'):
                 code, output = self.run_tool("publish", "-WebExtension", str(self.module), "-AppName", "bad",
                                              "-InfoBasePath", bad)
                 self.assertEqual(2, code, output)

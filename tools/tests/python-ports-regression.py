@@ -1133,6 +1133,75 @@ def _(work):
 
 # ------------------------------------------------- remove-form: XML style
 
+@case("remove-form: Windows directory lock keeps tree intact and reports locking process and PID")
+def _(work):
+    if os.name != "nt":
+        raise CaseSkipped("Windows NTFS directory-lock case")
+    import time as _time
+
+    # 1) Persistent lock on Ext/Form.xml -> rollback keeps original tree, stderr names WinError + exact PID.
+    src = os.path.join(work, "src-persist")
+    copy_fixture("epf-with-form", src)
+    before = snapshot_tree(src)
+    lock_target = os.path.join(src, "Obrabotka", "Forms", "MainForm", "Ext", "Form.xml")
+    ready = os.path.join(work, "py-rf-ready.flag")
+    locker_code = (
+        "import sys, time\n"
+        "f = open(sys.argv[1], 'rb')\n"
+        "open(sys.argv[2], 'w', encoding='utf-8').write('ok')\n"
+        "time.sleep(30)\n"
+        "f.close()\n"
+    )
+    locker = subprocess.Popen([sys.executable, "-c", locker_code, lock_target, ready])
+    try:
+        deadline = _time.monotonic() + 5.0
+        while not os.path.exists(ready) and _time.monotonic() < deadline:
+            _time.sleep(0.03)
+        assert_true(os.path.exists(ready), "locker child did not acquire handle")
+        run = run_python_tool(REMOVE_FORM_PY, ["-ObjectName", "Obrabotka", "-FormName", "MainForm", "-SrcDir", src, "-Force"], src)
+        assert_equal(1, run["exit_code"], f"locked remove-form.py must fail: {run['stdout']}")
+        assert_true(f"PID {locker.pid}" in run["stderr"], f"stderr missing locking PID {locker.pid}: {run['stderr']}")
+        assert_true("WinError" in run["stderr"], f"stderr missing WinError code: {run['stderr']}")
+        assert_true(not os.path.exists(os.path.join(src, QUARANTINE)), "empty quarantine must be cleaned on rollback")
+        assert_tree_identical(before, snapshot_tree(src), "tree after locked directory rename failure")
+    finally:
+        if locker.poll() is None:
+            locker.terminate()
+            try:
+                locker.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                locker.kill()
+
+    # 2) Transient lock (0.35 s) -> retry clears it and removal succeeds.
+    src2 = os.path.join(work, "src-transient")
+    copy_fixture("epf-with-form", src2)
+    lock_target2 = os.path.join(src2, "Obrabotka", "Forms", "MainForm", "Ext", "Form.xml")
+    ready2 = os.path.join(work, "py-rf-ready2.flag")
+    locker_code2 = (
+        "import sys, time\n"
+        "f = open(sys.argv[1], 'rb')\n"
+        "open(sys.argv[2], 'w', encoding='utf-8').write('ok')\n"
+        "time.sleep(0.35)\n"
+        "f.close()\n"
+    )
+    locker2 = subprocess.Popen([sys.executable, "-c", locker_code2, lock_target2, ready2])
+    try:
+        deadline = _time.monotonic() + 5.0
+        while not os.path.exists(ready2) and _time.monotonic() < deadline:
+            _time.sleep(0.03)
+        assert_true(os.path.exists(ready2), "transient locker child did not acquire handle")
+        run2 = run_python_tool(REMOVE_FORM_PY, ["-ObjectName", "Obrabotka", "-FormName", "MainForm", "-SrcDir", src2, "-Force"], src2)
+        assert_equal(0, run2["exit_code"], f"transient lock should succeed after retry: {run2['stderr']}")
+        assert_true(not os.path.exists(os.path.join(src2, "Obrabotka", "Forms", "MainForm")), "form dir not removed")
+    finally:
+        if locker2.poll() is None:
+            locker2.terminate()
+            try:
+                locker2.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                locker2.kill()
+
+
 @case("remove-form: ChildObjects keeps its exact indentation for first / middle / last")
 def _(work):
     # Three forms so the removed one can be first, middle or last in the block.

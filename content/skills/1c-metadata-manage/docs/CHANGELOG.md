@@ -232,6 +232,14 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Local fix `2026-12-07` — spaced / bracketed file-IB paths and Windows lock diagnostics
+
+Hardening across `1c-db-ops` (`db-create`, `db-load-xml`, `db-dump-xml`, `db-update`, `db-dump-cf`, `db-load-cf`, `db-dump-dt`, `db-load-dt`, `db-load-git`, `db-cfe-admin`, `db-run`, `install-files-update`) and the shared helper `tools/_common/WindowsFs.ps1`:
+
+- **Path & quoting hardening:** `ConvertTo-CleanPath` strips multiple trailing separators (`while`), unwraps bare `File="..."` / `File=...;` wrappers for `-InfoBasePath` / `INFOBASE_PATH` / `-TempBasePath` (refusing compound connection strings), and rejects quotes in server/ref/URL values. `Invoke-PlatformProcess` formats `ibcmd` arguments with Windows CRT `CommandLineToArgvW` backslash-and-quote escaping. `db-load-dt` doubles quotes inside `/UC` and redacts `-UnlockCode`; `db-run` resolves relative `-Execute`.
+- **Wildcard-safe filesystem ops (`[brackets]`):** switched `Test-Path`, `Get-Content`, `Get-ChildItem`, `Remove-Item`, `Push-Location` to `-LiteralPath` and `New-Item -ItemType Directory` to `[System.IO.Directory]::CreateDirectory(...)` across the `db-*` / `epf-*` / `web-publish` families so infobase and source paths containing `[...]` with spaces and Cyrillic no longer trigger false missing-IB / missing-output failures.
+- **Windows lock diagnostics (`WindowsFs.ps1`):** added bounded retries on Win32 lock codes (`5`, `32`, `33`, `145`) and Restart Manager (`rstrtmgr.dll`) + `Win32_Process` locking-process diagnostics (naming operation, path(s), Win32 error, locking process + PID, and next steps) for directory/file copy/move/remove (`db-dump-xml` `Copy-TreeOver`, `install-files-update`), plus lock-holder hints on failed platform runs.
+
 ### Local fix `2026-11-25` — `db-update -SessionTerminate`
 
 `db-update` v1.31, local: the script could not end open sessions. `-AdditionalV8Arguments '-SessionTerminate','force'` lands at the end of the command line, after `/Out` and `/DumpResult`, where the platform ignores it, so the update failed with the exclusive-lock error whenever any session was open. New `-SessionTerminate disable|prompt|force`: for `1cv8` it is emitted right after `/UpdateDBCfg` and its `-Dynamic…` option (`/UpdateDBCfg -Dynamic+ -SessionTerminate force`, the form `/update1cbase` uses), for `ibcmd` as `--session-terminate=<mode>` (the `config apply` key `/deploy-and-test` uses). Both spellings are also in the owned-key lists, so passing them through the additional-argument parameters is refused with a hint to the new parameter. `/update1cbase` Step 3b still runs Designer directly and is unchanged. Pinned by `tools/tests/db-tools-regression.ps1` (the fake platform records the command line).
@@ -294,6 +302,13 @@ The PowerShell scripts under `tools/1c-db-ops/scripts/` were refreshed from [Nik
 
 ## epf-manage.md
 
+### Local fix `2026-12-07` — spaced / bracketed paths and stub launch quoting
+
+`epf-build`, `stub-db-create` and `epf-dump` inherit the `ConvertTo-CleanPath`, `Invoke-PlatformProcess`, `-LiteralPath` / `Directory::CreateDirectory`, server/ref quote guard, and `WindowsFs.ps1` lock-hint fixes described under `db-manage.md`; `epf-init` and `erf-init` also switched to `-LiteralPath` / `Directory::CreateDirectory` for bracketed `-SrcDir` paths. In addition:
+
+- `epf-build` `New-StubBase` now launches `stub-db-create.ps1` via `-EncodedCommand` instead of string-interpolating `-Command "$stubCmd"`, preserving double quotes inside `-AdditionalV8Arguments` and paths with spaces, Cyrillic, `[brackets]` or `$` characters.
+- `stub-db-create` resolves relative `-SourceDir`, `-TempBasePath`, `-EmbedSourceFile` and `-ConfigSrc` against the PowerShell working directory and uses `/F "$TempBasePath"` consistently.
+
 ### Upstream sync 2026-11-17 (4fc37e1)
 
 `epf-build` v1.26 → **v1.32**, `stub-db-create` v1.17 → **v1.23**, `epf-dump` v1.22 → **v1.25**. `epf-validate`, `epf-init` and `erf-init` did not change. Quoting and longest-first redaction are the same as in `db-manage.md` above. `/DumpResult` stays.
@@ -341,6 +356,10 @@ The PowerShell script `tools/1c-epf-validate/scripts/epf-validate.ps1` was refre
 - The same script handles `erf-validate` — upstream `erf-validate` is a thin pass-through to `epf-validate.ps1`, the script auto-detects `ExternalReport` vs `ExternalDataProcessor` from the root XML element. No separate `erf-validate.ps1` is shipped.
 
 ## form-manage.md
+
+### Local fix `2026-12-07` — Windows directory-lock retry and diagnostics in `remove-form`
+
+`remove-form.ps1` (via `tools/_common/WindowsFs.ps1`) and `remove-form.py` (via stdlib `ctypes` `rstrtmgr.dll`) now retry transient Windows lock errors (`Win32` 5 / 32 / 33 / 145) during quarantine rename/replace/remove/rollback and, when a directory or file remains locked, preserve transaction rollback while reporting the operation, path(s), Win32 code, locking process + PID (Restart Manager), and recovery instructions. Same retry/diagnostics added to `meta-remove.ps1` and `remove-template.ps1`.
 
 ### Upstream sync 2026-11-27 (29a3a9e)
 
@@ -959,6 +978,10 @@ Scripts refreshed from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikola
 - Platform path resolution follows the `db-*` chain (explicit → `.dev.env` → `.v8-project.json` → auto-detect), locally patched to also accept the version install directory shape used by `.dev.env` `PLATFORM_PATH` (resolves `bin\` for `wsap24.dll`).
 
 ## xdto-manage.md
+
+### Local fix `2026-12-07` — Windows directory-lock diagnostics in `xdto-edit rename`
+
+`xdto-edit` `Rename-Package` now renames the package directory first through `Move-1CPathWithLockDiag` (`tools/_common/WindowsFs.ps1`) and rolls back the directory move if renaming the root XML fails, reporting the locking process and PID instead of leaving a half-renamed package or an opaque access error.
 
 ### Upstream sync `2026-11-01` (`2e75b0f`)
 

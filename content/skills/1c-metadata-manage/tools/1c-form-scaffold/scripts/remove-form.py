@@ -29,6 +29,7 @@ import re
 import shutil
 import stat
 import sys
+import time
 
 from lxml import etree
 
@@ -130,6 +131,170 @@ def require_chain(root, path, what):
                 f"вручную.", 2)
 
 
+_WIN_LOCK_ERRORS = frozenset({5, 32, 33, 145})
+_LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.0)
+
+
+class _WinLockError(OSError):
+    """OSError carrying Windows locking-process diagnostics with clean string formatting."""
+
+    def __init__(self, message, original):
+        super().__init__(original.errno, message, original.filename,
+                         getattr(original, "winerror", None),
+                         getattr(original, "filename2", None))
+        self._diagnostic = message
+
+    def __str__(self):
+        return self._diagnostic
+
+
+def _is_win_lock_error(exc):
+    return (os.name == "nt" and isinstance(exc, OSError)
+            and getattr(exc, "winerror", None) in _WIN_LOCK_ERRORS)
+
+
+def _collect_probe_files(paths, max_files=256):
+    found = []
+    seen = set()
+    for raw in paths:
+        if not raw:
+            continue
+        p = os.path.abspath(raw)
+        if not os.path.exists(p):
+            continue
+        if os.path.isdir(p) and not is_link_or_reparse(p):
+            for dirpath, _dirnames, filenames in os.walk(p, followlinks=False):
+                for fn in filenames:
+                    fp = os.path.join(dirpath, fn)
+                    fkey = os.path.normcase(fp)
+                    if fkey not in seen:
+                        seen.add(fkey)
+                        found.append(fp)
+                        if len(found) >= max_files:
+                            return found
+        elif os.path.isfile(p):
+            key = os.path.normcase(p)
+            if key not in seen:
+                seen.add(key)
+                found.append(p)
+                if len(found) >= max_files:
+                    return found
+    return found
+
+
+def _find_win_lock_holders(paths):
+    """Return locking processes via Windows Restart Manager (rstrtmgr.dll), best-effort."""
+    if os.name != "nt":
+        return []
+    targets = _collect_probe_files(paths)
+    if not targets:
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class RM_UNIQUE_PROCESS(ctypes.Structure):
+            _fields_ = [
+                ("dwProcessId", wintypes.DWORD),
+                ("ProcessStartTime", wintypes.FILETIME),
+            ]
+
+        class RM_PROCESS_INFO(ctypes.Structure):
+            _fields_ = [
+                ("Process", RM_UNIQUE_PROCESS),
+                ("strAppName", wintypes.WCHAR * 256),
+                ("strServiceShortName", wintypes.WCHAR * 64),
+                ("ApplicationType", wintypes.DWORD),
+                ("AppStatus", wintypes.ULONG),
+                ("TSSessionId", wintypes.DWORD),
+                ("bRestartable", wintypes.BOOL),
+            ]
+
+        rstrtmgr = ctypes.WinDLL("rstrtmgr", use_last_error=False)
+        rstrtmgr.RmStartSession.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, wintypes.LPWSTR]
+        rstrtmgr.RmStartSession.restype = wintypes.DWORD
+        rstrtmgr.RmRegisterResources.argtypes = [
+            wintypes.DWORD, wintypes.UINT, ctypes.POINTER(wintypes.LPCWSTR),
+            wintypes.UINT, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p,
+        ]
+        rstrtmgr.RmRegisterResources.restype = wintypes.DWORD
+        rstrtmgr.RmGetList.argtypes = [
+            wintypes.DWORD, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT),
+            ctypes.POINTER(RM_PROCESS_INFO), ctypes.POINTER(wintypes.DWORD),
+        ]
+        rstrtmgr.RmGetList.restype = wintypes.DWORD
+        rstrtmgr.RmEndSession.argtypes = [wintypes.DWORD]
+        rstrtmgr.RmEndSession.restype = wintypes.DWORD
+
+        session = wintypes.DWORD(0)
+        key = ctypes.create_unicode_buffer(64)
+        if rstrtmgr.RmStartSession(ctypes.byref(session), 0, key) != 0:
+            return []
+        try:
+            arr_type = wintypes.LPCWSTR * len(targets)
+            files_arr = arr_type(*targets)
+            if rstrtmgr.RmRegisterResources(session, len(targets), files_arr, 0, None, 0, None) != 0:
+                return []
+            needed = wintypes.UINT(0)
+            count = wintypes.UINT(0)
+            reboot = wintypes.DWORD(0)
+            res = rstrtmgr.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), None, ctypes.byref(reboot))
+            if res != 234 or needed.value == 0:
+                return []
+            buf_size = needed.value + 4
+            buf = (RM_PROCESS_INFO * buf_size)()
+            count = wintypes.UINT(buf_size)
+            res = rstrtmgr.RmGetList(session, ctypes.byref(needed), ctypes.byref(count), buf, ctypes.byref(reboot))
+            if res != 0:
+                return []
+            holders = []
+            seen_pids = set()
+            self_pid = os.getpid()
+            for i in range(count.value):
+                info = buf[i]
+                pid = int(info.Process.dwProcessId)
+                if pid == self_pid or pid in seen_pids:
+                    continue
+                seen_pids.add(pid)
+                app = (info.strAppName or info.strServiceShortName or "процесс").strip()
+                holders.append(f"{app} (PID {pid})")
+            return holders
+        finally:
+            rstrtmgr.RmEndSession(session)
+    except Exception:  # noqa: BLE001 - best-effort diagnostic only
+        return []
+
+
+def _format_win_lock_error(operation, src, dst, exc):
+    winerr = getattr(exc, "winerror", None)
+    code_part = f"WinError {winerr}" if winerr is not None else "OSError"
+    path_part = f"'{src}' -> '{dst}'" if dst else f"'{src}'"
+    holders = _find_win_lock_holders([src, dst])
+    if holders:
+        who = "Заблокировано процессом: " + ", ".join(holders) + "."
+    else:
+        who = ("Блокирующий процесс через Restart Manager не определён "
+               "(возможна блокировка каталога текущим рабочим каталогом другого процесса, "
+               "проводником, IDE, антивирусом или сеансом 1С).")
+    return (f"Не удалось выполнить {operation} для {path_part} ({code_part}: {exc}). "
+            f"{who} Что сделать: закройте указанные процессы или открытые файлы/окна в этом каталоге "
+            f"и повторите операцию.")
+
+
+def _run_with_lock_diag(operation, src, dst, action):
+    last_exc = None
+    for attempt in range(len(_LOCK_RETRY_DELAYS) + 1):
+        try:
+            return action()
+        except OSError as exc:
+            if not _is_win_lock_error(exc):
+                raise
+            last_exc = exc
+            if attempt < len(_LOCK_RETRY_DELAYS):
+                time.sleep(_LOCK_RETRY_DELAYS[attempt])
+    raise _WinLockError(_format_win_lock_error(operation, src, dst, last_exc), last_exc) from last_exc
+
+
 class _Step:
     """One reversible step of the transaction.
 
@@ -200,7 +365,8 @@ class Transaction:
         shutil.copyfile(path, backup)
 
         def restore():
-            shutil.copyfile(backup, path)
+            _run_with_lock_diag("восстановление файла", backup, path,
+                                lambda: shutil.copyfile(backup, path))
 
         # A copy, not a move: it stops being the only copy once it is back in place,
         # so its own success flag is what decides - and a failed copy leaves it set.
@@ -211,22 +377,28 @@ class Transaction:
     def move_away(self, path, slot):
         """Delete by renaming into the quarantine - reversible and never partial."""
         parked = os.path.join(self.quarantine, slot)
-        os.replace(path, parked)
-        self.steps.append(_Step(f"put back {path}", lambda: os.replace(parked, path),
-                                (parked, path),
-                                lambda step: os.path.exists(step.recovery[0])))
+        _run_with_lock_diag("переименование в карантин", path, parked,
+                            lambda: os.replace(path, parked))
+        self.steps.append(_Step(
+            f"put back {path}",
+            lambda: _run_with_lock_diag("возврат из карантина", parked, path,
+                                        lambda: os.replace(parked, path)),
+            (parked, path),
+            lambda step: os.path.exists(step.recovery[0])))
 
     def replace_file(self, path, payload, slot="root-new.xml"):
         """Swap in new bytes atomically; the undo is the backup taken earlier."""
         staged = os.path.join(self.quarantine, slot)
         with open(staged, "wb") as handle:
             handle.write(payload)
-        os.replace(staged, path)
+        _run_with_lock_diag("замена файла", staged, path,
+                            lambda: os.replace(staged, path))
 
     def commit(self):
         """Point of no return: drop the quarantine, and with it the deleted files."""
         self.steps = []
-        shutil.rmtree(self.quarantine)
+        _run_with_lock_diag("удаление каталога карантина", self.quarantine, None,
+                            lambda: shutil.rmtree(self.quarantine))
         self.started = False
 
     def rollback(self):
@@ -248,7 +420,8 @@ class Transaction:
         if outstanding:
             return RollbackReport(problems, outstanding, True)
         try:
-            shutil.rmtree(self.quarantine)
+            _run_with_lock_diag("удаление каталога карантина", self.quarantine, None,
+                                lambda: shutil.rmtree(self.quarantine))
         except OSError as exc:
             problems.append(f"remove quarantine {self.quarantine}: {exc}")
             return RollbackReport(problems, [], True)

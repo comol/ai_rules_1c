@@ -45,6 +45,18 @@ function ConvertTo-CleanPath {
     if ($v.Length -ge 2 -and $v[0] -eq $v[-1] -and ($v[0] -eq '"' -or $v[0] -eq "'")) {
         $v = $v.Substring(1, $v.Length - 2).Trim()
     }
+    if ($ParamName -in @('-InfoBasePath', 'INFOBASE_PATH', '-TempBasePath') -and $v -match '^(?i)File\s*=') {
+        # Accept a bare File="..." / File=...; connection string (including ';' inside quotes);
+        # reject compound strings carrying extra keys (Locale=, Usr=, ...) so nothing is silently dropped.
+        if ($v -match '^(?i)File\s*=\s*"([^"]+)"\s*;?$') {
+            $v = $Matches[1].Trim()
+        } elseif ($v -match '^(?i)File\s*=\s*([^;"'']+)\s*;?$') {
+            $v = $Matches[1].Trim()
+        } else {
+            Write-Host "Error: $ParamName expects a file infobase directory path (or bare File=`"...`"), not a compound connection string: $Value" -ForegroundColor Red
+            exit 1
+        }
+    }
     # «C:x» — от текущего каталога диска C, своего у каждого процесса: смысл не угадать, почти
     # всегда это опечатка в «C:\x». Отказ с подсказкой, а не путь «где-то» у платформы.
     if ($v -match '^[A-Za-z]:(?![\\/])') {
@@ -52,7 +64,7 @@ function ConvertTo-CleanPath {
         Write-Host "Error: $ParamName is relative to the current directory of drive $drive ($Value) - use $drive\$($v.Substring(2)) or a path without a drive" -ForegroundColor Red
         exit 1
     }
-    if ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
+    while ($v.Length -gt 3 -and ($v[-1] -eq '\' -or $v[-1] -eq '/')) { $v = $v.Substring(0, $v.Length - 1) }
     if ($v.Contains('"')) {
         Write-Host "Error: $ParamName contains a quote character: $Value" -ForegroundColor Red
         exit 1
@@ -65,6 +77,23 @@ $V8Path = ConvertTo-CleanPath $V8Path '-V8Path'
 $TempBasePath = ConvertTo-CleanPath $TempBasePath '-TempBasePath'
 $EmbedSourceFile = ConvertTo-CleanPath $EmbedSourceFile '-EmbedSourceFile'
 $ConfigSrc = ConvertTo-CleanPath $ConfigSrc '-ConfigSrc'
+
+function Resolve-StubAbsPath {
+    param([string]$Path)
+    if (-not $Path) { return $Path }
+    if ($Path -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})') {
+        $cwd = (Get-Location).ProviderPath
+        $joined = if ($Path -match '^[\\/]') { [System.IO.Path]::GetPathRoot($cwd).TrimEnd('\', '/') + $Path }
+            else { [System.IO.Path]::Combine($cwd, $Path) }
+        $Path = [System.IO.Path]::GetFullPath($joined)
+    }
+    while ($Path.Length -gt 3 -and ($Path[-1] -eq '\' -or $Path[-1] -eq '/')) { $Path = $Path.Substring(0, $Path.Length - 1) }
+    return $Path
+}
+$SourceDir = Resolve-StubAbsPath $SourceDir
+$TempBasePath = Resolve-StubAbsPath $TempBasePath
+$EmbedSourceFile = Resolve-StubAbsPath $EmbedSourceFile
+$ConfigSrc = Resolve-StubAbsPath $ConfigSrc
 
 # --- Additional platform arguments ---
 $script:V8OwnedKeys = @(
@@ -110,7 +139,7 @@ function Get-ProjectExtraArgs {
     param([string]$Name)
     # 1c-rules: .dev.env wins over .v8-project.json (single source of truth).
     $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
-    if (Test-Path $__devEnvHelper) {
+    if (Test-Path -LiteralPath $__devEnvHelper) {
         . $__devEnvHelper
         $__devEnvKey = if ($Name -eq 'ibcmdargs') { 'IBCMD_ARGS' } else { 'PLATFORM_ARGS' }
         $__devEnvArgs = @(Get-1CDevEnvArgs $__devEnvKey)
@@ -119,9 +148,9 @@ function Get-ProjectExtraArgs {
     $dir = (Get-Location).ProviderPath
     while ($dir) {
         $pf = Join-Path $dir ".v8-project.json"
-        if (Test-Path $pf) {
+        if (Test-Path -LiteralPath $pf) {
             try {
-                $j = Get-Content $pf -Raw -Encoding UTF8 | ConvertFrom-Json
+                $j = Get-Content -LiteralPath $pf -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ($j.$Name) { return @($j.$Name | ForEach-Object { [string]$_ }) }
             } catch {}
             return @()
@@ -244,7 +273,7 @@ $typeMap = @{}  # MetadataType -> @(Name1, Name2, ...)
 $srcRootVersion = ""
 $srcAnyVersion = ""
 
-$xmlFiles = Get-ChildItem -Path $SourceDir -Filter "*.xml" -Recurse -File
+$xmlFiles = Get-ChildItem -LiteralPath $SourceDir -Filter "*.xml" -Recurse -File
 foreach ($f in $xmlFiles) {
 	$content = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8)
 
@@ -835,13 +864,13 @@ function Add-SourceObjectToConfig {
 	}
 
 	$objDir = Join-Path $CfgDir $folder
-	New-Item -ItemType Directory -Path $objDir -Force | Out-Null
+	[void][System.IO.Directory]::CreateDirectory($objDir)
 	$encBom = New-Object System.Text.UTF8Encoding($true)
 	[IO.File]::WriteAllText((Join-Path $objDir "$name.xml"), $conv, $encBom)
 
 	# Содержимое объекта — как есть; в XML та же подстановка типа, .bsl копируются байт в байт.
 	$srcContent = Join-Path (Split-Path $SourceXml -Parent) $name
-	if (Test-Path $srcContent) {
+	if (Test-Path -LiteralPath $srcContent) {
 		# Длину префикса берём у РАЗРЕШЁННОГО пути, а не у переданной строки: путь может
 		# прийти с коротким именем (C:\Users\NSHIRO~1\…), а Get-ChildItem отдаёт полное — тогда
 		# отрезание по длине исходной строки оставляет в относительном пути чужие символы.
@@ -850,7 +879,7 @@ function Add-SourceObjectToConfig {
 		foreach ($f in (Get-ChildItem -LiteralPath $srcRoot -Recurse -File)) {
 			$rel = $f.FullName.Substring($srcRoot.Length).TrimStart('\', '/')
 			$dst = Join-Path $dstContent $rel
-			New-Item -ItemType Directory -Path (Split-Path $dst -Parent) -Force | Out-Null
+			[void][System.IO.Directory]::CreateDirectory((Split-Path $dst -Parent))
 			if ($f.Extension -ieq '.xml') {
 				$t = [IO.File]::ReadAllText($f.FullName, [Text.Encoding]::UTF8)
 				$t = $reGuid.Replace($t, $reissue)
@@ -858,7 +887,7 @@ function Add-SourceObjectToConfig {
 				if ($f.Name -eq 'Form.xml') { $t = Convert-ManualQueryLists $t }
 				[IO.File]::WriteAllText($dst, $t, $encBom)
 			} else {
-				Copy-Item -Path $f.FullName -Destination $dst -Force
+				Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
 			}
 		}
 	}
@@ -871,7 +900,7 @@ function Add-SourceObjectToConfig {
 if ($needCfg) {
 	$enc = New-Object System.Text.UTF8Encoding($true)
 	$cfgDir = Join-Path $TempBasePath "cfg"
-	New-Item -ItemType Directory -Path $cfgDir -Force | Out-Null
+	[void][System.IO.Directory]::CreateDirectory($cfgDir)
 
 	$embedded = $null
 	if ($embedRequested) {
@@ -2211,7 +2240,13 @@ function Invoke-PlatformProcess {
     $arguments = if ($PreQuoted) {
         $ProcArgs -join ' '
     } else {
-        ($ProcArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+        ($ProcArgs | ForEach-Object {
+            if ($_ -eq '' -or $_ -match '[\s"]') {
+                '"' + (($_ -replace '(\\*)(")', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+            } else {
+                $_
+            }
+        }) -join ' '
     }
     # Wait for the process, not for EOF: a child it leaves behind (crashpad_handler on 8.5)
     # inherits the pipes and keeps them open. By the time the platform exits, what it wrote
@@ -2294,7 +2329,7 @@ $extraArgString = -join ($extraArgs | ForEach-Object { ' ' + (ConvertTo-QuotedIf
 if ($stubEngine -eq "ibcmd") {
 	Write-Host "Creating infobase (ibcmd): $TempBasePath"
 	$ibData = Join-Path ([IO.Path]::GetTempPath()) "stub_data_$(Get-Random)"
-	New-Item -ItemType Directory -Path $ibData -Force | Out-Null
+	[void][System.IO.Directory]::CreateDirectory($ibData)
 	$ibArgs = @("infobase", "create", "--db-path=$TempBasePath", "--create-database")
 	if ($needCfg) { $ibArgs += "--import=$(Join-Path $TempBasePath 'cfg')", "--apply", "--force" }
 	$ibArgs += "--data=$ibData"
@@ -2302,13 +2337,13 @@ if ($stubEngine -eq "ibcmd") {
 	$__ib = Invoke-PlatformProcess $V8Path $ibArgs
 	$ibOut = $__ib.Output
 	$ibRc = $__ib.ExitCode
-	Remove-Item -Path $ibData -Recurse -Force -ErrorAction SilentlyContinue
+	Remove-Item -LiteralPath $ibData -Recurse -Force -ErrorAction SilentlyContinue
 	if ($ibRc -ne 0) {
 		Write-PlatformOutput $ibOut
 		Write-Error "Failed to create stub infobase (code: $ibRc)"
 		exit 1
 	}
-	if ($needCfg) { Remove-Item -Path (Join-Path $TempBasePath "cfg") -Recurse -Force -ErrorAction SilentlyContinue }
+	if ($needCfg) { Remove-Item -LiteralPath (Join-Path $TempBasePath "cfg") -Recurse -Force -ErrorAction SilentlyContinue }
 	Write-Host "[OK] Stub database created: $TempBasePath"
 	Write-Host $TempBasePath
 	exit 0
@@ -2331,11 +2366,11 @@ if ($needCfg) {
 	Write-Host "Loading configuration from files..."
 	$loadLog = Join-Path $TempBasePath "load_log.txt"
 	$loadResult = Join-Path $TempBasePath "load_result.txt"
-	$loadArgs = "DESIGNER /F`"$TempBasePath`" /LoadConfigFromFiles `"$cfgDir`" /Out `"$loadLog`" /DumpResult `"$loadResult`" /DisableStartupDialogs" + $extraArgString
+	$loadArgs = "DESIGNER /F `"$TempBasePath`" /LoadConfigFromFiles `"$cfgDir`" /Out `"$loadLog`" /DumpResult `"$loadResult`" /DisableStartupDialogs" + $extraArgString
 	$proc = Invoke-PlatformProcess $V8Path @($loadArgs) -PreQuoted
 	$dumpError = if ($proc.ExitCode -eq 0) { Get-DumpResultError $loadResult } else { '' }
 	if ($proc.ExitCode -ne 0 -or $dumpError) {
-		if (Test-Path $loadLog) { Get-Content $loadLog -Raw -ErrorAction SilentlyContinue | Write-Host }
+		if (Test-Path -LiteralPath $loadLog) { Get-Content -LiteralPath $loadLog -Raw -ErrorAction SilentlyContinue | Write-Host }
 		Write-PlatformOutput $proc.Output
 		if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red }
 		Write-Error "Failed to load config (code: $($proc.ExitCode))"
@@ -2346,11 +2381,11 @@ if ($needCfg) {
 	Write-Host "Updating database configuration..."
 	$updateLog = Join-Path $TempBasePath "update_log.txt"
 	$updateResult = Join-Path $TempBasePath "update_result.txt"
-	$updateArgs = "DESIGNER /F`"$TempBasePath`" /UpdateDBCfg /Out `"$updateLog`" /DumpResult `"$updateResult`" /DisableStartupDialogs" + $extraArgString
+	$updateArgs = "DESIGNER /F `"$TempBasePath`" /UpdateDBCfg /Out `"$updateLog`" /DumpResult `"$updateResult`" /DisableStartupDialogs" + $extraArgString
 	$proc = Invoke-PlatformProcess $V8Path @($updateArgs) -PreQuoted
 	$dumpError = if ($proc.ExitCode -eq 0) { Get-DumpResultError $updateResult } else { '' }
 	if ($proc.ExitCode -ne 0 -or $dumpError) {
-		if (Test-Path $updateLog) { Get-Content $updateLog -Raw -ErrorAction SilentlyContinue | Write-Host }
+		if (Test-Path -LiteralPath $updateLog) { Get-Content -LiteralPath $updateLog -Raw -ErrorAction SilentlyContinue | Write-Host }
 		Write-PlatformOutput $proc.Output
 		if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red }
 		Write-Error "Failed to update DB config (code: $($proc.ExitCode))"
@@ -2358,7 +2393,7 @@ if ($needCfg) {
 	}
 
 	# Cleanup cfg dir
-	Remove-Item -Path $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
+	Remove-Item -LiteralPath $cfgDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # --- 7. Output base path ---

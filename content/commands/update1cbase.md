@@ -173,7 +173,9 @@ Loading and updating rarely succeed on a dirty state at the first attempt. Handl
 **2. Terminate the Configurator before the next attempt.** A failed or hung Designer launch can stay alive and hold the configuration lock — every following attempt then dies with `База данных заблокирована` / exclusive-access errors that look like new problems but are not. For retry-aware runs launch Designer with a known process handle and a timeout:
 
 ```powershell
-$p = Start-Process -FilePath '{PLATFORM_PATH}\bin\1cv8.exe' -ArgumentList $designerArgs -PassThru
+# Pass pre-quoted arguments as a single joined string (content/rules/designer-batch-checks.md -> Common launch shape);
+# an unquoted string array breaks paths with spaces in Windows PowerShell 5.1.
+$p = Start-Process -FilePath '{PLATFORM_PATH}\bin\1cv8.exe' -ArgumentList ($designerArgList -join ' ') -PassThru
 if (-not $p.WaitForExit(600000)) { Stop-Process -Id $p.Id -Force }   # 10 min — raise for large configurations
 ```
 

@@ -354,11 +354,37 @@ function Rename-Package([string]$newName) {
 	}
 	$newMd  = Join-Path $xdtoRoot "$newName.xml"
 	$newDir = Join-Path $xdtoRoot $newName
-	if ((Test-Path $newMd) -or (Test-Path $newDir)) { throw "Имя `"$newName`" уже занято другим пакетом" }
+	if ((Test-Path -LiteralPath $newMd) -or (Test-Path -LiteralPath $newDir)) { throw "Имя `"$newName`" уже занято другим пакетом" }
 
-	Edit-Metadata "Name" $newName
-	Move-Item $mdFile $newMd
-	Move-Item $pkgDir $newDir
+	$__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+	$__hasWinFs = Test-Path -LiteralPath $__winFs
+	if ($__hasWinFs) { . $__winFs }
+
+	# Rename the directory FIRST (it is the step Windows locks most often), before mutating
+	# XML or moving the descriptor, so a directory lock never leaves a half-renamed package.
+	if (Test-Path -LiteralPath $pkgDir) {
+		if ($__hasWinFs) {
+			Move-1CPathWithLockDiag -Source $pkgDir -Destination $newDir -IsDirectory -Operation 'переименование каталога XDTO-пакета'
+		} else {
+			Move-Item -LiteralPath $pkgDir -Destination $newDir
+		}
+	}
+	try {
+		Edit-Metadata "Name" $newName
+		if ($__hasWinFs) {
+			Move-1CPathWithLockDiag -Source $mdFile -Destination $newMd -Operation 'переименование XML-описания XDTO-пакета'
+		} else {
+			Move-Item -LiteralPath $mdFile -Destination $newMd
+		}
+	} catch {
+		if ((Test-Path -LiteralPath $newDir) -and -not (Test-Path -LiteralPath $pkgDir)) {
+			try {
+				if ($__hasWinFs) { Move-1CPathWithLockDiag -Source $newDir -Destination $pkgDir -IsDirectory -Operation 'откат переименования каталога XDTO-пакета' }
+				else { Move-Item -LiteralPath $newDir -Destination $pkgDir }
+			} catch { }
+		}
+		throw
+	}
 
 	if (Test-Path $configXml) {
 		$cfg = New-Object System.Xml.XmlDocument

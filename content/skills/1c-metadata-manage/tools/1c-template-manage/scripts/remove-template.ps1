@@ -132,14 +132,30 @@ if (-not $Force) {
 
 # Write a temporary file first and move it over the root XML: the registration
 # change is committed atomically before any template file is deleted.
+$__winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+$__hasWinFs = Test-Path -LiteralPath $__winFs
+if ($__hasWinFs) { . $__winFs }
+
 $tempRootXml = $rootXmlFull.ProviderPath + ".remove-template.tmp"
 [System.IO.File]::WriteAllText($tempRootXml, $xmlText, $encBom)
-Move-Item -LiteralPath $tempRootXml -Destination $rootXmlFull.ProviderPath -Force
+if ($__hasWinFs) {
+	Move-1CPathWithLockDiag -Source $tempRootXml -Destination $rootXmlFull.ProviderPath -Force -Operation 'обновление корневого XML-файла объекта'
+} else {
+	Move-Item -LiteralPath $tempRootXml -Destination $rootXmlFull.ProviderPath -Force
+}
 
-if (Test-Path $templateDir) {
-	Remove-Item -Path $templateDir -Recurse -Force
+if (Test-Path -LiteralPath $templateDir) {
+	if ($__hasWinFs) {
+		Remove-1CPathWithLockDiag -Path $templateDir -Recurse -Operation 'удаление каталога макета'
+	} else {
+		Remove-Item -LiteralPath $templateDir -Recurse -Force
+	}
 	Write-Host "[OK] Removed directory: $templateDir"
 }
-Remove-Item -Path $templateMetaPath -Force
+if ($__hasWinFs) {
+	Remove-1CPathWithLockDiag -Path $templateMetaPath -Operation 'удаление XML-файла макета'
+} else {
+	Remove-Item -LiteralPath $templateMetaPath -Force
+}
 Write-Host "[OK] Removed file: $templateMetaPath"
 Write-Host "[OK] Template $TemplateName removed from $rootXmlPath"
