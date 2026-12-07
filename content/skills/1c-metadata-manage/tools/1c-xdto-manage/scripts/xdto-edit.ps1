@@ -381,7 +381,9 @@ function Rename-Package([string]$newName) {
 			try {
 				if ($__hasWinFs) { Move-1CPathWithLockDiag -Source $newDir -Destination $pkgDir -IsDirectory -Operation 'откат переименования каталога XDTO-пакета' }
 				else { Move-Item -LiteralPath $newDir -Destination $pkgDir }
-			} catch { }
+			} catch {
+				[Console]::Error.WriteLine("[WARN] Не удалось откатить переименование каталога '$newDir' -> '$pkgDir': $($_.Exception.Message). Каталог остался переименованным по пути '$newDir'.")
+			}
 		}
 		throw
 	}

@@ -153,7 +153,7 @@ function Invoke-RepoOps($Case, [string[]]$ToolArgs, [string]$Log = '', [int]$Exi
     $saved = @{}
     foreach ($k in 'FAKE1C_LOG', 'FAKE1C_EXIT', 'FAKE1C_RESULT', 'FAKE1C_CAPTURE', 'FAKE1C_REPORT', 'TEMP', 'TMP') { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
     try {
-        $env:FAKE1C_LOG = if ($Log) { Join-Path $FixturesDir $Log } else { '' }
+        $env:FAKE1C_LOG = if ($Log) { if ([System.IO.Path]::IsPathRooted($Log)) { $Log } else { Join-Path $FixturesDir $Log } } else { '' }
         $env:FAKE1C_REPORT = if ($Report) { Join-Path $FixturesDir $Report } else { '' }
         $env:FAKE1C_EXIT = "$Exit"
         $env:FAKE1C_RESULT = $Result
@@ -505,6 +505,32 @@ Register-Case 'paths: spaces, Cyrillic, brackets and File="..." wrapper work in 
     $rSrv = Invoke-RepoOps $c @('-V8Path', $script:FakeExe, '-Operation', 'status', '-InfoBaseServer', 'srv"bad', '-InfoBaseRef', 'db', '-RepositoryPath', $repoDir) '' 0 -NoDefaults
     Assert-Equal 1 $rSrv.ExitCode 'quote in -InfoBaseServer refused'
     Assert-True (-not $rSrv.Launched) 'bad server must not launch platform'
+}
+
+Register-Case 'lock hint: failed run prints locking PID and still outputs the /Out log' {
+    param($Work)
+    $c = New-RepoCase $Work
+    $ibFile = Join-Path $c.Ib '1Cv8.1CD'
+    $lockLog = Join-Path $Work 'locked.log'
+    [System.IO.File]::WriteAllText($lockLog, [regex]::Unescape('\u0411\u0430\u0437\u0430 \u0434\u0430\u043d\u043d\u044b\u0445 \u0437\u0430\u0431\u043b\u043e\u043a\u0438\u0440\u043e\u0432\u0430\u043d\u0430'), (New-Object System.Text.UTF8Encoding($true)))
+    $ready = Join-Path $Work 'repo-lock-ready.flag'
+    $lockScript = "`$fs = [System.IO.File]::Open('$($ibFile.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockScript))
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready) '1Cv8.1CD locker did not acquire handle'
+        $r = Invoke-RepoOps $c @('-Operation', 'status') $lockLog 1
+        Assert-Equal 1 $r.ExitCode 'locked status exit code'
+        Assert-NotContains $r.Out 'ParameterBindingException' 'no parameter binding error'
+        Assert-NotContains $r.Out 'Cannot find a parameter' 'no unknown parameter error'
+        Assert-Contains $r.Out '[hint]' 'lock hint printed'
+        Assert-Contains $r.Out ("PID $($p.Id)") "locking PID $($p.Id) named"
+        Assert-Contains $r.Out '--- Log (/Out) ---' '/Out log still printed after hint'
+    } finally {
+        if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force } catch {} }
+    }
 }
 
 # ---------------------------------------------------------------- run

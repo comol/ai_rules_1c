@@ -1173,7 +1173,7 @@ try {
         Write-Host "Repository operation '$Operation' failed (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
         Write-ConnectionHint $logContent $RepositoryPath $RepositoryUser
         if (Get-Command Write-1CLockHintIfApplicable -ErrorAction SilentlyContinue) {
-            Write-1CLockHintIfApplicable -Paths @($InfoBasePath, $OutputFile) -DiagnosticText ("$logContent`n$($run.Output)")
+            Write-1CLockHintIfApplicable -LogText ("$logContent`n$($run.Output)") -CandidatePaths @($InfoBasePath, $OutputFile)
         }
     }
 

@@ -355,6 +355,7 @@ function Write-1CLockHintIfApplicable {
     # Inspect platform / robocopy error output for access/lock failures and, if a process
     # currently holds the target path (file infobase 1Cv8.1CD, output file or directory),
     # print an actionable [hint] naming that process and PID. Never throws.
+    [CmdletBinding()]
     param(
         [string]$LogText,
         [string[]]$CandidatePaths
