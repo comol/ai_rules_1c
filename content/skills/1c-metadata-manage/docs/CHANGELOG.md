@@ -92,6 +92,14 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Local feature `2026-12-07` — update/import extension sources from binary `.cfe` (`cfe-update-from-bin`)
+
+Added clean-room local tool `tools/1c-cfe-manage/scripts/cfe-update-from-bin.ps1` (v1.0) to update existing extension XML sources (or import into a new directory) directly from a binary `.cfe` file without touching any working infobase:
+
+- Unpacks `.cfe` via an isolated temporary file infobase in `%TEMP%` using sibling `1c-db-ops` scripts (`db-create` → `db-load-cf -NoApplyCheck` → `db-dump-xml`, supporting both `1cv8` and `ibcmd`), verified byte-for-byte identical to an infobase dump on 1C 8.3.27.2130.
+- Enforces extension identity checks (`ObjectBelonging=Adopted` + `ConfigurationExtensionPurpose`, refuses overwriting a main configuration, checks `<Name>` and root `<Configuration uuid>` match unless `-Force`).
+- Performs a SHA-256 diff (`-DryRun`, `-Json`), updates only changed files, deletes stale 1C metadata files/empty dirs while preserving non-1C files (`.git/`, `.gitignore`, `README*`, `docs/`), rolls back on failure with `WindowsFs.ps1` lock diagnostics, and runs optional post-update `cfe-validate.ps1`.
+
 ### Upstream sync 2026-12-03 (168f10a)
 
 `cfe-borrow` v1.67 → **v1.69**, `cfe-validate` v1.37 → **v1.39**.
@@ -231,6 +239,14 @@ Full description in section 4 above.
 An extension is the **default answer** when a typical object on vendor support needs a change: support state stays untouched and vendor updates keep flowing. The mutating tools of this skill now enforce that — they refuse to edit a locked object directly and point here. See [support-manage.md](support-manage.md).
 
 ## db-manage.md
+
+### Local feature `2026-12-07` — isolated infobase snapshot in `.build/` (`db-fetch`)
+
+Added clean-room local tool `tools/1c-db-ops/scripts/db-fetch.ps1` (v1.0) to dump a read-only infobase snapshot into an isolated `.build/snapshots/...` directory without modifying working sources or Git status (for safe diffing and DSH AI-Merge `/merge1c`):
+
+- Delegates export to sibling `db-dump-xml.ps1` (`1cv8` and `ibcmd`, file and server infobases, explicit flags or `.dev.env` fallback; never silently pulls `EXTENSION_NAME` for main fetches).
+- Stages full/partial dumps in `.build/.staging-<id>` and swaps atomically into `.build/snapshots/cf` (or `cfe/<Extension>`, `cfe-all`, or `<SnapshotName>/...`) via `WindowsFs.ps1`, with optional `-Incremental` (`-Mode Changes`) refresh when a snapshot `ConfigDumpInfo.xml` exists.
+- Refuses any overlap with working source directories (`EXPORT_PATH`, `EXTENSIONS_PATH`, `configSrc`), file infobase, `.git`, or symlinks; auto-creates `.build/.gitignore` (`*`); writes metadata sidecars (`.build/snapshot-meta.json` and `<target>.meta.json`) outside the XML dump tree and supports `-Json` output.
 
 ### Local fix `2026-12-07` — spaced / bracketed file-IB paths and Windows lock diagnostics
 

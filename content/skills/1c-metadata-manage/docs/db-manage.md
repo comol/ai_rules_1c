@@ -339,6 +339,8 @@ Missing baselines must be resolved before the run; `UpdateInfo` does not export 
 
 For `-getChanges` reports or `-configDumpInfoForChanges` delta exports, use the Designer procedure in the synchronization contract. This wrapper has no dedicated parameters for those modes. Keep their report/baseline/output paths distinct; a delta output directory must start empty.
 
+> **Need a read-only snapshot for comparison or AI-Merge without touching working sources?** Do not dump over `src/cf` — use **`db-fetch.ps1`** (section 12 below), which dumps into an isolated gitignored `.build/snapshots/...` directory.
+
 ---
 
 ### 7. Load Configuration from XML
@@ -490,6 +492,54 @@ Return codes: 0 — success / all checks passed / dry run; 1 — error, a failed
 
 ---
 
+### 12. Isolated Infobase Snapshot in `.build/` (`db-fetch`)
+
+```powershell
+# Main configuration snapshot -> .build/snapshots/cf (connection from .dev.env or explicit flags)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-db-ops/scripts/db-fetch.ps1 -InfoBasePath "C:\Bases\MyDB" -UserName "Admin"
+
+# Named extension snapshot with label and JSON output (for diff / AI-Merge /merge1c)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-db-ops/scripts/db-fetch.ps1 -Extension "Доработки" -SnapshotName "before-merge" -Json
+```
+
+Dumps the infobase configuration (or extension) into an **isolated directory under `.build/snapshots/`** without touching working copy sources (`EXPORT_PATH` / `EXTENSIONS_PATH`) or Git status. Designed for safe comparison against working sources and **AI-Merge (`/merge1c` in DSH)** — best used together with DSH.
+
+| Extra Parameter | Description |
+|-----------------|-------------|
+| `-ProjectRoot <path>` | Project root (default: nearest parent containing `.dev.env`, `.v8-project.json` or `.git`) |
+| `-BuildDir <path>` | Isolated build root (default: `<ProjectRoot>\.build`; relative paths resolve from `-ProjectRoot`) |
+| `-SnapshotName <label>` | Optional label subdirectory: `.build/snapshots/<label>/cf` (or `cfe/<Ext>`, `cfe-all`) |
+| `-Extension <name>` | Fetch a named extension into `.build/snapshots/cfe/<name>` (never auto-filled from `.dev.env` `EXTENSION_NAME`) |
+| `-AllExtensions` | Fetch all extensions into `.build/snapshots/cfe-all` |
+| `-Objects <list>` / `-ObjectsFile <path>` | Partial snapshot of selected metadata objects (`scope: partial`) |
+| `-Incremental` | Reuse existing snapshot `ConfigDumpInfo.xml` via `db-dump-xml -Mode Changes` (falls back to full staging if absent) |
+| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Json` | Emit machine-readable JSON metadata (`snapshotDir`, `target`, `scope`, `fileCount`, `descriptorName`, `descriptorUuid`, ...) to stdout |
+
+Connection parameters (`-InfoBasePath` or `-InfoBaseServer` + `-InfoBaseRef`, `-UserName`, `-Password`) may be omitted when `.dev.env` defines `INFOBASE_PATH` / `INFOBASE_KIND` (plus optional `IB_USER` / `IB_PASSWORD`); explicit flags always override `.dev.env`.
+
+#### Layout, Isolation and `.gitignore`
+
+- **Default paths:**
+  - Main configuration: `.build/snapshots/cf`
+  - Single extension: `.build/snapshots/cfe/<Extension>`
+  - All extensions: `.build/snapshots/cfe-all`
+- **Atomic staging:** full/partial snapshots dump into `.build/.staging-<id>` via sibling `db-dump-xml.ps1` and swap atomically into the target directory (using `WindowsFs.ps1` lock retries/diagnostics), so deleted objects never linger as stale files and a failed dump leaves any previous snapshot intact.
+- **Pure XML tree:** metadata sidecars (`.build/snapshot-meta.json` and `<snapshotDir>.meta.json`) are written **outside** the XML dump root so `diff`, `dump-validate` and `/merge1c` see a clean Configurator dump. Passwords are never stored in metadata.
+- **Working-copy guard:** refuses if `-BuildDir` or the target snapshot overlaps `EXPORT_PATH`, `EXTENSIONS_PATH`, `.v8-project.json` `configSrc`, the file infobase directory, `.git`, or a symlink/junction.
+- **Git hygiene:** `db-fetch.ps1` writes `.build/.gitignore` (`*`) automatically. Keep `.build/` in the project's root `.gitignore` as well:
+
+```gitignore
+# 1C local settings, schemas, build artifacts and isolated IB snapshots
+.dev.env
+.v8-xsd/
+.build/
+build/
+release/
+```
+
+---
+
 ### Common Workflows
 
 #### Fix a Bug in a Data Processor
@@ -543,4 +593,4 @@ Within a database update, continue with the applicable checks and `db-update`. I
 
 ---
 
-Scripts vendored from Nikolay-Shirokov/cc-1c-skills; sync history — `docs/CHANGELOG.md`.
+Scripts vendored from Nikolay-Shirokov/cc-1c-skills (plus local `install-files-update.ps1` and `db-fetch.ps1`); sync history — `docs/CHANGELOG.md`.

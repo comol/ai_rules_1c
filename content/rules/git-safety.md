@@ -11,7 +11,7 @@ Load before committing, pushing, rebasing, resetting, configuring `.gitattribute
 ## Commits and Attribution
 
 - **No AI attribution:** never add AI trailers (`Co-Authored-By`, `Signed-off-by` for an AI tool) to commit messages, and never add "Generated with …" banners to PR titles or bodies unless explicitly requested by the user.
-- **No secrets:** never stage or commit `.dev.env`, `.env`, `credentials.json`, `*.key`, `*.pem`, `config.local.*`, tokens, or passwords. Keep secrets in `.gitignore` and use `.dev.env.example` for templates.
+- **No secrets:** never stage or commit `.dev.env`, `.env`, `credentials.json`, `*.key`, `*.pem`, `config.local.*`, tokens, or passwords. Keep secrets, local build outputs (`build/`, `release/`), platform XSDs (`.v8-xsd/`) and isolated infobase snapshots (`.build/`) in `.gitignore` and use `.dev.env.example` for templates.
 - **Dangling commits persist on GitHub:** `git push --force` does not erase previously pushed commits from object storage or forks. Get commit metadata and secret hygiene right on the first commit.
 
 ## Destructive Commands and Hooks

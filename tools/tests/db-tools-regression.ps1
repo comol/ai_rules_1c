@@ -50,15 +50,17 @@ $DbOps    = Join-Path $ToolsDir '1c-db-ops\scripts'
 $Create   = Join-Path $DbOps 'db-create.ps1'
 $LoadXml  = Join-Path $DbOps 'db-load-xml.ps1'
 $DumpXml  = Join-Path $DbOps 'db-dump-xml.ps1'
+$DbFetch  = Join-Path $DbOps 'db-fetch.ps1'
 $DumpCf   = Join-Path $DbOps 'db-dump-cf.ps1'
 $LoadCf   = Join-Path $DbOps 'db-load-cf.ps1'
 $DumpDt   = Join-Path $DbOps 'db-dump-dt.ps1'
 $LoadDt   = Join-Path $DbOps 'db-load-dt.ps1'
 $Update   = Join-Path $DbOps 'db-update.ps1'
 $CfeAdmin = Join-Path $DbOps 'db-cfe-admin.ps1'
+$CfeFromBin = Join-Path $ToolsDir '1c-cfe-manage\scripts\cfe-update-from-bin.ps1'
 $EpfBuild = Join-Path $ToolsDir '1c-epf-build\scripts\epf-build.ps1'
 $EpfDump  = Join-Path $ToolsDir '1c-epf-dump\scripts\epf-dump.ps1'
-foreach ($required in @($Create, $LoadXml, $DumpXml, $DumpCf, $LoadCf, $DumpDt, $LoadDt, $Update, $CfeAdmin, $EpfBuild, $EpfDump)) {
+foreach ($required in @($Create, $LoadXml, $DumpXml, $DbFetch, $DumpCf, $LoadCf, $DumpDt, $LoadDt, $Update, $CfeAdmin, $CfeFromBin, $EpfBuild, $EpfDump)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
 
@@ -90,7 +92,18 @@ public static class FakePlatform {
     // FAKE1C_EXIT        - exit code
     // FAKE1C_CREATE_IB   - "1" => CREATEINFOBASE creates 1Cv8.1CD at File="..."
     // FAKE1C_DUMP_SAMPLE - file name created inside /DumpConfigToFiles target directory
+    // FAKE1C_DUMP_DIR    - directory tree copied into /DumpConfigToFiles (or ibcmd export) target directory
     // FAKE1C_CREATE_OUT  - "1" => create non-empty files for /DumpCfg, /DumpIB, /LoadExternal...
+    static void CopyTree(string src, string dst) {
+        Directory.CreateDirectory(dst);
+        string srcRoot = Path.GetFullPath(src).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (string f in Directory.EnumerateFiles(srcRoot, "*", SearchOption.AllDirectories)) {
+            string rel = f.Substring(srcRoot.Length + 1);
+            string target = Path.Combine(dst, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(f, target, true);
+        }
+    }
     public static int Main(string[] args) {
         string log = Environment.GetEnvironmentVariable("FAKE1C_LOG");
         if (!String.IsNullOrEmpty(log)) File.AppendAllText(log, Environment.CommandLine + "\n", new UTF8Encoding(false));
@@ -110,6 +123,7 @@ public static class FakePlatform {
         string result = Environment.GetEnvironmentVariable("FAKE1C_RESULT");
         string outSrc = Environment.GetEnvironmentVariable("FAKE1C_OUT");
         string dumpSample = Environment.GetEnvironmentVariable("FAKE1C_DUMP_SAMPLE");
+        string dumpDir = Environment.GetEnvironmentVariable("FAKE1C_DUMP_DIR");
         bool createOut = Environment.GetEnvironmentVariable("FAKE1C_CREATE_OUT") == "1";
         for (int i = 0; i + 1 < args.Length; i++) {
             if (String.Equals(args[i], "/DumpResult", StringComparison.OrdinalIgnoreCase) && result != "none")
@@ -118,9 +132,13 @@ public static class FakePlatform {
                 string text = (!String.IsNullOrEmpty(outSrc) && File.Exists(outSrc)) ? File.ReadAllText(outSrc, Encoding.UTF8) : "";
                 File.WriteAllText(args[i + 1], text, new UTF8Encoding(true));
             }
-            if (!String.IsNullOrEmpty(dumpSample) && String.Equals(args[i], "/DumpConfigToFiles", StringComparison.OrdinalIgnoreCase)) {
-                Directory.CreateDirectory(args[i + 1]);
-                File.WriteAllText(Path.Combine(args[i + 1], dumpSample), "<dump/>", new UTF8Encoding(true));
+            if (String.Equals(args[i], "/DumpConfigToFiles", StringComparison.OrdinalIgnoreCase)) {
+                if (!String.IsNullOrEmpty(dumpDir) && Directory.Exists(dumpDir)) {
+                    CopyTree(dumpDir, args[i + 1]);
+                } else if (!String.IsNullOrEmpty(dumpSample)) {
+                    Directory.CreateDirectory(args[i + 1]);
+                    File.WriteAllText(Path.Combine(args[i + 1], dumpSample), "<dump/>", new UTF8Encoding(true));
+                }
             }
             if (createOut && (
                 String.Equals(args[i], "/DumpCfg", StringComparison.OrdinalIgnoreCase) ||
@@ -139,14 +157,18 @@ public static class FakePlatform {
                 File.WriteAllText(Path.Combine(args[i + 1], "Proc.xml"), "<x/>", new UTF8Encoding(true));
             }
         }
-        if (!String.IsNullOrEmpty(dumpSample) && args.Length >= 4
+        if ((!String.IsNullOrEmpty(dumpSample) || (!String.IsNullOrEmpty(dumpDir) && Directory.Exists(dumpDir))) && args.Length >= 4
             && String.Equals(args[0], "infobase", StringComparison.OrdinalIgnoreCase)
             && String.Equals(args[1], "config", StringComparison.OrdinalIgnoreCase)
             && String.Equals(args[2], "export", StringComparison.OrdinalIgnoreCase)) {
             for (int j = 3; j < args.Length; j++) {
                 if (!args[j].StartsWith("-") && !String.Equals(args[j], "all-extensions", StringComparison.OrdinalIgnoreCase) && !String.Equals(args[j], "objects", StringComparison.OrdinalIgnoreCase)) {
-                    Directory.CreateDirectory(args[j]);
-                    File.WriteAllText(Path.Combine(args[j], dumpSample), "<dump/>", new UTF8Encoding(true));
+                    if (!String.IsNullOrEmpty(dumpDir) && Directory.Exists(dumpDir)) {
+                        CopyTree(dumpDir, args[j]);
+                    } else {
+                        Directory.CreateDirectory(args[j]);
+                        File.WriteAllText(Path.Combine(args[j], dumpSample), "<dump/>", new UTF8Encoding(true));
+                    }
                     break;
                 }
             }
@@ -185,7 +207,7 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
     $log = Join-Path $WorkDir ('fake-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
     $argvLog = $log + '.argv'
     $saved = @{}
-    $vars = @{ FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_CREATE_OUT = '' }
+    $vars = @{ FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = '' }
     foreach ($k in $Fake.Keys) { $vars[$k] = $Fake[$k] }
     try {
         foreach ($k in $vars.Keys) {
@@ -626,6 +648,237 @@ Register-Case 'WindowsFs: failed 1cv8 launch prints lock hint with locking PID w
     } finally {
         if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force } catch {} }
     }
+}
+
+Register-Case 'db-fetch: isolated snapshot lands in .build/ without touching working copy, ignores EXTENSION_NAME and swaps atomically' {
+    param($Work)
+    $proj = New-Project $Work @('INFOBASE_KIND=file', 'INFOBASE_PATH=ib', 'IB_USER=Admin', 'IB_PASSWORD=SecretFetchPwd', 'EXPORT_PATH=src', 'EXTENSION_NAME=IgnoredDefaultExt')
+    $workFile = Join-Path $proj 'src\Catalogs\Item.xml'
+    $workBefore = [IO.File]::ReadAllText($workFile, [Text.Encoding]::UTF8)
+
+    $mainXml = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="11111111-1111-1111-1111-111111111111"><Properties><Name>TestBase</Name></Properties></Configuration></MetaDataObject>'
+    $dump1 = Join-Path $Work 'dump1'
+    [void][IO.Directory]::CreateDirectory((Join-Path $dump1 'Catalogs'))
+    Write-Utf8 (Join-Path $dump1 'Configuration.xml') $mainXml
+    Write-Utf8 (Join-Path $dump1 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+    Write-Utf8 (Join-Path $dump1 'Catalogs\FromIb.xml') '<v1/>'
+    Write-Utf8 (Join-Path $dump1 'Catalogs\Stale.xml') '<stale/>'
+
+    $run1 = Invoke-Tool $DbFetch @('-Json') $proj @{ FAKE1C_DUMP_DIR = $dump1 }
+    Assert-Equal 0 $run1.ExitCode "db-fetch run1 exit code (stdout: $($run1.StdOut) stderr: $($run1.StdErr))"
+    Assert-Equal 1 $run1.Launches.Count 'db-fetch run1 launch count'
+    Assert-True ($run1.Launches[0] -notmatch '-Extension') "main fetch must not inherit EXTENSION_NAME from .dev.env: $($run1.Launches[0])"
+    Assert-True (-not $run1.StdOut.Contains('SecretFetchPwd')) 'password leaked in -Json stdout'
+
+    $meta = $run1.StdOut | ConvertFrom-Json
+    $expectedSnap = Join-Path $proj '.build\snapshots\cf'
+    Assert-Equal $expectedSnap $meta.snapshotDir 'snapshotDir'
+    Assert-Equal 'main' $meta.target 'target'
+    Assert-Equal 'full' $meta.scope 'scope'
+    Assert-Equal 'TestBase' $meta.descriptorName 'descriptorName'
+    Assert-Equal '.dev.env' $meta.connectionSource 'connectionSource'
+    Assert-Equal 4 $meta.fileCount 'fileCount'
+
+    # Self-protecting .build/.gitignore and sidecars outside dump dir
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj '.build\.gitignore')) '.build/.gitignore missing'
+    Assert-True ((Get-Content -LiteralPath (Join-Path $proj '.build\.gitignore') -Raw) -match '(?m)^\*$') '.build/.gitignore missing *'
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj '.build\snapshot-meta.json')) 'snapshot-meta.json missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $proj '.build\snapshots\cf.meta.json')) 'cf.meta.json missing'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $expectedSnap 'snapshot-meta.json'))) 'metadata must stay outside XML dump dir'
+    Assert-True (-not ((Get-Content -LiteralPath (Join-Path $proj '.build\snapshot-meta.json') -Raw).Contains('SecretFetchPwd'))) 'password leaked in snapshot-meta.json'
+
+    # Working copy completely untouched
+    Assert-Equal $workBefore ([IO.File]::ReadAllText($workFile, [Text.Encoding]::UTF8)) 'working copy modified'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj 'src\Catalogs\FromIb.xml'))) 'snapshot leaked into working copy'
+
+    # Second full fetch replaces snapshot atomically (stale file disappears)
+    $dump2 = Join-Path $Work 'dump2'
+    [void][IO.Directory]::CreateDirectory((Join-Path $dump2 'Catalogs'))
+    Write-Utf8 (Join-Path $dump2 'Configuration.xml') $mainXml
+    Write-Utf8 (Join-Path $dump2 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+    Write-Utf8 (Join-Path $dump2 'Catalogs\Fresh.xml') '<v2/>'
+
+    $run2 = Invoke-Tool $DbFetch @('-Json') $proj @{ FAKE1C_DUMP_DIR = $dump2 }
+    Assert-Equal 0 $run2.ExitCode "db-fetch run2 exit code (stdout: $($run2.StdOut))"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $expectedSnap 'Catalogs\Stale.xml'))) 'stale file survived atomic snapshot swap'
+    Assert-True (Test-Path -LiteralPath (Join-Path $expectedSnap 'Catalogs\Fresh.xml')) 'fresh file missing after swap'
+}
+
+Register-Case 'db-fetch: extension label, -Incremental, overlap guards and descriptor kind guard' {
+    param($Work)
+    $proj = New-Project $Work @('EXPORT_PATH=src', 'EXTENSIONS_PATH=cfe')
+    $extXml = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="22222222-2222-2222-2222-222222222222"><Properties><Name>MyExt</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose></Properties></Configuration></MetaDataObject>'
+    $extDump = Join-Path $Work 'ext_dump'
+    [void][IO.Directory]::CreateDirectory($extDump)
+    Write-Utf8 (Join-Path $extDump 'Configuration.xml') $extXml
+    Write-Utf8 (Join-Path $extDump 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+
+    # Labeled extension snapshot
+    $rExt = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib', '-Extension', 'MyExt', '-SnapshotName', 'before-merge', '-Json') $proj @{ FAKE1C_DUMP_DIR = $extDump }
+    Assert-Equal 0 $rExt.ExitCode "extension snapshot exit code (stdout: $($rExt.StdOut))"
+    $metaExt = $rExt.StdOut | ConvertFrom-Json
+    Assert-Equal (Join-Path $proj '.build\snapshots\before-merge\cfe\MyExt') $metaExt.snapshotDir 'labeled extension path'
+    Assert-True ($rExt.Launches[0] -match '-Extension "MyExt"') "extension flag missing: $($rExt.Launches[0])"
+
+    # Incremental refresh reuses existing snapshot ConfigDumpInfo.xml via -update
+    $rInc = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib', '-Extension', 'MyExt', '-SnapshotName', 'before-merge', '-Incremental') $proj @{ FAKE1C_DUMP_DIR = $extDump }
+    Assert-Equal 0 $rInc.ExitCode "incremental snapshot exit code (stdout: $($rInc.StdOut))"
+    Assert-True ($rInc.Launches[0] -match '-update') "incremental run did not pass -update: $($rInc.Launches[0])"
+
+    # Refuses overlap with working EXPORT_PATH and file IB before launching platform
+    foreach ($badBuild in @('src', 'ib', '.')) {
+        $rBad = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib', '-BuildDir', $badBuild) $proj @{ FAKE1C_DUMP_DIR = $extDump }
+        Assert-Equal 1 $rBad.ExitCode "expected refusal for -BuildDir $badBuild"
+        Assert-Equal 0 $rBad.Launches.Count "platform launched despite invalid -BuildDir $badBuild"
+    }
+
+    # Refuses empty -Extension and -Extension + -AllExtensions
+    $rEmpty = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib', '-Extension', '""') $proj
+    Assert-Equal 1 $rEmpty.ExitCode 'empty -Extension should fail'
+    Assert-Equal 0 $rEmpty.Launches.Count 'empty -Extension must not launch platform'
+
+    $rBoth = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib', '-Extension', 'MyExt', '-AllExtensions') $proj
+    Assert-Equal 1 $rBoth.ExitCode 'mutually exclusive flags should fail'
+    Assert-Equal 0 $rBoth.Launches.Count 'mutually exclusive flags must not launch platform'
+
+    # Descriptor kind guard: main fetch rejects an extension descriptor
+    $rMismatch = Invoke-Tool $DbFetch @('-InfoBasePath', 'ib') $proj @{ FAKE1C_DUMP_DIR = $extDump }
+    Assert-Equal 1 $rMismatch.ExitCode 'main fetch should reject extension descriptor'
+    Assert-True ($rMismatch.StdOut -match 'expected main configuration') "kind guard message missing: $($rMismatch.StdOut)"
+}
+
+Register-Case 'cfe-update-from-bin: -DryRun and apply update extension sources, remove stale 1C files, preserve non-1C files' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $cfeBin = Join-Path $proj 'release\MyExt.cfe'
+    [void][IO.Directory]::CreateDirectory((Split-Path $cfeBin -Parent))
+    Write-Utf8 $cfeBin 'fake-cfe-binary-payload'
+
+    $extUuid = '33333333-3333-3333-3333-333333333333'
+    $extXmlOld = "<?xml version=`"1.0`" encoding=`"UTF-8`"?><MetaDataObject xmlns=`"http://v8.1c.ru/8.3/MDClasses`" version=`"2.20`"><Configuration uuid=`"$extUuid`"><Properties><Name>MyExt</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose><NamePrefix>MyExt_</NamePrefix><Version>1.0</Version></Properties></Configuration></MetaDataObject>"
+    $extXmlNew = $extXmlOld.Replace('<Version>1.0</Version>', '<Version>1.1</Version>')
+
+    $extDir = Join-Path $proj 'src_cfe\MyExt'
+    [void][IO.Directory]::CreateDirectory((Join-Path $extDir 'Catalogs'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $extDir 'Documents'))
+    Write-Utf8 (Join-Path $extDir 'Configuration.xml') $extXmlOld
+    Write-Utf8 (Join-Path $extDir 'Catalogs\Keep.xml') '<same/>'
+    Write-Utf8 (Join-Path $extDir 'Catalogs\Mod.xml') '<old/>'
+    Write-Utf8 (Join-Path $extDir 'Documents\Obsolete.xml') '<gone/>'
+    Write-Utf8 (Join-Path $extDir 'README.md') '# Keep my docs'
+    Write-Utf8 (Join-Path $extDir '.gitignore') '*.tmp'
+
+    $stagedNew = Join-Path $Work 'staged_cfe'
+    [void][IO.Directory]::CreateDirectory((Join-Path $stagedNew 'Catalogs'))
+    Write-Utf8 (Join-Path $stagedNew 'Configuration.xml') $extXmlNew
+    Write-Utf8 (Join-Path $stagedNew 'ConfigDumpInfo.xml') '<ConfigDumpInfo/>'
+    Write-Utf8 (Join-Path $stagedNew 'Catalogs\Keep.xml') '<same/>'
+    Write-Utf8 (Join-Path $stagedNew 'Catalogs\Mod.xml') '<new/>'
+    Write-Utf8 (Join-Path $stagedNew 'Catalogs\Added.xml') '<added/>'
+
+    # 1) Dry-run computes exact diff and touches nothing
+    $rDry = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $extDir, '-DryRun', '-Json') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedNew }
+    Assert-Equal 0 $rDry.ExitCode "dry-run exit code (stdout: $($rDry.StdOut) stderr: $($rDry.StdErr))"
+    Assert-Equal 3 $rDry.Launches.Count 'expected create + load-cf + dump-xml launches'
+    Assert-True ($rDry.Launches[0] -match 'CREATEINFOBASE') "launch 0 not create: $($rDry.Launches[0])"
+    Assert-True ($rDry.Launches[1] -match '/LoadCfg' -and $rDry.Launches[1] -match '-Extension "MyExt"') "launch 1 not load-cf: $($rDry.Launches[1])"
+    Assert-True ($rDry.Launches[2] -match '/DumpConfigToFiles' -and $rDry.Launches[2] -match '-Extension "MyExt"') "launch 2 not dump-xml: $($rDry.Launches[2])"
+    $dryJson = $rDry.StdOut | ConvertFrom-Json
+    Assert-Equal 'dry-run' $dryJson.status 'dry-run status'
+    Assert-Equal 'update' $dryJson.mode 'dry-run mode'
+    Assert-Equal 2 @($dryJson.added).Count 'dry-run added count (ConfigDumpInfo + Added)'
+    Assert-Equal 2 @($dryJson.modified).Count 'dry-run modified count (Configuration + Mod)'
+    Assert-Equal 1 @($dryJson.removed).Count 'dry-run removed count (Obsolete)'
+    Assert-Equal 1 $dryJson.unchangedCount 'dry-run unchanged count (Keep)'
+    Assert-Equal 2 $dryJson.preservedCount 'dry-run preserved count (README + .gitignore)'
+    Assert-Equal '<old/>' ([IO.File]::ReadAllText((Join-Path $extDir 'Catalogs\Mod.xml'), [Text.Encoding]::UTF8)) 'dry-run modified target'
+
+    # 2) Apply updates changed/added, removes obsolete + empty Documents dir, preserves non-1C files
+    $rApply = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $extDir, '-NoValidate', '-Json') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedNew }
+    Assert-Equal 0 $rApply.ExitCode "apply exit code (stdout: $($rApply.StdOut) stderr: $($rApply.StdErr))"
+    $applyJson = $rApply.StdOut | ConvertFrom-Json
+    Assert-Equal 'ok' $applyJson.status 'apply status'
+    Assert-Equal '<new/>' ([IO.File]::ReadAllText((Join-Path $extDir 'Catalogs\Mod.xml'), [Text.Encoding]::UTF8)) 'Mod.xml not updated'
+    Assert-Equal '<added/>' ([IO.File]::ReadAllText((Join-Path $extDir 'Catalogs\Added.xml'), [Text.Encoding]::UTF8)) 'Added.xml missing'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $extDir 'Documents\Obsolete.xml'))) 'Obsolete.xml not removed'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $extDir 'Documents'))) 'empty managed Documents dir not pruned'
+    Assert-Equal '# Keep my docs' ([IO.File]::ReadAllText((Join-Path $extDir 'README.md'), [Text.Encoding]::UTF8)) 'README.md was touched'
+    Assert-Equal '*.tmp' ([IO.File]::ReadAllText((Join-Path $extDir '.gitignore'), [Text.Encoding]::UTF8)) '.gitignore was touched'
+}
+
+Register-Case 'cfe-update-from-bin: guards main config, UUID/name mismatch without -Force, and rolls back on Windows lock' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $cfeBin = Join-Path $proj 'ext.cfe'
+    Write-Utf8 $cfeBin 'fake-cfe-bytes'
+
+    $mainXml = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="11111111-1111-1111-1111-111111111111"><Properties><Name>MainCfg</Name></Properties></Configuration></MetaDataObject>'
+    $extXmlA = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="44444444-4444-4444-4444-444444444444"><Properties><Name>ExtA</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose></Properties></Configuration></MetaDataObject>'
+    $extXmlB = '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.20"><Configuration uuid="55555555-5555-5555-5555-555555555555"><Properties><Name>ExtA</Name><ObjectBelonging>Adopted</ObjectBelonging><ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose></Properties></Configuration></MetaDataObject>'
+
+    # 1) Refuses overwriting main configuration directory BEFORE launching platform
+    $mainDir = Join-Path $proj 'main_cf'
+    [void][IO.Directory]::CreateDirectory($mainDir)
+    Write-Utf8 (Join-Path $mainDir 'Configuration.xml') $mainXml
+    $rMain = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $mainDir) $proj
+    Assert-Equal 1 $rMain.ExitCode 'must refuse main configuration target'
+    Assert-Equal 0 $rMain.Launches.Count 'must not launch platform for main configuration target'
+
+    # 2) Refuses when binary unpacks as main configuration
+    $stagedMain = Join-Path $Work 'staged_main'
+    [void][IO.Directory]::CreateDirectory($stagedMain)
+    Write-Utf8 (Join-Path $stagedMain 'Configuration.xml') $mainXml
+    $newExtDir = Join-Path $proj 'new_ext'
+    $rNotExt = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $newExtDir) $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedMain }
+    Assert-Equal 1 $rNotExt.ExitCode 'must refuse non-extension binary'
+    Assert-True (-not (Test-Path -LiteralPath $newExtDir)) 'target dir must not be created on non-extension refusal'
+
+    # 3) Refuses UUID mismatch without -Force, succeeds with -Force
+    $extDir = Join-Path $proj 'ext_a'
+    [void][IO.Directory]::CreateDirectory((Join-Path $extDir 'Catalogs'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $extDir 'Documents'))
+    Write-Utf8 (Join-Path $extDir 'Configuration.xml') $extXmlA
+    Write-Utf8 (Join-Path $extDir 'Catalogs\AMod.xml') '<before/>'
+    Write-Utf8 (Join-Path $extDir 'Documents\ZLockMe.xml') '<original/>'
+
+    $stagedB = Join-Path $Work 'staged_b'
+    [void][IO.Directory]::CreateDirectory((Join-Path $stagedB 'Catalogs'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $stagedB 'Documents'))
+    Write-Utf8 (Join-Path $stagedB 'Configuration.xml') $extXmlB
+    Write-Utf8 (Join-Path $stagedB 'Catalogs\AMod.xml') '<after/>'
+    Write-Utf8 (Join-Path $stagedB 'Catalogs\NewFile.xml') '<new/>'
+    Write-Utf8 (Join-Path $stagedB 'Documents\ZLockMe.xml') '<updated/>'
+
+    $rUuid = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $extDir, '-NoValidate') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedB }
+    Assert-Equal 1 $rUuid.ExitCode 'must refuse UUID mismatch without -Force'
+    Assert-True ($rUuid.StdOut -match 'UUID changed') "UUID guard message missing: $($rUuid.StdOut)"
+
+    # 4) Persistent Windows write-lock (FileShare.Read lets diff read pass, then fails on copy -> triggers rollback of added + modified files + PID diagnostic)
+    $lockTarget = Join-Path $extDir 'Documents\ZLockMe.xml'
+    $ready = Join-Path $Work 'ready-cfe.flag'
+    $lockScript = "`$fs = [System.IO.File]::Open('$($lockTarget.Replace("'", "''"))', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); [System.IO.File]::WriteAllText('$($ready.Replace("'", "''"))', 'ok'); Start-Sleep -Seconds 30; `$fs.Dispose()"
+    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($lockScript))
+    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-EncodedCommand', $enc) -WindowStyle Hidden -PassThru
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while (-not (Test-Path -LiteralPath $ready) -and $sw.ElapsedMilliseconds -lt 5000) { Start-Sleep -Milliseconds 30 }
+        Assert-True (Test-Path -LiteralPath $ready) 'locker did not acquire lock'
+        $rLock = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $extDir, '-Force', '-NoValidate') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedB }
+        Assert-Equal 1 $rLock.ExitCode 'locked apply must fail'
+        Assert-True ($rLock.StdOut.Contains("PID $($p.Id)")) "lock error missing PID $($p.Id): $($rLock.StdOut)"
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $extDir 'Catalogs\NewFile.xml'))) 'rollback did not remove newly added file'
+        Assert-Equal '<before/>' ([IO.File]::ReadAllText((Join-Path $extDir 'Catalogs\AMod.xml'), [Text.Encoding]::UTF8)) 'rollback did not restore modified AMod.xml'
+        Assert-Equal $extXmlA ([IO.File]::ReadAllText((Join-Path $extDir 'Configuration.xml'), [Text.Encoding]::UTF8)) 'rollback did not restore Configuration.xml'
+    } finally {
+        if ($p -and -not $p.HasExited) { try { Stop-Process -Id $p.Id -Force } catch {} }
+    }
+
+    # 5) After lock released, -Force succeeds cleanly
+    $rForce = Invoke-Tool $CfeFromBin @('-InputFile', $cfeBin, '-ExtensionPath', $extDir, '-Force', '-NoValidate', '-Json') $proj @{ FAKE1C_CREATE_IB = '1'; FAKE1C_DUMP_DIR = $stagedB }
+    Assert-Equal 0 $rForce.ExitCode "apply with -Force failed (stdout: $($rForce.StdOut))"
+    $forceJson = $rForce.StdOut | ConvertFrom-Json
+    Assert-Equal '55555555-5555-5555-5555-555555555555' $forceJson.extensionUuid 'updated UUID'
+    Assert-True (@($forceJson.warnings).Count -ge 1) 'UUID change warning missing'
 }
 
 # ---------------------------------------------------------------- run
