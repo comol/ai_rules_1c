@@ -452,189 +452,228 @@ try {
 	exit 1
 }
 
-# --- 4. Update own object XML (preserving every UUID) ---
-
-$objDoc = New-Object System.Xml.XmlDocument
-$objDoc.PreserveWhitespace = $true
-$objDoc.Load($dstXml)
-
-$objRootEl = $null
-foreach ($ch in $objDoc.DocumentElement.ChildNodes) {
-	if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element) { $objRootEl = $ch; break }
-}
-$objPropsEl = $null
-foreach ($ch in $objRootEl.ChildNodes) {
-	if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element -and $ch.LocalName -eq 'Properties') { $objPropsEl = $ch; break }
-}
-foreach ($ch in $objPropsEl.ChildNodes) {
-	if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element -and $ch.LocalName -eq 'Name') {
-		$ch.InnerText = $NewName
-		break
-	}
-}
-if ($PSBoundParameters.ContainsKey('Synonym') -and $Synonym -ne '') {
-	Set-1CMetaSynonym -Doc $objDoc -PropsNode $objPropsEl -SynonymText $Synonym
-}
-
-# Update GeneratedType names + own self-references (Default*Form, InputByString, DataLockFields, CommandParameterType, etc.)
-$ownXmlReplacements = Update-1CXmlTextReferences `
-	-Doc $objDoc `
-	-XmlSpecs $scan.XmlSpecs `
-	-OldName $oldName `
-	-NewName $NewName `
-	-ObjType $objType `
-	-SkipDescriptive $true `
-	-UpdateGeneratedTypes $true
-
-Save-1CXmlPreservingStyle -Doc $objDoc -Path $dstXml
-
-# --- 5. Update own directory files (Forms, Templates, Ext/*.bsl, Commands) ---
+# --- 4..8. Update own XML, subfiles, Configuration.xml, external XML/BSL, ConfigDumpInfo.xml ---
+# Files on disk have already been moved in step 3; wrap steps 4..8 in try/catch so any
+# failure (locked file, unreadable XML, I/O error) explicitly reports the partial state
+# and which stages already completed.
 
 $ownXmlFilesUpdated = 0
 $ownBslFilesUpdated = 0
-
-if ($hasSrcDir -and (Test-Path -LiteralPath $dstDir -PathType Container)) {
-	foreach ($ownFile in [System.IO.Directory]::EnumerateFiles($dstDir, "*.*", [System.IO.SearchOption]::AllDirectories)) {
-		$ext = [System.IO.Path]::GetExtension($ownFile).ToLowerInvariant()
-		if ($ext -eq '.xml') {
-			$raw = [System.IO.File]::ReadAllText($ownFile, [System.Text.Encoding]::UTF8)
-			if ($raw.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
-			$subDoc = New-Object System.Xml.XmlDocument
-			$subDoc.PreserveWhitespace = $true
-			try { $subDoc.Load($ownFile) } catch { continue }
-			$isTableDesc = ($ownFile -imatch '[\\/]Tables[\\/][^\\/]+\.xml$')
-			$cnt = Update-1CXmlTextReferences `
-				-Doc $subDoc `
-				-XmlSpecs $scan.XmlSpecs `
-				-OldName $oldName `
-				-NewName $NewName `
-				-ObjType $objType `
-				-SkipDescriptive $true `
-				-UpdateGeneratedTypes $isTableDesc
-			if ($cnt -gt 0) {
-				Save-1CXmlPreservingStyle -Doc $subDoc -Path $ownFile
-				$ownXmlFilesUpdated++
-			}
-		} elseif ($ext -eq '.bsl' -and -not $SkipReferences) {
-			$bslMeta = Read-1CTextPreservingMeta -Path $ownFile
-			if ($bslMeta.Text.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
-			$rep = Update-1CBslReferences -Text $bslMeta.Text -BslSpecs $scan.BslSpecs -NewName $NewName
-			if ($rep.ReplacementCount -gt 0) {
-				Write-1CTextPreservingMeta -Path $ownFile -Text $rep.Text -HasBom $bslMeta.HasBom
-				$ownBslFilesUpdated++
-			}
-		}
-	}
-}
-
-# --- 6. Update Configuration.xml (<ChildObjects> in-place + <Properties> assignments) ---
-
-$cfgDoc = New-Object System.Xml.XmlDocument
-$cfgDoc.PreserveWhitespace = $true
-$cfgDoc.Load($cfgXml)
-$cfgNs = New-Object System.Xml.XmlNamespaceManager($cfgDoc.NameTable)
-$cfgNs.AddNamespace("md", "http://v8.1c.ru/8.3/MDClasses")
-
 $cfgChildUpdated = $false
-$childObjectsNode = $cfgDoc.DocumentElement.SelectSingleNode("md:Configuration/md:ChildObjects", $cfgNs)
-if ($childObjectsNode) {
-	foreach ($ch in $childObjectsNode.ChildNodes) {
-		if ($ch.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
-		if ($ch.LocalName -ceq $objType -and $ch.InnerText.Trim().Equals($oldName, [System.StringComparison]::OrdinalIgnoreCase)) {
-			$ch.InnerText = $NewName
-			$cfgChildUpdated = $true
-			break
-		}
-	}
-}
-
 $cfgPropUpdates = 0
-if (-not $SkipReferences) {
-	$cfgPropUpdates = Update-1CConfigurationPropertiesReferences `
-		-Doc $cfgDoc `
-		-XmlSpecs $scan.XmlSpecs `
-		-OldRef $oldRef `
-		-NewRef $newRef `
-		-OldName $oldName `
-		-NewName $NewName
-}
-
-if ($cfgChildUpdated -or $cfgPropUpdates -gt 0) {
-	Save-1CXmlPreservingStyle -Doc $cfgDoc -Path $cfgXml
-}
-
-# --- 7. Update external XML and BSL references (discovered by shared scanner) ---
-
 $extXmlFilesUpdated = New-Object System.Collections.Generic.List[string]
 $extBslFilesUpdated = New-Object System.Collections.Generic.List[string]
 $subsystemFilesUpdated = New-Object System.Collections.Generic.List[string]
+$dumpInfoUpdated = 0
+$completedStages = New-Object System.Collections.Generic.List[string]
+[void]$completedStages.Add("файлы объекта переименованы ($oldRef -> $newRef)")
+$currentPhase = "обновление собственного XML ($dstXml)"
 
-foreach ($xmlPath in $scan.MatchedXmlFiles) {
-	if (-not (Test-Path -LiteralPath $xmlPath -PathType Leaf)) { continue }
-	$relPath = $xmlPath.Substring($cfgDir.Length + 1)
-	$isSub = $relPath.StartsWith("Subsystems\", [System.StringComparison]::OrdinalIgnoreCase) -or $relPath.StartsWith("Subsystems/", [System.StringComparison]::OrdinalIgnoreCase)
-	if ($SkipReferences -and -not $isSub) { continue }
+try {
+	# --- 4. Update own object XML (preserving every UUID) ---
 
-	$extDoc = New-Object System.Xml.XmlDocument
-	$extDoc.PreserveWhitespace = $true
-	try { $extDoc.Load($xmlPath) } catch { continue }
+	$objDoc = New-Object System.Xml.XmlDocument
+	$objDoc.PreserveWhitespace = $true
+	$objDoc.Load($dstXml)
 
-	$cnt = Update-1CXmlTextReferences `
-		-Doc $extDoc `
+	$objRootEl = $null
+	foreach ($ch in $objDoc.DocumentElement.ChildNodes) {
+		if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element) { $objRootEl = $ch; break }
+	}
+	$objPropsEl = $null
+	foreach ($ch in $objRootEl.ChildNodes) {
+		if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element -and $ch.LocalName -eq 'Properties') { $objPropsEl = $ch; break }
+	}
+	foreach ($ch in $objPropsEl.ChildNodes) {
+		if ($ch.NodeType -eq [System.Xml.XmlNodeType]::Element -and $ch.LocalName -eq 'Name') {
+			$ch.InnerText = $NewName
+			break
+		}
+	}
+	if ($PSBoundParameters.ContainsKey('Synonym') -and $Synonym -ne '') {
+		Set-1CMetaSynonym -Doc $objDoc -PropsNode $objPropsEl -SynonymText $Synonym
+	}
+
+	# Update GeneratedType names + own self-references (Default*Form, InputByString, DataLockFields, CommandParameterType, etc.)
+	$ownXmlReplacements = Update-1CXmlTextReferences `
+		-Doc $objDoc `
 		-XmlSpecs $scan.XmlSpecs `
 		-OldName $oldName `
 		-NewName $NewName `
 		-ObjType $objType `
 		-SkipDescriptive $true `
-		-UpdateGeneratedTypes $false
-	if ($cnt -gt 0) {
-		Save-1CXmlPreservingStyle -Doc $extDoc -Path $xmlPath
-		if ($isSub) { [void]$subsystemFilesUpdated.Add($relPath) }
-		else { [void]$extXmlFilesUpdated.Add($relPath) }
-	}
-}
+		-UpdateGeneratedTypes $true
 
-if (-not $SkipReferences) {
-	foreach ($bslPath in $scan.MatchedBslFiles) {
-		if (-not (Test-Path -LiteralPath $bslPath -PathType Leaf)) { continue }
-		$relPath = $bslPath.Substring($cfgDir.Length + 1)
-		$bslMeta = Read-1CTextPreservingMeta -Path $bslPath
-		$rep = Update-1CBslReferences -Text $bslMeta.Text -BslSpecs $scan.BslSpecs -NewName $NewName
-		if ($rep.ReplacementCount -gt 0) {
-			Write-1CTextPreservingMeta -Path $bslPath -Text $rep.Text -HasBom $bslMeta.HasBom
-			[void]$extBslFilesUpdated.Add($relPath)
-		}
-	}
-}
+	Save-1CXmlPreservingStyle -Doc $objDoc -Path $dstXml
+	[void]$completedStages.Add("обновлён собственный XML")
 
-# --- 8. Update ConfigDumpInfo.xml (preserve ids, update object name prefix) ---
+	# --- 5. Update own directory files (Forms, Templates, Ext/*.bsl, Commands, Ext/CommandInterface.xml) ---
 
-$dumpInfoUpdated = 0
-if ($hasConfigDumpInfo) {
-	$diRaw = [System.IO.File]::ReadAllText($configDumpInfoPath, [System.Text.Encoding]::UTF8)
-	if ($diRaw.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-		$diDoc = New-Object System.Xml.XmlDocument
-		$diDoc.PreserveWhitespace = $true
-		try {
-			$diDoc.Load($configDumpInfoPath)
-			$diRe = New-Object System.Text.RegularExpressions.Regex(
-				"^$([regex]::Escape($oldRef))(?<rest>(?:\..+)?)$",
-				[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
-			)
-			foreach ($mdEl in $diDoc.SelectNodes("//*[local-name()='Metadata']")) {
-				$n = $mdEl.GetAttribute("name")
-				if (-not $n) { continue }
-				$m = $diRe.Match($n)
-				if ($m.Success) {
-					$mdEl.SetAttribute("name", $newRef + $m.Groups['rest'].Value)
-					$dumpInfoUpdated++
+	if ($hasSrcDir -and (Test-Path -LiteralPath $dstDir -PathType Container)) {
+		foreach ($ownFile in [System.IO.Directory]::EnumerateFiles($dstDir, "*.*", [System.IO.SearchOption]::AllDirectories)) {
+			$ext = [System.IO.Path]::GetExtension($ownFile).ToLowerInvariant()
+			$ownRel = $ownFile.Substring($cfgDir.Length + 1)
+			if ($ext -eq '.xml') {
+				$currentPhase = "обновление собственного XML-файла ($ownRel)"
+				$raw = [System.IO.File]::ReadAllText($ownFile, [System.Text.Encoding]::UTF8)
+				if ($raw.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+				$subDoc = New-Object System.Xml.XmlDocument
+				$subDoc.PreserveWhitespace = $true
+				try { $subDoc.Load($ownFile) } catch [System.Xml.XmlException] {
+					Write-Host "[WARN]  Не удалось разобрать XML '$ownRel': $($_.Exception.Message) — файл пропущен" -ForegroundColor Yellow
+					continue
+				}
+				$isTableDesc = ($ownFile -imatch '[\\/]Tables[\\/][^\\/]+\.xml$')
+				$cnt = Update-1CXmlTextReferences `
+					-Doc $subDoc `
+					-XmlSpecs $scan.XmlSpecs `
+					-OldName $oldName `
+					-NewName $NewName `
+					-ObjType $objType `
+					-SkipDescriptive $true `
+					-UpdateGeneratedTypes $isTableDesc
+				if ($cnt -gt 0) {
+					Save-1CXmlPreservingStyle -Doc $subDoc -Path $ownFile
+					$ownXmlFilesUpdated++
+				}
+			} elseif ($ext -eq '.bsl' -and -not $SkipReferences) {
+				$currentPhase = "обновление собственного BSL-файла ($ownRel)"
+				$bslMeta = Read-1CTextPreservingMeta -Path $ownFile
+				if ($bslMeta.Text.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+				$rep = Update-1CBslReferences -Text $bslMeta.Text -BslSpecs $scan.BslSpecs -NewName $NewName
+				if ($rep.ReplacementCount -gt 0) {
+					Write-1CTextPreservingMeta -Path $ownFile -Text $rep.Text -HasBom $bslMeta.HasBom
+					$ownBslFilesUpdated++
 				}
 			}
-			if ($dumpInfoUpdated -gt 0) {
-				Save-1CXmlPreservingStyle -Doc $diDoc -Path $configDumpInfoPath
-			}
-		} catch {}
+		}
+		if ($ownXmlFilesUpdated -gt 0 -or $ownBslFilesUpdated -gt 0) {
+			[void]$completedStages.Add("обновлены собственные подфайлы (XML=$ownXmlFilesUpdated, BSL=$ownBslFilesUpdated)")
+		}
 	}
+
+	# --- 6. Update Configuration.xml (<ChildObjects> in-place + <Properties> assignments) ---
+
+	$currentPhase = "обновление Configuration.xml"
+	$cfgDoc = New-Object System.Xml.XmlDocument
+	$cfgDoc.PreserveWhitespace = $true
+	$cfgDoc.Load($cfgXml)
+	$cfgNs = New-Object System.Xml.XmlNamespaceManager($cfgDoc.NameTable)
+	$cfgNs.AddNamespace("md", "http://v8.1c.ru/8.3/MDClasses")
+
+	$childObjectsNode = $cfgDoc.DocumentElement.SelectSingleNode("md:Configuration/md:ChildObjects", $cfgNs)
+	if ($childObjectsNode) {
+		foreach ($ch in $childObjectsNode.ChildNodes) {
+			if ($ch.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+			if ($ch.LocalName -ceq $objType -and $ch.InnerText.Trim().Equals($oldName, [System.StringComparison]::OrdinalIgnoreCase)) {
+				$ch.InnerText = $NewName
+				$cfgChildUpdated = $true
+				break
+			}
+		}
+	}
+
+	if (-not $SkipReferences) {
+		$cfgPropUpdates = Update-1CConfigurationPropertiesReferences `
+			-Doc $cfgDoc `
+			-XmlSpecs $scan.XmlSpecs `
+			-OldRef $oldRef `
+			-NewRef $newRef `
+			-OldName $oldName `
+			-NewName $NewName
+	}
+
+	if ($cfgChildUpdated -or $cfgPropUpdates -gt 0) {
+		Save-1CXmlPreservingStyle -Doc $cfgDoc -Path $cfgXml
+		[void]$completedStages.Add("обновлён Configuration.xml (ChildObjects=$cfgChildUpdated, Properties=$cfgPropUpdates)")
+	}
+
+	# --- 7. Update external XML and BSL references (discovered by shared scanner) ---
+
+	foreach ($xmlPath in $scan.MatchedXmlFiles) {
+		if (-not (Test-Path -LiteralPath $xmlPath -PathType Leaf)) { continue }
+		$relPath = $xmlPath.Substring($cfgDir.Length + 1)
+		$isSub = $relPath.StartsWith("Subsystems\", [System.StringComparison]::OrdinalIgnoreCase) -or $relPath.StartsWith("Subsystems/", [System.StringComparison]::OrdinalIgnoreCase)
+		if ($SkipReferences -and -not $isSub) { continue }
+
+		$currentPhase = "обновление внешнего XML ($relPath)"
+		$extDoc = New-Object System.Xml.XmlDocument
+		$extDoc.PreserveWhitespace = $true
+		try { $extDoc.Load($xmlPath) } catch [System.Xml.XmlException] {
+			Write-Host "[WARN]  Не удалось разобрать XML '$relPath': $($_.Exception.Message) — файл пропущен" -ForegroundColor Yellow
+			continue
+		}
+
+		$cnt = Update-1CXmlTextReferences `
+			-Doc $extDoc `
+			-XmlSpecs $scan.XmlSpecs `
+			-OldName $oldName `
+			-NewName $NewName `
+			-ObjType $objType `
+			-SkipDescriptive $true `
+			-UpdateGeneratedTypes $false
+		if ($cnt -gt 0) {
+			Save-1CXmlPreservingStyle -Doc $extDoc -Path $xmlPath
+			if ($isSub) { [void]$subsystemFilesUpdated.Add($relPath) }
+			else { [void]$extXmlFilesUpdated.Add($relPath) }
+		}
+	}
+
+	if (-not $SkipReferences) {
+		foreach ($bslPath in $scan.MatchedBslFiles) {
+			if (-not (Test-Path -LiteralPath $bslPath -PathType Leaf)) { continue }
+			$relPath = $bslPath.Substring($cfgDir.Length + 1)
+			$currentPhase = "обновление внешнего BSL ($relPath)"
+			$bslMeta = Read-1CTextPreservingMeta -Path $bslPath
+			$rep = Update-1CBslReferences -Text $bslMeta.Text -BslSpecs $scan.BslSpecs -NewName $NewName
+			if ($rep.ReplacementCount -gt 0) {
+				Write-1CTextPreservingMeta -Path $bslPath -Text $rep.Text -HasBom $bslMeta.HasBom
+				[void]$extBslFilesUpdated.Add($relPath)
+			}
+		}
+	}
+	if ($subsystemFilesUpdated.Count -gt 0 -or $extXmlFilesUpdated.Count -gt 0 -or $extBslFilesUpdated.Count -gt 0) {
+		[void]$completedStages.Add("обновлены внешние ссылки (подсистемы=$($subsystemFilesUpdated.Count), XML=$($extXmlFilesUpdated.Count), BSL=$($extBslFilesUpdated.Count))")
+	}
+
+	# --- 8. Update ConfigDumpInfo.xml (preserve ids, update object name prefix) ---
+
+	if ($hasConfigDumpInfo) {
+		$currentPhase = "обновление ConfigDumpInfo.xml"
+		$diRaw = [System.IO.File]::ReadAllText($configDumpInfoPath, [System.Text.Encoding]::UTF8)
+		if ($diRaw.IndexOf($oldName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+			$diDoc = New-Object System.Xml.XmlDocument
+			$diDoc.PreserveWhitespace = $true
+			try {
+				$diDoc.Load($configDumpInfoPath)
+				$diRe = New-Object System.Text.RegularExpressions.Regex(
+					"^$([regex]::Escape($oldRef))(?<rest>(?:\..+)?)$",
+					[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+				)
+				foreach ($mdEl in $diDoc.SelectNodes("//*[local-name()='Metadata']")) {
+					$n = $mdEl.GetAttribute("name")
+					if (-not $n) { continue }
+					$m = $diRe.Match($n)
+					if ($m.Success) {
+						$mdEl.SetAttribute("name", $newRef + $m.Groups['rest'].Value)
+						$dumpInfoUpdated++
+					}
+				}
+				if ($dumpInfoUpdated -gt 0) {
+					Save-1CXmlPreservingStyle -Doc $diDoc -Path $configDumpInfoPath
+					[void]$completedStages.Add("обновлён ConfigDumpInfo.xml ($dumpInfoUpdated записей)")
+				}
+			} catch {
+				Write-Host "[WARN]  Не удалось обновить ConfigDumpInfo.xml: $($_.Exception.Message)" -ForegroundColor Yellow
+			}
+		}
+	}
+} catch {
+	$stageSummary = $completedStages -join '; '
+	[Console]::Error.WriteLine("[ERROR] Переименование $oldRef -> $newRef прервано на этапе '$currentPhase': $($_.Exception.Message)")
+	[Console]::Error.WriteLine("[WARN]  Выгрузка находится в ЧАСТИЧНО ОБНОВЛЁННОМ состоянии. Уже выполнено: $stageSummary.")
+	[Console]::Error.WriteLine("        Проверьте git status / git diff, устраните причину сбоя (например, блокировку файла) и завершите обновление ссылок или откатите изменения.")
+	exit 1
 }
 
 # --- 9. Assert 100% UUID preservation ---

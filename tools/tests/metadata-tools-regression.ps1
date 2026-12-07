@@ -3175,9 +3175,22 @@ Register-Case 'meta-copy: clones Document with managed form, ordinary Form.bin, 
     $srcXmlText = $srcXmlText.Replace('<Form>OrderForm</Form>', "<Form>OrderForm</Form>`r`n`t`t`t<Form>OrdinaryOrderForm</Form>")
     Write-RemoveTestFile $srcXml $srcXmlText
 
-    # Put self-references in ObjectModule.bsl (code + comment)
+    # Put self-references in ObjectModule.bsl (code + comment) and own Ext/CommandInterface.xml
     $objModPath = Join-Path $dump 'Documents\OrderDoc\Ext\ObjectModule.bsl'
     Write-RemoveTestFile $objModPath "T = Documents.OrderDoc.GetTemplate(`"PrintForm`");`r`n// Documents.OrderDoc comment stays intact`r`n"
+    $ownCiXml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<CommandInterface xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<CommandsVisibility>
+		<Command name="Document.OrderDoc.StandardCommand.OpenList">
+			<Visibility>
+				<xr:Common>true</xr:Common>
+			</Visibility>
+		</Command>
+	</CommandsVisibility>
+</CommandInterface>
+'@
+    Write-RemoveTestFile (Join-Path $dump 'Documents\OrderDoc\Ext\CommandInterface.xml') $ownCiXml
 
     # 1. DryRun creates nothing
     $dry = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Document.OrderDoc', '-NewName', 'SupplierOrder', '-DryRun') $Work
@@ -3224,6 +3237,16 @@ Register-Case 'meta-copy: clones Document with managed form, ordinary Form.bin, 
     $dstModText = [System.IO.File]::ReadAllText((Join-Path $dump 'Documents\SupplierOrder\Ext\ObjectModule.bsl'))
     Assert-True ($dstModText.Contains('Documents.SupplierOrder.GetTemplate')) 'BSL self-ref not updated'
     Assert-True ($dstModText.Contains('// Documents.OrderDoc comment stays intact')) 'BSL comment was altered'
+
+    # Own Ext/CommandInterface.xml attribute reference retargeted and valid
+    $dstCiPath = Join-Path $dump 'Documents\SupplierOrder\Ext\CommandInterface.xml'
+    Assert-True (Test-Path -LiteralPath $dstCiPath -PathType Leaf) 'copied CommandInterface.xml missing'
+    $dstCiText = [System.IO.File]::ReadAllText($dstCiPath)
+    Assert-True ($dstCiText.Contains('name="Document.SupplierOrder.StandardCommand.OpenList"')) 'copied CommandInterface Command/@name not retargeted'
+    Assert-True (-not $dstCiText.Contains('OrderDoc')) 'stale OrderDoc remained in copied CommandInterface.xml'
+    $ifaceVal = Join-Path $ToolsDir '1c-interface-manage\scripts\interface-validate.ps1'
+    $rCiVal = Invoke-Tool $ifaceVal @('-CIPath', $dstCiPath) $Work
+    Assert-Equal 0 $rCiVal.ExitCode "interface-validate failed on copied CommandInterface.xml: $($rCiVal.StdOut) $($rCiVal.StdErr)"
 
     # Configuration.xml registration
     $cfgText = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
@@ -3335,6 +3358,56 @@ Register-Case 'meta-rename: renames Cyrillic Catalog preserving all UUIDs and up
 "@
     Write-RemoveTestFile (Join-Path $dump 'Subsystems\SalesSub.xml') $subXml
 
+    $subCiXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<CommandInterface xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<CommandsVisibility>
+		<Command name="Catalog.$tovar.StandardCommand.OpenList">
+			<Visibility>
+				<xr:Common>false</xr:Common>
+			</Visibility>
+		</Command>
+		<Command name="Catalog.$tovarDop.StandardCommand.OpenList">
+			<Visibility>
+				<xr:Common>true</xr:Common>
+			</Visibility>
+		</Command>
+	</CommandsVisibility>
+	<CommandsPlacement>
+		<Command name="Catalog.$tovar.StandardCommand.Create">
+			<CommandGroup>ActionsPanelCreate</CommandGroup>
+			<Placement>Auto</Placement>
+		</Command>
+	</CommandsPlacement>
+	<CommandsOrder>
+		<Command name="Catalog.$tovar.StandardCommand.OpenList">
+			<CommandGroup>NavigationPanelOrdinary</CommandGroup>
+		</Command>
+		<Command name="Catalog.$tovarDop.StandardCommand.OpenList">
+			<CommandGroup>NavigationPanelOrdinary</CommandGroup>
+		</Command>
+	</CommandsOrder>
+</CommandInterface>
+"@
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\SalesSub\Ext\CommandInterface.xml') $subCiXml
+
+    $hpwaXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<HomePageWorkArea xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<WorkingAreaTemplate>OneColumn</WorkingAreaTemplate>
+	<Column>
+		<Item>
+			<Form>Catalog.$tovar.Form.ItemForm</Form>
+			<Height>10</Height>
+			<Visibility>
+				<xr:Common>true</xr:Common>
+			</Visibility>
+		</Item>
+	</Column>
+</HomePageWorkArea>
+"@
+    Write-RemoveTestFile (Join-Path $dump 'Ext\HomePageWorkArea.xml') $hpwaXml
+
     $rightsXml = @"
 <?xml version="1.0" encoding="UTF-8"?>
 <Rights xmlns="http://v8.1c.ru/8.2/roles" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Rights" version="2.17">
@@ -3418,6 +3491,19 @@ EndProcedure
     Assert-True ($subAfter.Contains(">Catalog.$nomen<")) 'Subsystem not updated'
     Assert-True ($subAfter.Contains(">Catalog.$tovarDop<")) 'Subsystem sibling clobbered'
 
+    $subCiPath = Join-Path $dump 'Subsystems\SalesSub\Ext\CommandInterface.xml'
+    $subCiAfter = [System.IO.File]::ReadAllText($subCiPath)
+    Assert-True ($subCiAfter.Contains("name=`"Catalog.$nomen.StandardCommand.OpenList`"")) 'Subsystem CommandInterface OpenList Command/@name not updated'
+    Assert-True ($subCiAfter.Contains("name=`"Catalog.$nomen.StandardCommand.Create`"")) 'Subsystem CommandInterface Create Command/@name not updated'
+    Assert-True (-not $subCiAfter.Contains("Catalog.$tovar.")) 'stale Catalog.<old> remained in Subsystem CommandInterface.xml'
+    Assert-True ($subCiAfter.Contains("name=`"Catalog.$tovarDop.StandardCommand.OpenList`"")) 'Subsystem CommandInterface sibling TovarDop was clobbered'
+    $ifaceVal = Join-Path $ToolsDir '1c-interface-manage\scripts\interface-validate.ps1'
+    $rSubCiVal = Invoke-Tool $ifaceVal @('-CIPath', $subCiPath) $Work
+    Assert-Equal 0 $rSubCiVal.ExitCode "interface-validate failed on Subsystem CommandInterface.xml after rename: $($rSubCiVal.StdOut) $($rSubCiVal.StdErr)"
+
+    $hpwaAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Ext\HomePageWorkArea.xml'))
+    Assert-True ($hpwaAfter.Contains("<Form>Catalog.$nomen.Form.ItemForm</Form>")) 'HomePageWorkArea Form slot not updated'
+
     $rightsAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Roles\AdminRole\Ext\Rights.xml'))
     Assert-True ($rightsAfter.Contains("<name>Catalog.$nomen</name>")) 'Rights.xml object not updated'
     Assert-True ($rightsAfter.Contains("<name>Catalog.$nomen.Attribute.Art</name>")) 'Rights.xml attribute not updated'
@@ -3471,6 +3557,55 @@ Register-Case 'meta-rename: updates CommonModule handlers/calls, Configuration.x
     Write-RemoveTestFile (Join-Path $dump 'ScheduledJobs\DailyJob.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><ScheduledJob uuid="44444444-1111-4111-8111-444444444445"><Properties><Name>DailyJob</Name><MethodName>SyncMod.Run</MethodName></Properties></ScheduledJob></MetaDataObject>'
     Write-RemoveTestFile (Join-Path $dump 'Catalogs\mycat.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><Catalog uuid="44444444-1111-4111-8111-444444444446"><Properties><Name>mycat</Name></Properties></Catalog></MetaDataObject>'
 
+    # Attribute-based Role.OldAdmin and table="Catalog.mycat" refs across CommandInterface, HomePageWorkArea, and Form.xml
+    Write-RemoveTestFile (Join-Path $dump 'Ext\CommandInterface.xml') @'
+<?xml version="1.0" encoding="UTF-8"?>
+<CommandInterface xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<CommandsVisibility>
+		<Command name="Catalog.mycat.StandardCommand.OpenList">
+			<Visibility>
+				<xr:Common>false</xr:Common>
+				<xr:Value name="Role.OldAdmin">true</xr:Value>
+			</Visibility>
+		</Command>
+	</CommandsVisibility>
+</CommandInterface>
+'@
+    Write-RemoveTestFile (Join-Path $dump 'Ext\HomePageWorkArea.xml') @'
+<?xml version="1.0" encoding="UTF-8"?>
+<HomePageWorkArea xmlns="http://v8.1c.ru/8.3/xcf/extrnprops" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<WorkingAreaTemplate>OneColumn</WorkingAreaTemplate>
+	<Column>
+		<Item>
+			<Form>Catalog.mycat.Form.ListForm</Form>
+			<Height>10</Height>
+			<Visibility>
+				<xr:Common>false</xr:Common>
+				<xr:Value name="Role.OldAdmin">true</xr:Value>
+			</Visibility>
+		</Item>
+	</Column>
+</HomePageWorkArea>
+'@
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\mycat\Forms\ListForm\Ext\Form.xml') @'
+<?xml version="1.0" encoding="UTF-8"?>
+<Form xmlns="http://v8.1c.ru/8.3/xcf/logform" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<ChildItems>
+		<Table name="List" id="1">
+			<UserVisible>
+				<xr:Common>false</xr:Common>
+				<xr:Value name="Role.OldAdmin">true</xr:Value>
+			</UserVisible>
+		</Table>
+	</ChildItems>
+	<Attributes>
+		<Attribute name="List" id="1">
+			<AdditionalColumns table="Catalog.mycat"/>
+		</Attribute>
+	</Attributes>
+</Form>
+'@
+
     # 1. Rename CommonModule.SyncMod -> ExchangeMod
     $rCm = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'CommonModule.SyncMod', '-NewName', 'ExchangeMod', '-NoValidate') $Work
     Assert-Equal 0 $rCm.ExitCode "CommonModule rename failed: $($rCm.StdOut) $($rCm.StdErr)"
@@ -3481,18 +3616,31 @@ Register-Case 'meta-rename: updates CommonModule handlers/calls, Configuration.x
     Assert-True ($callerAfter.Contains("`tmysyncmod.Run();")) 'prefix-colliding mysyncmod was clobbered'
     Assert-True ($callerAfter.Contains("`tObj.SyncMod.Run();")) 'dotted property Obj.SyncMod was clobbered'
 
-    # 2. Rename Role.OldAdmin -> FullAdmin (updates Configuration.xml DefaultRoles + IsInRole, skips Comment)
+    # 2. Rename Role.OldAdmin -> FullAdmin (updates Configuration.xml DefaultRoles, IsInRole, and xr:Value/@name attrs; skips Comment)
     $rRole = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'Role.OldAdmin', '-NewName', 'FullAdmin', '-NoValidate') $Work
     Assert-Equal 0 $rRole.ExitCode "Role rename failed: $($rRole.StdOut) $($rRole.StdErr)"
     $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
     Assert-True ($cfgAfter.Contains('>Role.FullAdmin<')) 'DefaultRoles not updated'
     Assert-True ($cfgAfter.Contains('<Comment>Role.OldAdmin note</Comment>')) 'Configuration.xml Comment was modified'
     Assert-True (([System.IO.File]::ReadAllText($callerBsl)).Contains('IsInRole("FullAdmin")')) 'IsInRole string literal not updated'
+    $rootCiAfterRole = [System.IO.File]::ReadAllText((Join-Path $dump 'Ext\CommandInterface.xml'))
+    Assert-True ($rootCiAfterRole.Contains('name="Role.FullAdmin"')) 'CommandInterface xr:Value/@name for Role not updated'
+    Assert-True (-not $rootCiAfterRole.Contains('Role.OldAdmin')) 'stale Role.OldAdmin remained in CommandInterface.xml'
+    $hpwaAfterRole = [System.IO.File]::ReadAllText((Join-Path $dump 'Ext\HomePageWorkArea.xml'))
+    Assert-True ($hpwaAfterRole.Contains('name="Role.FullAdmin"')) 'HomePageWorkArea xr:Value/@name for Role not updated'
+    $formAfterRole = [System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\mycat\Forms\ListForm\Ext\Form.xml'))
+    Assert-True ($formAfterRole.Contains('name="Role.FullAdmin"')) 'Form.xml UserVisible xr:Value/@name for Role not updated'
 
-    # 3. Case-only rename on Windows (mycat -> MyCat)
+    # 3. Case-only rename on Windows (mycat -> MyCat) also updates Command/@name and table="..." attributes
     $rCase = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'Catalog.mycat', '-NewName', 'MyCat', '-NoValidate') $Work
     Assert-Equal 0 $rCase.ExitCode "case-only rename failed: $($rCase.StdOut) $($rCase.StdErr)"
     Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\MyCat.xml'))).Contains('<Name>MyCat</Name>')) 'case-only rename did not update Name'
+    $rootCiAfterCase = [System.IO.File]::ReadAllText((Join-Path $dump 'Ext\CommandInterface.xml'))
+    Assert-True ($rootCiAfterCase.Contains('name="Catalog.MyCat.StandardCommand.OpenList"')) 'case-only rename did not update CommandInterface Command/@name'
+    $ifaceVal = Join-Path $ToolsDir '1c-interface-manage\scripts\interface-validate.ps1'
+    Assert-Equal 0 (Invoke-Tool $ifaceVal @('-CIPath', (Join-Path $dump 'Ext\CommandInterface.xml')) $Work).ExitCode 'interface-validate failed on root CommandInterface.xml after role + case rename'
+    $formAfterCase = [System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\MyCat\Forms\ListForm\Ext\Form.xml'))
+    Assert-True ($formAfterCase.Contains('table="Catalog.MyCat"')) 'case-only rename did not update Form.xml table="..." attribute'
 
     # 4. Support guard refuses locked vendor object
     $supDump = Join-Path $Work 'sup'

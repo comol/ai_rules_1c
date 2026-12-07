@@ -713,6 +713,8 @@ function Get-1CConfigurationPropertyReferences {
 	if (-not $propsNode) { return ,$found.ToArray() }
 
 	$nonRefProps = $maps.NonRefConfigProps
+	$skipAttrNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+	foreach ($an in @('uuid', 'id', 'version', 'category', 'formatted', 'format')) { [void]$skipAttrNames.Add($an) }
 	$seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 	foreach ($prop in $propsNode.ChildNodes) {
 		if ($prop.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
@@ -723,23 +725,46 @@ function Get-1CConfigurationPropertyReferences {
 
 		foreach ($leaf in $leaves) {
 			$val = $leaf.InnerText.Trim()
-			if (-not $val) { continue }
-
-			$matchedVal = $false
-			if ($val.Equals($RefTarget, [System.StringComparison]::OrdinalIgnoreCase) -or
-				$val.StartsWith("$RefTarget.", [System.StringComparison]::OrdinalIgnoreCase)) {
-				$matchedVal = $true
-			} else {
-				foreach ($spec in $XmlPatterns) {
-					if ($spec.Regex.IsMatch($val)) { $matchedVal = $true; break }
+			if ($val) {
+				$matchedVal = $false
+				if ($val.Equals($RefTarget, [System.StringComparison]::OrdinalIgnoreCase) -or
+					$val.StartsWith("$RefTarget.", [System.StringComparison]::OrdinalIgnoreCase)) {
+					$matchedVal = $true
+				} else {
+					foreach ($spec in $XmlPatterns) {
+						if ($spec.Regex.IsMatch($val)) { $matchedVal = $true; break }
+					}
+				}
+				if ($matchedVal) {
+					$patLabel = "<$($prop.LocalName)>$val"
+					if (($null -eq $SkipSlotPatterns -or -not $SkipSlotPatterns.Contains($patLabel)) -and $seen.Add($patLabel)) {
+						$found.Add($patLabel)
+					}
 				}
 			}
-			if (-not $matchedVal) { continue }
+		}
 
-			$patLabel = "<$($prop.LocalName)>$val"
-			if ($null -ne $SkipSlotPatterns -and $SkipSlotPatterns.Contains($patLabel)) { continue }
-			if ($seen.Add($patLabel)) {
-				$found.Add($patLabel)
+		foreach ($attr in @($prop.SelectNodes("descendant-or-self::*/@*"))) {
+			if (-not $attr) { continue }
+			if ($attr.Prefix -eq 'xmlns' -or $attr.Name -eq 'xmlns' -or $attr.NamespaceURI -eq 'http://www.w3.org/2001/XMLSchema-instance') { continue }
+			if ($skipAttrNames.Contains($attr.LocalName)) { continue }
+			$aval = $attr.Value.Trim()
+			if (-not $aval) { continue }
+			$matchedAttr = $false
+			if ($aval.Equals($RefTarget, [System.StringComparison]::OrdinalIgnoreCase) -or
+				$aval.StartsWith("$RefTarget.", [System.StringComparison]::OrdinalIgnoreCase)) {
+				$matchedAttr = $true
+			} else {
+				foreach ($spec in $XmlPatterns) {
+					if ($spec.IsCommonModuleCall) { continue }
+					if ($spec.Regex.IsMatch($aval)) { $matchedAttr = $true; break }
+				}
+			}
+			if ($matchedAttr) {
+				$patLabel = "<$($prop.LocalName) @$($attr.Name)>$aval"
+				if (($null -eq $SkipSlotPatterns -or -not $SkipSlotPatterns.Contains($patLabel)) -and $seen.Add($patLabel)) {
+					$found.Add($patLabel)
+				}
 			}
 		}
 	}
@@ -1147,6 +1172,38 @@ function Update-1CXmlTextReferences {
 		}
 	}
 
+	# 3) Walk XML attribute values for qualified metadata references:
+	#    - Ext/CommandInterface.xml: <Command name="Catalog.OldName.StandardCommand.OpenList">
+	#    - Ext/CommandInterface.xml, Ext/HomePageWorkArea.xml, Form.xml, object XML: <xr:Value name="Role.OldRole">
+	#    - Form.xml DynamicList / AdditionalColumns: table="Catalog.OldName..."
+	#    Uses $standardSpecs only (strict prefixed refs; never bare CommonModule calls and never xmlns/xsi/uuid/id/version/GeneratedType).
+	if ($standardSpecs.Count -gt 0) {
+		$skipAttrNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+		foreach ($an in @('uuid', 'id', 'version', 'category', 'formatted', 'format')) { [void]$skipAttrNames.Add($an) }
+
+		foreach ($attr in @($Doc.SelectNodes("//@*"))) {
+			if ($attr.Prefix -eq 'xmlns' -or $attr.Name -eq 'xmlns') { continue }
+			if ($attr.NamespaceURI -eq 'http://www.w3.org/2001/XMLSchema-instance') { continue }
+			if ($skipAttrNames.Contains($attr.LocalName)) { continue }
+
+			$val = $attr.Value
+			if (-not $val -or $val.IndexOf($OldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+
+			$ownerEl = $attr.OwnerElement
+			if ($ownerEl) {
+				# GeneratedType/@name is handled explicitly in step (1) when -UpdateGeneratedTypes is true
+				if ($ownerEl.LocalName -eq 'GeneratedType' -and $attr.LocalName -eq 'name') { continue }
+				if ($SkipDescriptive -and ($descriptiveTags.Contains($ownerEl.LocalName) -or (Test-1CNodeInsideDescriptiveTag -Node $ownerEl -DescriptiveTags $descriptiveTags))) { continue }
+			}
+
+			$repAttr = Invoke-1CSpecReplaceOnString -Text $val -Specs $standardSpecs -NewName $NewName
+			if ($repAttr.ReplacementCount -gt 0 -and $repAttr.Text -cne $val) {
+				$attr.Value = $repAttr.Text
+				$total += $repAttr.ReplacementCount
+			}
+		}
+	}
+
 	return $total
 }
 
@@ -1168,6 +1225,8 @@ function Update-1CConfigurationPropertiesReferences {
 
 	$nonRefProps = $maps.NonRefConfigProps
 	$standardSpecs = @($XmlSpecs | Where-Object { -not $_.IsCommonModuleCall -and -not $_.Label.StartsWith('<') })
+	$skipAttrNames = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+	foreach ($an in @('uuid', 'id', 'version', 'category', 'formatted', 'format')) { [void]$skipAttrNames.Add($an) }
 	$total = 0
 
 	foreach ($prop in $propsNode.ChildNodes) {
@@ -1180,20 +1239,43 @@ function Update-1CConfigurationPropertiesReferences {
 		foreach ($leaf in $leaves) {
 			$raw = $leaf.InnerText
 			$val = $raw.Trim()
-			if (-not $val -or $val.IndexOf($OldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+			if ($val -and $val.IndexOf($OldName, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+				$newVal = $val
+				if ($val.Equals($OldRef, [System.StringComparison]::OrdinalIgnoreCase)) {
+					$newVal = $NewRef
+				} elseif ($val.StartsWith("$OldRef.", [System.StringComparison]::OrdinalIgnoreCase)) {
+					$newVal = $NewRef + $val.Substring($OldRef.Length)
+				} else {
+					$rep = Invoke-1CSpecReplaceOnString -Text $val -Specs $standardSpecs -NewName $NewName
+					if ($rep.ReplacementCount -gt 0) { $newVal = $rep.Text }
+				}
 
-			$newVal = $val
-			if ($val.Equals($OldRef, [System.StringComparison]::OrdinalIgnoreCase)) {
-				$newVal = $NewRef
-			} elseif ($val.StartsWith("$OldRef.", [System.StringComparison]::OrdinalIgnoreCase)) {
-				$newVal = $NewRef + $val.Substring($OldRef.Length)
+				if ($newVal -cne $val) {
+					$leaf.InnerText = $newVal
+					$total++
+				}
+			}
+		}
+
+		foreach ($attr in @($prop.SelectNodes("descendant-or-self::*/@*"))) {
+			if (-not $attr) { continue }
+			if ($attr.Prefix -eq 'xmlns' -or $attr.Name -eq 'xmlns' -or $attr.NamespaceURI -eq 'http://www.w3.org/2001/XMLSchema-instance') { continue }
+			if ($skipAttrNames.Contains($attr.LocalName)) { continue }
+			$aval = $attr.Value.Trim()
+			if (-not $aval -or $aval.IndexOf($OldName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+
+			$newAval = $aval
+			if ($aval.Equals($OldRef, [System.StringComparison]::OrdinalIgnoreCase)) {
+				$newAval = $NewRef
+			} elseif ($aval.StartsWith("$OldRef.", [System.StringComparison]::OrdinalIgnoreCase)) {
+				$newAval = $NewRef + $aval.Substring($OldRef.Length)
 			} else {
-				$rep = Invoke-1CSpecReplaceOnString -Text $val -Specs $standardSpecs -NewName $NewName
-				if ($rep.ReplacementCount -gt 0) { $newVal = $rep.Text }
+				$repA = Invoke-1CSpecReplaceOnString -Text $aval -Specs $standardSpecs -NewName $NewName
+				if ($repA.ReplacementCount -gt 0) { $newAval = $repA.Text }
 			}
 
-			if ($newVal -cne $val) {
-				$leaf.InnerText = $newVal
+			if ($newAval -cne $aval) {
+				$attr.Value = $newAval
 				$total++
 			}
 		}
