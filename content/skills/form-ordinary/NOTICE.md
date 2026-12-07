@@ -19,14 +19,23 @@ ruleset places the skill), `.gitignore`, and `LICENSE` (its text is reproduced
 below). Upstream does not publish its test suite (it runs on forms of real
 configurations); `frm_json.py selftest` is the shipped self-check.
 
-**Local changes — `SKILL.md` only:**
+**Local changes — `SKILL.md` and companion `tools/` only:**
 
-- the frontmatter `description` is replaced by a short English trigger
-  description (the ruleset caps skill descriptions; upstream's Russian one is
-  several times longer);
-- a section *Ruleset integration* is inserted after the frontmatter: scope
-  against `1c-metadata-manage` and `v8unpack-cf`, runtime, the support /
-  repository gates and the evidence level.
+- in `SKILL.md`, the frontmatter `description` is replaced by a short English
+  trigger description (the ruleset caps skill descriptions; upstream's Russian
+  one is several times longer), and a section *Ruleset integration* is inserted
+  after the frontmatter: scope against `1c-metadata-manage` and `v8unpack-cf`,
+  runtime, companion tools, the support / repository gates and the evidence level;
+- under `tools/`, two read-only ruleset companion scripts built on top of
+  upstream `frm_codec` without editing upstream's modules:
+  - `tools/bindings_lint.py` — data-binding and BSL event-handler linter
+    (`BindingList` integrity, metadata UUID & tabular/list column resolution,
+    `TableBox` value-type check, control-vs-type mismatch, unbound controls,
+    and missing `form.bsl` handler procedures);
+  - `tools/browser_preview.py` — standalone offline HTML browser preview with
+    interactive element inspector, guides and `TabOrder` overlays, resize
+    presets (`100%`, `+25%`, `+50%`, `min`, `max`), multi-page tab switching,
+    integrated diagnostics, and `--before` visual diff.
 
 Everything else — the rest of `SKILL.md`, `FORMAT.md`, `docs/`, `schema/`,
 `frm_json.py`, `frm_codec/` — is upstream's and stays in Russian, as upstream
@@ -39,10 +48,11 @@ platform; their rights belong to 1C (фирма «1С»), as upstream states.
 ### Re-sync
 
 1. `git archive <new commit> form-ordinary | tar -x` into an empty directory.
-2. Replace this directory's files with it, keeping `NOTICE.md`; re-apply the two
-   `SKILL.md` changes above.
+2. Replace this directory's files with it, keeping `NOTICE.md` and `tools/`;
+   re-apply the two `SKILL.md` changes above.
 3. `py -3 -B content/skills/form-ordinary/frm_json.py selftest` must end with
-   «Самопроверка пройдена»; run `tools/validate-rules.ps1`.
+   «Самопроверка пройдена»; run `py -3 tools/tests/form-ordinary-tools-regression.py`
+   and `tools/validate-rules.ps1`.
 4. Update the pinned commit here and in `References.md`.
 
 ### MIT License
@@ -70,3 +80,46 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Additional references for `tools/`
+
+### mussolene/1c_hbk_bsl
+
+- Upstream: <https://github.com/mussolene/1c_hbk_bsl>
+- Reference release: `v0.8.74` (2026-12-04, ordinary form visual preview)
+- Licence: MIT
+
+Concept reference for interactive visual ordinary-form preview in
+`tools/browser_preview.py` (clean-room Python/HTML implementation over
+`frm_codec.render`; no TypeScript code or binary assets copied).
+
+```text
+MIT License
+
+Copyright (c) 2024 1C HBK BSL Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Functional reviews (ideas only, no code copied)
+
+- Infostart publication <https://infostart.ru/1c/tools/2838728/> and Habr digest
+  <https://habr.com/ru/companies/infostart/articles/1115096/> — functional
+  ideas for browser-based ordinary-form inspection (guides, tab-order overlay,
+  resize presets, before/after visual diff) and data/event binding linting.

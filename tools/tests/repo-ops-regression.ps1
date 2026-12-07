@@ -533,6 +533,85 @@ Register-Case 'lock hint: failed run prints locking PID and still outputs the /O
     }
 }
 
+# ---------------------------------------------------------------- cases: history audit
+
+Register-Case 'audit: offline TXT report detects empty comment, missing ticket, deletions, consecutive different authors, mass exclusion and approved tasks' {
+    param($Work)
+    $c = New-RepoCase $Work
+    $rep = Join-Path $FixturesDir 'report-history-audit.txt'
+    $approved = Join-Path $Work 'approved.txt'
+    [System.IO.File]::WriteAllText($approved, "COM-1`nCOM-3`nCOM-9`n", (New-Object System.Text.UTF8Encoding($false)))
+    $mdOut = Join-Path $Work 'audit.md'
+
+    # Offline audit needs no V8Path / IB / REPOSITORY_PATH
+    $r = Invoke-RepoOps $c @('-Operation', 'audit', '-ReportFile', $rep, '-MassThreshold', '5', '-ApprovedTasksFile', $approved, '-MarkdownOut', $mdOut, '-Json') '' 0 -NoDefaults
+    Assert-Equal 0 $r.ExitCode "offline audit exit code: $($r.Out)"
+    Assert-True (-not $r.Launched) 'offline audit must not launch 1cv8.exe'
+    $json = $r.Out | ConvertFrom-Json
+    Assert-Equal 'txt' $json.format 'detected TXT format'
+    Assert-Equal 6 $json.versionCount 'all 6 versions parsed'
+    $rules = @($json.findings | ForEach-Object { $_.rule })
+    Assert-True ($rules -contains 'empty_comment') 'v1 empty comment flagged'
+    Assert-True ($rules -contains 'missing_ticket') 'v4 missing ticket flagged'
+    Assert-True ($rules -contains 'deleted_objects') 'v5 deleted object flagged'
+    Assert-True ($rules -contains 'different_authors_consecutive') 'consecutive different authors on module B flagged'
+    Assert-True ($rules -contains 'unapproved_ticket') 'COM-2 unapproved flagged'
+    Assert-True ($rules -contains 'missing_approved_ticket') 'COM-9 missing approved flagged'
+    Assert-Equal 1 $json.noticeCount 'v1 mass version recorded as notice'
+    $modA = [regex]::Unescape('\u041e\u0431\u0449\u0438\u0439\u041c\u043e\u0434\u0443\u043b\u044c.\u0410')
+    $modB = [regex]::Unescape('\u041e\u0431\u0449\u0438\u0439\u041c\u043e\u0434\u0443\u043b\u044c.\u0411')
+    $authorFindings = @($json.findings | Where-Object { $_.rule -eq 'different_authors_consecutive' })
+    Assert-Equal 1 $authorFindings.Count 'only module B has consecutive different authors (v1 mass excluded, module A is single author)'
+    Assert-Equal $modB $authorFindings[0].object 'module B flagged'
+    Assert-NotContains $authorFindings[0].message $modA 'module A not falsely flagged'
+    Assert-True (Test-Path -LiteralPath $mdOut) 'markdown report created'
+    $mdText = [System.IO.File]::ReadAllText($mdOut, [System.Text.Encoding]::UTF8)
+    Assert-Contains $mdText '| COM-1 | v2, v3 |' 'tickets table in markdown'
+
+    $rFail = Invoke-RepoOps $c @('-Operation', 'audit', '-ReportFile', $rep, '-FailOnFindings') '' 0 -NoDefaults
+    Assert-Equal 2 $rFail.ExitCode '-FailOnFindings returns exit 2 when findings exist'
+}
+
+Register-Case 'audit: MXL format handles escaped quotes, empty comment cells and consecutive authors' {
+    param($Work)
+    $c = New-RepoCase $Work
+    $rep = Join-Path $FixturesDir 'report-history-audit.mxl'
+    $r = Invoke-RepoOps $c @('-Operation', 'audit', '-ReportFile', $rep, '-Json') '' 0 -NoDefaults
+    Assert-Equal 0 $r.ExitCode "mxl audit exit code: $($r.Out)"
+    $json = $r.Out | ConvertFrom-Json
+    Assert-Equal 'mxl' $json.format 'detected MXL format'
+    Assert-Equal 2 $json.versionCount '2 MXL versions parsed'
+    $q = [string][char]34
+    Assert-Contains $json.versions[0].comment ('TASK-10 ' + $q) 'unescaped doubled quotes in MXL comment'
+    $rules = @($json.findings | ForEach-Object { $_.rule })
+    Assert-True ($rules -contains 'empty_comment') 'v11 empty {1,0} comment detected'
+    Assert-True ($rules -contains 'deleted_objects') 'v10 deletion detected'
+    Assert-True ($rules -contains 'different_authors_consecutive') 'v10->v11 consecutive author switch detected'
+}
+
+Register-Case 'audit: -Operation history -Audit runs designer report then audits it, rejects bad combinations' {
+    param($Work)
+    $c = New-RepoCase $Work
+    $r = Invoke-RepoOps $c @('-Operation', 'history', '-Audit', '-MassThreshold', '5', '-FailOnFindings') '' 0 -Report 'report-history-audit.txt'
+    Assert-Equal 2 $r.ExitCode 'history -Audit propagates -FailOnFindings exit 2'
+    Assert-True $r.Launched 'designer launched for history -Audit'
+    Assert-Contains $r.CommandLine '/ConfigurationRepositoryReport' 'report command issued'
+    Assert-Contains $r.Out '[different_authors_consecutive]' 'audit output printed after report'
+
+    $rGrp = Invoke-RepoOps $c @('-Operation', 'history', '-Audit', '-GroupBy', 'object') '' 0
+    Assert-Equal 1 $rGrp.ExitCode 'GroupBy object refused with -Audit'
+    Assert-True (-not $rGrp.Launched) 'platform not launched on GroupBy conflict'
+
+    $rBadOp = Invoke-RepoOps $c @('-Operation', 'status', '-Audit') '' 0
+    Assert-Equal 1 $rBadOp.ExitCode '-Audit refused on status'
+    Assert-True (-not $rBadOp.Launched) 'platform not launched on -Audit with status'
+
+    $junk = Join-Path $Work 'junk.txt'
+    [System.IO.File]::WriteAllText($junk, 'not a repository report', (New-Object System.Text.UTF8Encoding($false)))
+    $rJunk = Invoke-RepoOps $c @('-Operation', 'audit', '-ReportFile', $junk) '' 0 -NoDefaults
+    Assert-Equal 1 $rJunk.ExitCode 'unrecognized report fails with exit 1'
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-repo-" + [guid]::NewGuid().ToString('N').Substring(0, 8))

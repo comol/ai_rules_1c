@@ -1,6 +1,6 @@
 ---
 name: 1c-repository-manage
-description: "1C configuration repository (хранилище) — status, history, diff, lock, update, commit, unlock, dump. Use when .dev.env REPOSITORY_PATH is set or the task mentions the configuration repository / хранилище."
+description: "1C configuration repository (хранилище) — status, history, audit, diff, lock, update, commit, unlock, dump. Use when .dev.env REPOSITORY_PATH is set or the task mentions the configuration repository / хранилище."
 ---
 
 # 1C Repository Manage — Configuration Repository Skill
@@ -12,7 +12,7 @@ Use this skill when the project's configuration is **bound to a 1C configuration
 `.dev.env` `REPOSITORY_PATH` is the explicit project statement "we work with a configuration repository":
 
 - **`REPOSITORY_PATH` is set** → repository mode is ON for the whole SDLC. Load [docs/repo-sdlc.md](docs/repo-sdlc.md) before the first mutation of configuration objects in the session: metadata edits, config loads and DB updates are constrained by repository locks, and finished work must be committed. Ignoring the binding is a defect — the local edit will either fail to save or diverge from the team's repository. Disconnecting the configuration from the repository is **forbidden** for as long as this mode is on (Safety invariant 5).
-- **`REPOSITORY_PATH` is empty** and the user asks to **read** a repository (`status`, `history`, `dump`, `diff`) → ask once for the address and credentials, pass them in the call (`-RepositoryPath`, `-RepositoryUser`, `-RepositoryPassword`) and leave `.dev.env` alone: one history lookup must not switch the whole project to lock-before-edit.
+- **`REPOSITORY_PATH` is empty** and the user asks to **read** a repository (`status`, `history`, `audit`, `dump`, `diff`) → ask once for the address and credentials, pass them in the call (`-RepositoryPath`, `-RepositoryUser`, `-RepositoryPassword`) and leave `.dev.env` alone: one history lookup must not switch the whole project to lock-before-edit. Offline `-Operation audit -ReportFile <path>` (or `repo-history-audit.ps1`) does not need a repository connection or 1C platform at all.
 - **`REPOSITORY_PATH` is empty** and the user asks for `lock` / `update` / `commit` / `unlock` → ask once for the address and whether the project is developed through this repository. On «да» write `REPOSITORY_PATH` (repository mode is ON from now on) and proceed; otherwise report that these operations belong to repository mode and stop.
 - **`REPOSITORY_PATH` is empty** and nothing in the task mentions a repository → this skill does not apply; never ask about it up front.
 
@@ -41,6 +41,7 @@ Invariants 1–4 are enforced by the script, and so is the `INFOBASE_ROLE=prod` 
 |---|---|---|
 | Check binding / latest version / connectivity | `-Operation status` | [repo-ops.md](docs/repo-ops.md) |
 | Version history, who committed what | `-Operation history` | [repo-ops.md](docs/repo-ops.md) |
+| Audit history (empty comments, missing tickets, deletions, consecutive different authors) | `-Operation history -Audit` / `-Operation audit -ReportFile` | [repo-ops.md](docs/repo-ops.md) |
 | What differs between local config and repository | `-Operation diff` | [repo-ops.md](docs/repo-ops.md) |
 | Take objects for editing | `-Operation lock` | [repo-ops.md](docs/repo-ops.md) |
 | Refresh local copies of objects from the repository | `-Operation update` | [repo-ops.md](docs/repo-ops.md) |
@@ -65,3 +66,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage
 ## Reporting
 
 Any task that ran repository operations names them in the final answer in one line: `Repository tooling: repo-ops <operations>` (e.g. `Repository tooling: repo-ops lock, commit`). A task that mutated repository-bound objects without a matching `lock` → `commit` trail must explain why (e.g. commit deferred at the user's request — with the lock still held and reported).
+
+Third-party attributions and licences: [NOTICE.md](NOTICE.md).

@@ -37,9 +37,34 @@ Latest-version report (`/ConfigurationRepositoryReport -NBegin -1`). The cheapes
 
 ```powershell
 ... -Operation history -BeginVersion 120 -EndVersion 140 -GroupBy object
+... -Operation history -BeginVersion 120 -Audit -TicketPattern "COM-\d+" -MarkdownOut "audit.md"
 ```
 
 `-BeginVersion` / `-EndVersion` bound the range (omit for full history — on a long-lived repository prefer explicit bounds), `-GroupBy version|object|comment` selects the grouping (`/ConfigurationRepositoryReport [-NBegin] [-NEnd] [-GroupByObject|-GroupByComment]`).
+
+Adding `-Audit` runs `repo-history-audit.ps1` automatically on the generated report right after the platform finishes (requires default version grouping — `-GroupBy object` / `-GroupBy comment` is refused before launching 1C).
+
+### audit — history quality audit (offline or combined)
+
+```powershell
+# Offline audit of an existing /ConfigurationRepositoryReport file (no 1cv8.exe or .dev.env needed):
+... -Operation audit -ReportFile "C:\Temp\history.txt" [-TicketPattern "[A-Z][A-Z0-9]+-\d+"] [-ApprovedTasksFile "approved.txt"] [-Since "01.12.2026"] [-BeginVersion 10] [-EndVersion 50] [-MassThreshold 100] [-MarkdownOut "audit.md"] [-Json] [-FailOnFindings]
+
+# Or invoke the standalone script directly:
+powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-history-audit.ps1" -ReportFile "C:\Temp\history.txt"
+```
+
+Parses **both** Russian `/ConfigurationRepositoryReport` formats — plain text (`-ReportFormat txt`, produced by `repo-ops.ps1 -Operation history`) and internal MXL spreadsheet text (`{"#","..."}`, produced when `-ReportFormat txt` is omitted). Unrecognized or truncated reports fail with exit `1` instead of silently reporting zero findings.
+
+Checks:
+
+- `empty_comment` — version committed with an empty comment.
+- `missing_ticket` — non-empty comment without a task key matching `-TicketPattern` (default `[A-Z][A-Z0-9]+-\d+`; pass `-TicketPattern ""` to disable).
+- `deleted_objects` — version deletes metadata objects (`Удалены`).
+- `different_authors_consecutive` — same object touched by different authors in consecutive versions touching that object (e.g. `v4 Автор Б -> v6 Автор В`), flagging potential silent overwrites. Versions touching `>= -MassThreshold` objects (default `100`, e.g. initial repository creation or vendor update; `0` disables) are recorded as informational `mass_version` notices and excluded from author-collision checks.
+- `unapproved_ticket` / `missing_approved_ticket` (optional, `-ApprovedTasksFile`) — compares committed ticket keys against a UTF-8 list of approved tasks (one per line, `#` comments ignored).
+
+Exit codes: `0` = parsed and audited (or zero findings under `-FailOnFindings`); `1` = argument / file / parse error; `2` = findings detected (only with `-FailOnFindings`). For pure machine-readable JSON on stdout, use `-Operation audit -ReportFile <path> -Json` or `repo-history-audit.ps1 -Json` (`-Operation history -Audit -MarkdownOut <file>` writes a clean Markdown report file directly). Adapted from `vgtitov/bsl-ai-toolkit v2.10.0` (MIT; [NOTICE.md](../NOTICE.md)).
 
 ### diff — local main configuration vs repository version
 
@@ -156,6 +181,7 @@ Two identical failures in a row = stop and report; never loop the same failing c
 
 ## Changes
 
+- **2026-12-07 — repo-ops v1.5 + repo-history-audit v1.0.** Added configuration-repository history audit (`-Operation history -Audit`, offline `-Operation audit -ReportFile`, and standalone `repo-history-audit.ps1`), adapted from `vgtitov/bsl-ai-toolkit v2.10.0` (MIT; [NOTICE.md](../NOTICE.md)): parses both `-ReportFormat txt` and raw MXL (`{"#","..."}`) `/ConfigurationRepositoryReport` files; flags empty comments, missing ticket numbers, deleted objects, consecutive edits of the same object by different authors (excluding mass versions), and optional approved-task mismatches; supports Markdown and JSON output. Verified against live 1C 8.3.27.2130 TXT and MXL reports plus offline regression cases in `tools/tests/repo-ops-regression.ps1`.
 - **2026-11-29 — repo-ops v1.4.** The `db-dump-xml` command that `update` prints after receiving objects, and the run examples here and in `SKILL.md`, carry `-ExecutionPolicy Bypass`: Windows PowerShell 5.1 with the default Restricted policy refuses a plain `-File` run ("running scripts is disabled on this system"), as in `1c-metadata-manage` since 2026-11-25.
 - **2026-11-25 — repo-ops v1.3.** `-CommentFile` (UTF-8 comment for `commit`); a 600 s default `-TimeoutSeconds` for `status` / `history` / `lock` / `unlock`; a password key value is masked in the printed command line at any length, and a short password no longer masks matching digits of the comment and paths. Read operations no longer need `REPOSITORY_PATH` in `.dev.env` (`SKILL.md → Activation`).
 - **2026-11-12 — repo-ops v1.2.** Checked against a live file repository on 8.3.27.2342 (two repository users, three infobases). Fixed: `diff` without `-Version` reads the head number first — it used to fail with «Не указана версия хранилища»; `unlock -Force` that leaves another user's lock in place exits `1` instead of `0` («Nothing was released»), and the plain unlock names the holder. Docs: unlock with local changes is refused, not "loses nothing"; a batch forced unlock does not release another user's lock even for an administrator; `diff` needs a bound infobase. Confirmed on the live repository as documented: `status` (`-NBegin -1` is exactly the head), `history` grouping, partial lock, "already yours", missing objects, empty list, `dump` / `update` with `-Version`, `status` / `history` / `dump` from an unbound infobase, and the doubled quote in a `commit` comment (`""` is stored as one quote; the former `\"` cut the comment at the quote). Regression cases added for the two fixes.

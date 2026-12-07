@@ -1,4 +1,4 @@
-﻿# repo-ops v1.4 — 1C configuration repository (хранилище конфигурации) operations
+﻿# repo-ops v1.5 — 1C configuration repository (хранилище конфигурации) operations
 # Part of the 1c-repository-manage skill (1c-rules).
 # Conventions follow 1c-metadata-manage/tools/1c-db-ops (encoding fallback,
 # non-interactive launch, secret masking, exit-0 log-lie detection, /DumpResult).
@@ -11,6 +11,8 @@
 # v1.3 (2026-11-25): -CommentFile, a 600 s default timeout for the operations that are safe
 # to repeat, short passwords masked by their key.
 # v1.4 (2026-11-29): the printed db-dump-xml command carries -ExecutionPolicy Bypass.
+# v1.5 (2026-12-07): history audit (-Operation audit offline or -Operation history -Audit),
+# delegated to repo-history-audit.ps1 (adapted from vgtitov/bsl-ai-toolkit v2.10.0, MIT).
 <#
 .SYNOPSIS
     Операции с хранилищем конфигурации 1С в пакетном режиме Конфигуратора.
@@ -29,7 +31,8 @@
 
 .PARAMETER Operation
     status  — отчёт по последней версии хранилища (проверка подключения)
-    history — отчёт по истории версий (BeginVersion/EndVersion/GroupBy)
+    history — отчёт по истории версий (BeginVersion/EndVersion/GroupBy; с -Audit — аудит)
+    audit   — офлайн-аудит готового файла /ConfigurationRepositoryReport (-ReportFile)
     diff    — сравнение основной конфигурации с версией хранилища
     lock    — захват точного списка объектов
     update  — получение точного списка объектов из хранилища
@@ -66,7 +69,7 @@ param(
     # Not Mandatory: a mandatory parameter is prompted for interactively, which hangs a
     # batch launch. The empty value is checked below.
     [Parameter(Mandatory=$false)]
-    [ValidateSet("status", "history", "diff", "lock", "update", "commit", "unlock", "dump")]
+    [ValidateSet("status", "history", "audit", "diff", "lock", "update", "commit", "unlock", "dump")]
     [string]$Operation,
 
     [Parameter(Mandatory=$false)]
@@ -167,7 +170,32 @@ param(
 
     # extension repository (adds -Extension to /ConfigurationRepository* commands)
     [Parameter(Mandatory=$false)]
-    [string]$Extension
+    [string]$Extension,
+
+    # history audit switches (with -Operation history -Audit or -Operation audit -ReportFile)
+    [Parameter(Mandatory=$false)]
+    [switch]$Audit,
+
+    [Parameter(Mandatory=$false)]
+    [string]$Since,
+
+    [Parameter(Mandatory=$false)]
+    [string]$TicketPattern = '[A-Z][A-Z0-9]+-\d+',
+
+    [Parameter(Mandatory=$false)]
+    [string]$ApprovedTasksFile,
+
+    [Parameter(Mandatory=$false)]
+    [int]$MassThreshold = 100,
+
+    [Parameter(Mandatory=$false)]
+    [string]$MarkdownOut,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$Json,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$FailOnFindings
 )
 
 # An unhandled error inside try/finally without catch ended the script with exit 0 —
@@ -178,7 +206,7 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 if (-not $Operation) {
-    Write-Host "Error: -Operation is required (status, history, diff, lock, update, commit, unlock, dump)" -ForegroundColor Red
+    Write-Host "Error: -Operation is required (status, history, audit, diff, lock, update, commit, unlock, dump)" -ForegroundColor Red
     exit 1
 }
 
@@ -699,6 +727,60 @@ function Write-ConnectionHint {
 $__winFsHelper = Join-Path $PSScriptRoot '..\..\..\..\1c-metadata-manage\tools\_common\WindowsFs.ps1'
 if (Test-Path -LiteralPath $__winFsHelper -PathType Leaf) { . $__winFsHelper }
 
+# --- Audit helper & early validation ---
+$script:AuditExitCode = 0
+function Invoke-HistoryAudit {
+    param([string]$TargetReport)
+    $auditScript = Join-Path $PSScriptRoot 'repo-history-audit.ps1'
+    if (-not (Test-Path -LiteralPath $auditScript -PathType Leaf)) {
+        Write-Host "Error: audit script not found: $auditScript" -ForegroundColor Red
+        $script:AuditExitCode = 1
+        return
+    }
+    $auditArgs = @{ ReportFile = $TargetReport }
+    if ($Operation -eq 'audit' -and $BeginVersion -gt 0) { $auditArgs['BeginVersion'] = $BeginVersion }
+    if ($Operation -eq 'audit' -and $EndVersion -gt 0)   { $auditArgs['EndVersion'] = $EndVersion }
+    if ($Since)             { $auditArgs['Since'] = $Since }
+    $auditArgs['TicketPattern'] = $TicketPattern
+    if ($ApprovedTasksFile) { $auditArgs['ApprovedTasksFile'] = $ApprovedTasksFile }
+    $auditArgs['MassThreshold'] = $MassThreshold
+    if ($MarkdownOut)       { $auditArgs['MarkdownOut'] = $MarkdownOut }
+    if ($Json)              { $auditArgs['Json'] = $true }
+    if ($FailOnFindings)    { $auditArgs['FailOnFindings'] = $true }
+    & $auditScript @auditArgs
+    $script:AuditExitCode = $LASTEXITCODE
+}
+
+$auditParamNames = @('Since', 'TicketPattern', 'ApprovedTasksFile', 'MassThreshold', 'MarkdownOut', 'Json', 'FailOnFindings')
+$usedAuditParams = @($auditParamNames | Where-Object { $PSBoundParameters.ContainsKey($_) })
+if ($Audit -and $Operation -ne 'history') {
+    Write-Host "Error: -Audit applies only to -Operation history (for an existing report file use -Operation audit -ReportFile <path>)" -ForegroundColor Red
+    exit 1
+}
+if ($usedAuditParams.Count -gt 0 -and $Operation -ne 'audit' -and -not ($Operation -eq 'history' -and $Audit)) {
+    Write-Host "Error: audit parameter(s) (-$($usedAuditParams -join ', -')) require -Operation audit or -Operation history -Audit" -ForegroundColor Red
+    exit 1
+}
+if ($Operation -eq 'history' -and $Audit -and $GroupBy -and $GroupBy -ne 'version') {
+    Write-Host "Error: -Operation history -Audit requires version grouping (omit -GroupBy or pass -GroupBy version)" -ForegroundColor Red
+    exit 1
+}
+if ($Operation -eq 'audit') {
+    if ($Objects.Count -gt 0) {
+        Write-Host "Error: -Objects does not apply to 'audit'" -ForegroundColor Red
+        exit 1
+    }
+    $ReportFile = ConvertTo-CleanPath $ReportFile '-ReportFile'
+    if (-not $ReportFile) {
+        Write-Host "Error: -ReportFile is required for -Operation audit (to fetch and audit from the repository use -Operation history -Audit)" -ForegroundColor Red
+        exit 1
+    }
+    $ApprovedTasksFile = ConvertTo-CleanPath $ApprovedTasksFile '-ApprovedTasksFile'
+    $MarkdownOut = ConvertTo-CleanPath $MarkdownOut '-MarkdownOut'
+    Invoke-HistoryAudit $ReportFile
+    exit $script:AuditExitCode
+}
+
 # --- Resolve connection parameters (explicit > .dev.env > autodetect) ---
 $V8Path = ConvertTo-CleanPath $V8Path '-V8Path'
 $InfoBasePath = ConvertTo-CleanPath $InfoBasePath '-InfoBasePath'
@@ -706,6 +788,8 @@ $RepositoryPath = ConvertTo-CleanPath $RepositoryPath '-RepositoryPath'
 $OutputFile = ConvertTo-CleanPath $OutputFile '-OutputFile'
 $ReportFile = ConvertTo-CleanPath $ReportFile '-ReportFile'
 $CommentFile = ConvertTo-CleanPath $CommentFile '-CommentFile'
+$ApprovedTasksFile = ConvertTo-CleanPath $ApprovedTasksFile '-ApprovedTasksFile'
+$MarkdownOut = ConvertTo-CleanPath $MarkdownOut '-MarkdownOut'
 foreach ($pair in @(@($InfoBaseServer, '-InfoBaseServer'), @($InfoBaseRef, '-InfoBaseRef'), @($Extension, '-Extension'))) {
     if ($pair[0] -and $pair[0].Contains('"')) {
         Write-Host "Error: $($pair[1]) contains a quote character: $($pair[0])" -ForegroundColor Red
@@ -1202,6 +1286,10 @@ try {
                 Write-Host $report
             }
             Write-Host "--- End ---"
+            if ($Operation -eq 'history' -and $Audit) {
+                Invoke-HistoryAudit $ReportFile
+                if ($script:AuditExitCode -ne 0) { $exitCode = $script:AuditExitCode }
+            }
         }
     }
 
