@@ -66,7 +66,7 @@ Delegate to the **`1c-metadata-manager`** subagent (`content/agents/metadata-man
 | External processors/reports (EPF/ERF) — scaffold, build, dump, validate | [epf-manage.md](docs/epf-manage.md) |
 | BSP/SSL registration and commands | [bsp-manage.md](docs/bsp-manage.md) |
 | Configuration (CF) and complete dump integrity (CF/CFE) — create, edit, analyze, validate | [cf-manage.md](docs/cf-manage.md) |
-| Extensions (CFE) — create, borrow, diff, patch, transfer, validate, update from binary `.cfe` | [cfe-manage.md](docs/cfe-manage.md) |
+| Extensions (CFE) — create, borrow, diff, patch, transfer, validate, update/import from binary `.cfe` (auto-name verified on `1cv8`; pass `-Extension` for `ibcmd`) | [cfe-manage.md](docs/cfe-manage.md) |
 | Vendor support state — "на замке", editability, off-support | [support-manage.md](docs/support-manage.md) |
 | XDTO packages — analyze, create from XSD, export, edit, validate | [xdto-manage.md](docs/xdto-manage.md) |
 | Databases — create, run, load, dump, isolated `.build/` snapshot (`db-fetch`), DT backup, extensions in the infobase | [db-manage.md](docs/db-manage.md) |

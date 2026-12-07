@@ -925,11 +925,15 @@ Register-Case 'cfe-update-from-bin: -Format Plain deletes only 1C <Kind>.<Name>.
     Write-Utf8 (Join-Path $plainDir 'CommonModule.OldMod.xml') '<old-mod/>'
     Write-Utf8 (Join-Path $plainDir 'CommonModule.OldMod.Module.txt') '// old bsl'
     Write-Utf8 (Join-Path $plainDir 'Configuration.ManagedApplicationModule.txt') '// old app'
-    # User files that MUST NOT be deleted even in -Format Plain
+    # User files and user folders (even with 1C-like names!) that MUST NOT be deleted in -Format Plain
     Write-Utf8 (Join-Path $plainDir 'notes.txt') 'keep notes'
     Write-Utf8 (Join-Path $plainDir 'report.html') '<html>keep report</html>'
     Write-Utf8 (Join-Path $plainDir 'custom.xml') '<keep-custom/>'
     Write-Utf8 (Join-Path $plainDir 'README.md') '# keep readme'
+    [void][IO.Directory]::CreateDirectory((Join-Path $plainDir 'Documents'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $plainDir 'Reports'))
+    Write-Utf8 (Join-Path $plainDir 'Documents\user-doc.txt') 'keep user doc'
+    Write-Utf8 (Join-Path $plainDir 'Reports\summary.md') '# keep report'
 
     $stagedPlain = Join-Path $Work 'staged_plain'
     [void][IO.Directory]::CreateDirectory($stagedPlain)
@@ -944,17 +948,19 @@ Register-Case 'cfe-update-from-bin: -Format Plain deletes only 1C <Kind>.<Name>.
     $res = $run.StdOut | ConvertFrom-Json
     Assert-Equal 3 @($res.added).Count 'plain added count'
     Assert-Equal 3 @($res.removed).Count 'plain removed count (stale 1C files only)'
-    Assert-Equal 4 $res.preservedCount 'plain preserved count (notes.txt, report.html, custom.xml, README.md)'
+    Assert-Equal 6 $res.preservedCount 'plain preserved count (4 root user files + Documents/user-doc.txt + Reports/summary.md)'
 
     # Stale 1C Plain files deleted
     foreach ($gone in @('CommonModule.OldMod.xml', 'CommonModule.OldMod.Module.txt', 'Configuration.ManagedApplicationModule.txt')) {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $plainDir $gone))) "stale Plain file not removed: $gone"
     }
-    # User files preserved verbatim
+    # User files and directories preserved verbatim
     Assert-Equal 'keep notes' ([IO.File]::ReadAllText((Join-Path $plainDir 'notes.txt'), [Text.Encoding]::UTF8)) 'notes.txt altered'
     Assert-Equal '<html>keep report</html>' ([IO.File]::ReadAllText((Join-Path $plainDir 'report.html'), [Text.Encoding]::UTF8)) 'report.html altered'
     Assert-Equal '<keep-custom/>' ([IO.File]::ReadAllText((Join-Path $plainDir 'custom.xml'), [Text.Encoding]::UTF8)) 'custom.xml altered'
     Assert-Equal '# keep readme' ([IO.File]::ReadAllText((Join-Path $plainDir 'README.md'), [Text.Encoding]::UTF8)) 'README.md altered'
+    Assert-Equal 'keep user doc' ([IO.File]::ReadAllText((Join-Path $plainDir 'Documents\user-doc.txt'), [Text.Encoding]::UTF8)) 'Documents/user-doc.txt altered'
+    Assert-Equal '# keep report' ([IO.File]::ReadAllText((Join-Path $plainDir 'Reports\summary.md'), [Text.Encoding]::UTF8)) 'Reports/summary.md altered'
 }
 
 # ---------------------------------------------------------------- run

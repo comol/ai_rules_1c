@@ -384,6 +384,9 @@ function Test-CfeBinManagedRelPath {
         }
         return $false
     }
+    if ($DumpFormat -eq 'Plain') {
+        return [bool]($StagedTopDirs -and $StagedTopDirs.Contains($first))
+    }
     if ($script:CfeMetadataTopDirs.Contains($first)) { return $true }
     if ($StagedTopDirs -and $StagedTopDirs.Contains($first)) { return $true }
     return $false
@@ -392,13 +395,19 @@ function Test-CfeBinManagedRelPath {
 function Remove-CfeBinEmptyManagedDirs {
     param(
         [string]$RootDir,
+        [string]$DumpFormat,
         [System.Collections.Generic.HashSet[string]]$StagedTopDirs
     )
     if (-not (Test-Path -LiteralPath $RootDir -PathType Container)) { return }
     $topDirs = Get-ChildItem -LiteralPath $RootDir -Directory -Force -ErrorAction SilentlyContinue
     foreach ($top in @($topDirs)) {
         if ($top.Name.StartsWith('.')) { continue }
-        if (-not $script:CfeMetadataTopDirs.Contains($top.Name) -and -not ($StagedTopDirs -and $StagedTopDirs.Contains($top.Name))) {
+        $isManagedTop = if ($DumpFormat -eq 'Plain') {
+            [bool]($StagedTopDirs -and $StagedTopDirs.Contains($top.Name))
+        } else {
+            $script:CfeMetadataTopDirs.Contains($top.Name) -or ($StagedTopDirs -and $StagedTopDirs.Contains($top.Name))
+        }
+        if (-not $isManagedTop) {
             continue
         }
         $subDirs = @(Get-ChildItem -LiteralPath $top.FullName -Directory -Recurse -Force -ErrorAction SilentlyContinue |
@@ -743,7 +752,7 @@ try {
                 }
             }
         }
-        Remove-CfeBinEmptyManagedDirs -RootDir $ExtensionPath -StagedTopDirs $stagedTopDirs
+        Remove-CfeBinEmptyManagedDirs -RootDir $ExtensionPath -DumpFormat $Format -StagedTopDirs $stagedTopDirs
     } catch {
         $applyErr = $_.Exception.Message
         # Best-effort rollback of partial target writes
@@ -761,7 +770,7 @@ try {
                 }
             } catch {}
         }
-        Remove-CfeBinEmptyManagedDirs -RootDir $ExtensionPath -StagedTopDirs $stagedTopDirs
+        Remove-CfeBinEmptyManagedDirs -RootDir $ExtensionPath -DumpFormat $Format -StagedTopDirs $stagedTopDirs
         Write-Host "Error: failed while syncing extension sources (rolled back): $applyErr" -ForegroundColor Red
         exit 1
     }
