@@ -103,12 +103,12 @@ Never instantiate `Новый COMОбъект("Excel.Application")` in 1C code �
 ### 6.2. Writing Multi-Sheet `.xlsx` with Tabs and Cell Fill
 
 - **Single sheet:** build a `ТабличныйДокумент` (from a compiled MXL template or via `Область(...)`) and save with `ТабДок.Записать(ИмяФайла, ТипФайлаТабличногоДокумента.XLSX)` (`Записать` `since 8.1`; `XLSX` `since 8.2`).
-- **Fill & formatting:** set fill via `ОбластьЯчеек.ЦветФона = Новый Цвет(Красный, Зеленый, Синий)` (`ЦветФона` `since 8.2`, RGB constructor `since 8.0`), plus `.ЦветТекста`, `.Шрифт`, `.Формат`, and column width via `ТабДок.Область(, НомерКолонки).ШиринаКолонки`. For typed numeric/date cells, set `Ячейка.СодержитЗначение = Истина` before assigning `Ячейка.Значение`.
+- **Fill & formatting:** set fill via `ОбластьЯчеек.ЦветФона = Новый Цвет(Красный, Зеленый, Синий)` (`ЦветФона` `since 8.2`, RGB constructor `since 8.0`), plus `.ЦветТекста`, `.Шрифт`, `.Формат`, and single-column width via `ТабДок.Область(, НомерКолонки, , НомерКолонки).ШиринаКолонки`. For typed numeric/date cells, set `Ячейка.СодержитЗначение = Истина` before assigning `Ячейка.Значение`.
 - **Multi-sheet workbook with tabs (platform ≥ 8.3.12):**
   1. Put each `ТабличныйДокумент` into temp storage via `ПоместитьВоВременноеХранилище(Лист)` (or pass form `УникальныйИдентификатор` for automatic form-close cleanup).
   2. Add the address to `Пакет = Новый ПакетОтображаемыхДокументов` (`since 8.3.3`) via `Элемент = Пакет.Состав.Добавить(Адрес)` — `Добавить` expects a **temp-storage address string** (not a `ТабличныйДокумент`) and runs on server / thick client / external connection / mobile (not thin/web client).
   3. Set the Excel tab title via `Элемент.Наименование` (`since 8.3.12`): max **31 characters** (auto-truncated); `` : / \ ? * [ ] ` `` are replaced with `_`.
-  4. Write via `Пакет.Записать(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)` (`since 8.3.12` — note the batch enum `ТипФайлаПакетаОтображаемыхДокументов.XLSX`, **not** `ТипФайлаТабличногоДокумента.XLSX`). On managed clients (≥ 8.3.18), use `Пакет.ЗаписатьАсинх(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)`.
+  4. Write via `Пакет.Записать(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)` (`since 8.3.12` — note the batch enum `ТипФайлаПакетаОтображаемыхДокументов.XLSX`, **not** `ТипФайлаТабличногоДокумента.XLSX`). On thick or mobile clients where `Состав.Добавить` is also available (≥ 8.3.18), use `Пакет.ЗаписатьАсинх(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)` (for thin/web clients, assemble and write on the server and deliver the resulting `.xlsx`).
   5. Delete non-form-bound addresses via `УдалитьИзВременногоХранилища(Адрес)` on both success and failure.
 
 ```bsl
@@ -121,8 +121,8 @@ Never instantiate `Новый COMОбъект("Excel.Application")` in 1C code �
 	ОбластьШапки = ЛистСводка.Область(1, 1, 1, 2);
 	ОбластьШапки.ЦветФона = Новый Цвет(217, 225, 242);
 	ОбластьШапки.ЦветТекста = Новый Цвет(31, 78, 121);
-	ЛистСводка.Область(, 1).ШиринаКолонки = 25;
-	ЛистСводка.Область(, 2).ШиринаКолонки = 16;
+	ЛистСводка.Область(, 1, , 1).ШиринаКолонки = 25;
+	ЛистСводка.Область(, 2, , 2).ШиринаКолонки = 16;
 
 	ЛистСводка.Область(2, 1).Текст = "Итого";
 	ЯчейкаСуммы = ЛистСводка.Область(2, 2);
