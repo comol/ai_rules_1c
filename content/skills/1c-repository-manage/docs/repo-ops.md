@@ -54,7 +54,7 @@ Adding `-Audit` runs `repo-history-audit.ps1` automatically on the generated rep
 powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-history-audit.ps1" -ReportFile "C:\Temp\history.txt"
 ```
 
-Parses **both** Russian `/ConfigurationRepositoryReport` formats — plain text (`-ReportFormat txt`, produced by `repo-ops.ps1 -Operation history`) and internal MXL spreadsheet text (`{"#","..."}`, produced when `-ReportFormat txt` is omitted). Unrecognized or truncated reports fail with exit `1` instead of silently reporting zero findings.
+Parses **both** Russian `/ConfigurationRepositoryReport` formats — plain text (`-ReportFormat txt`, produced by `repo-ops.ps1 -Operation history`) and internal MXL spreadsheet text (`{"#","..."}`, produced when `-ReportFormat txt` is omitted). Unrecognized or truncated reports fail with exit `1` instead of silently reporting zero findings. When `-Since "dd.MM.yyyy"` is passed, versions whose `Дата создания` is missing or cannot be parsed stay in the audited set (fail-open) so unparseable entries are not silently dropped.
 
 Checks:
 

@@ -612,6 +612,47 @@ Register-Case 'audit: -Operation history -Audit runs designer report then audits
     Assert-Equal 1 $rJunk.ExitCode 'unrecognized report fails with exit 1'
 }
 
+Register-Case 'audit: TXT comment lines resembling object section headers do not truncate comment' {
+    param($Work)
+    $c = New-RepoCase $Work
+    $rep = Join-Path $Work 'comment-sections.txt'
+    $txt = @(
+        ([regex]::Unescape('\u041e\u0442\u0447\u0435\u0442 \u043f\u043e \u0432\u0435\u0440\u0441\u0438\u044f\u043c \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0430:') + "`tC:\Repo")
+        ''
+        ([regex]::Unescape('\u0412\u0435\u0440\u0441\u0438\u044f:') + "`t12")
+        ([regex]::Unescape('\u0412\u0435\u0440\u0441\u0438\u044f \u043a\u043e\u043d\u0444\u0438\u0433\u0443\u0440\u0430\u0446\u0438\u0438:') + "`t")
+        ([regex]::Unescape('\u041f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c:') + "`t" + [regex]::Unescape('\u0410\u0432\u0442\u043e\u0440 \u0410'))
+        ([regex]::Unescape('\u0414\u0430\u0442\u0430 \u0441\u043e\u0437\u0434\u0430\u043d\u0438\u044f:') + "`t07.12.2026")
+        ([regex]::Unescape('\u0412\u0440\u0435\u043c\u044f \u0441\u043e\u0437\u0434\u0430\u043d\u0438\u044f:') + "`t10:00:00")
+        ([regex]::Unescape('\u041a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0439:'))
+        ([regex]::Unescape('\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u044b:'))
+        '  - detail 1'
+        ('  ' + [regex]::Unescape('\u0423\u0434\u0430\u043b\u0435\u043d\u044b:'))
+        '  - detail 2'
+        ('  ' + [regex]::Unescape('\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u044b 2'))
+        '  - detail 3'
+        ("`t" + [regex]::Unescape('\u0423\u0434\u0430\u043b\u0435\u043d\u044b') + "`t1")
+        ("`tnot-an-object")
+        'COM-42: real ticket after fake section headers'
+        ''
+        ("`t" + [regex]::Unescape('\u0418\u0437\u043c\u0435\u043d\u0435\u043d\u044b') + "`t1")
+        ("`t" + [regex]::Unescape('\u041e\u0431\u0449\u0438\u0439\u041c\u043e\u0434\u0443\u043b\u044c.\u0410'))
+    ) -join "`r`n"
+    [System.IO.File]::WriteAllText($rep, $txt, (New-Object System.Text.UTF8Encoding($true)))
+
+    $r = Invoke-RepoOps $c @('-Operation', 'audit', '-ReportFile', $rep, '-Json', '-FailOnFindings') '' 0 -NoDefaults
+    Assert-Equal 0 $r.ExitCode "expected zero findings (exit 0), got $($r.ExitCode): $($r.Out)"
+    $json = $r.Out | ConvertFrom-Json
+    Assert-Equal 1 $json.versionCount 'single version parsed'
+    Assert-Equal 0 $json.findingCount 'no false missing_ticket or deleted_objects'
+    Assert-Contains $json.versions[0].comment 'COM-42: real ticket after fake section headers' 'ticket preserved in full comment'
+    $objs = @($json.versions[0].objects)
+    Assert-Equal 1 $objs.Count 'only real modified object counted'
+    $modA = [regex]::Unescape('\u041e\u0431\u0449\u0438\u0439\u041c\u043e\u0434\u0443\u043b\u044c.\u0410')
+    Assert-Equal $modA $objs[0].name 'real object name parsed'
+    Assert-Equal '~' $objs[0].kind 'real object kind is modified'
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-repo-" + [guid]::NewGuid().ToString('N').Substring(0, 8))

@@ -50,10 +50,16 @@ platform; their rights belong to 1C (фирма «1С»), as upstream states.
 1. `git archive <new commit> form-ordinary | tar -x` into an empty directory.
 2. Replace this directory's files with it, keeping `NOTICE.md` and `tools/`;
    re-apply the two `SKILL.md` changes above.
-3. `py -3 -B content/skills/form-ordinary/frm_json.py selftest` must end with
+3. Verify companion `tools/` compatibility with private upstream `frm_codec`
+   helpers that they call directly: `tools/bindings_lint.py` uses
+   `metadata._object`, `br_facts._Names`, `ed_columns._column_base`,
+   `dp._id_of`, `dp._type_guid`; `tools/browser_preview.py` uses
+   `guides._all_guides`. Update those call sites if upstream renames or
+   changes their signatures.
+4. `py -3 -B content/skills/form-ordinary/frm_json.py selftest` must end with
    «Самопроверка пройдена»; run `py -3 tools/tests/form-ordinary-tools-regression.py`
    and `tools/validate-rules.ps1`.
-4. Update the pinned commit here and in `References.md`.
+5. Update the pinned commit here and in `References.md`.
 
 ### MIT License
 

@@ -171,28 +171,117 @@ function Parse-MxlRepoReport {
     return $versions.ToArray()
 }
 
+function Test-StrictTxtObjectSections {
+    param(
+        [System.Collections.Generic.List[string]]$BodyLines,
+        [int]$StartIdx,
+        [int]$LastNonEmpty
+    )
+    $objects = New-Object System.Collections.Generic.List[object]
+    $pos = $StartIdx
+    while ($pos -le $LastNonEmpty) {
+        $ln = $BodyLines[$pos]
+        if ($ln -notmatch '^\t+(Добавлены|Изменены|Удалены)\t+(\d+)\s*$') {
+            return $null
+        }
+        $secName = $Matches[1]
+        $count = [int]$Matches[2]
+        if ($count -lt 1) { return $null }
+        $secKind = switch ($secName) {
+            'Добавлены' { '+' }
+            'Изменены'  { '~' }
+            'Удалены'   { '-' }
+        }
+        $pos++
+        if (($pos + $count - 1) -gt $LastNonEmpty) { return $null }
+        for ($k = 0; $k -lt $count; $k++) {
+            $objLine = $BodyLines[$pos + $k]
+            if ($objLine -notmatch '^\t+\S') { return $null }
+            if ($objLine -match '^\t+(Добавлены|Изменены|Удалены)\t+\d+\s*$') { return $null }
+            $objects.Add([pscustomobject]@{ kind = $secKind; name = $objLine.Trim() })
+        }
+        $pos += $count
+    }
+    if ($objects.Count -eq 0) { return $null }
+    return ,$objects
+}
+
 function Parse-TxtRepoReport {
     param([string]$Text)
     $lines = ($Text -replace "`r`n", "`n" -replace "`r", "`n") -split "`n"
     $versions = New-Object System.Collections.Generic.List[object]
     $cur = $null
     $inComment = $false
-    $commentLines = $null
+    $inlineComment = ''
+    $bodyLines = $null
     $kind = $null
 
-    $flushComment = {
-        if ($null -ne $cur -and $null -ne $commentLines) {
+    $flushVersion = {
+        if ($null -ne $cur -and $inComment -and $null -ne $bodyLines) {
+            $lastNonEmpty = $bodyLines.Count - 1
+            while ($lastNonEmpty -ge 0 -and [string]::IsNullOrWhiteSpace($bodyLines[$lastNonEmpty])) {
+                $lastNonEmpty--
+            }
+
+            $splitIdx = -1
+            $tailObjects = $null
+
+            if ($lastNonEmpty -ge 0) {
+                # Pass 1: standard 1C -ReportFormat txt — tab-delimited counted sections
+                # preceded by a blank line (or start of body when inline comment is empty).
+                for ($idx = 0; $idx -le $lastNonEmpty; $idx++) {
+                    if ($bodyLines[$idx] -notmatch '^\t+(Добавлены|Изменены|Удалены)\t+\d+\s*$') { continue }
+                    $hasBoundary = if ($idx -eq 0) { -not $inlineComment } else { [string]::IsNullOrWhiteSpace($bodyLines[$idx - 1]) }
+                    if (-not $hasBoundary) { continue }
+                    $cand = Test-StrictTxtObjectSections -BodyLines $bodyLines -StartIdx $idx -LastNonEmpty $lastNonEmpty
+                    if ($null -ne $cand) {
+                        $splitIdx = $idx
+                        $tailObjects = $cand
+                        break
+                    }
+                }
+
+                # Pass 2: fallback without blank separator line before strict tab+count sections.
+                if ($null -eq $tailObjects) {
+                    for ($idx = 0; $idx -le $lastNonEmpty; $idx++) {
+                        if ($bodyLines[$idx] -notmatch '^\t+(Добавлены|Изменены|Удалены)\t+\d+\s*$') { continue }
+                        if ($idx -gt 0 -and $bodyLines[$idx - 1] -match '^\t') { continue }
+                        $cand = Test-StrictTxtObjectSections -BodyLines $bodyLines -StartIdx $idx -LastNonEmpty $lastNonEmpty
+                        if ($null -ne $cand) {
+                            $splitIdx = $idx
+                            $tailObjects = $cand
+                            break
+                        }
+                    }
+                }
+            }
+
+            if ($null -ne $tailObjects) {
+                foreach ($objItem in $tailObjects) {
+                    $cur.objects.Add($objItem)
+                }
+            }
+
+            $commentAll = New-Object System.Collections.Generic.List[string]
+            if ($inlineComment) { $commentAll.Add($inlineComment) }
+            $commentLimit = if ($splitIdx -ge 0) { $splitIdx } else { $bodyLines.Count }
+            for ($idx = 0; $idx -lt $commentLimit; $idx++) {
+                $commentAll.Add($bodyLines[$idx])
+            }
+
             $start = 0
-            while ($start -lt $commentLines.Count -and [string]::IsNullOrWhiteSpace($commentLines[$start])) { $start++ }
-            $end = $commentLines.Count - 1
-            while ($end -ge $start -and [string]::IsNullOrWhiteSpace($commentLines[$end])) { $end-- }
+            while ($start -lt $commentAll.Count -and [string]::IsNullOrWhiteSpace($commentAll[$start])) { $start++ }
+            $end = $commentAll.Count - 1
+            while ($end -ge $start -and [string]::IsNullOrWhiteSpace($commentAll[$end])) { $end-- }
             if ($start -le $end) {
-                $slice = @(for ($idx = $start; $idx -le $end; $idx++) { $commentLines[$idx].TrimEnd() })
+                $slice = @(for ($idx = $start; $idx -le $end; $idx++) { $commentAll[$idx].TrimEnd() })
                 $cur.comment = ($slice -join "`n")
             } else {
                 $cur.comment = ''
             }
-            $commentLines = $null
+
+            $bodyLines = $null
+            $inlineComment = ''
         }
         $inComment = $false
     }
@@ -200,9 +289,10 @@ function Parse-TxtRepoReport {
     foreach ($rawLine in $lines) {
         $line = $rawLine.TrimStart([char]0xFEFF)
         if ($line -match '^Версия:\s*(\d+)\s*$') {
-            . $flushComment
+            $verNum = [int]$Matches[1]
+            . $flushVersion
             $cur = [pscustomobject]@{
-                ver         = [int]$Matches[1]
+                ver         = $verNum
                 user        = ''
                 date        = ''
                 time        = ''
@@ -213,38 +303,37 @@ function Parse-TxtRepoReport {
             }
             $versions.Add($cur)
             $kind = $null
+            $inComment = $false
+            $inlineComment = ''
+            $bodyLines = $null
             continue
         }
         if ($null -eq $cur) { continue }
 
-        if ($line -match '^(?:(?:\t+|\s{2,})(Добавлены|Изменены|Удалены)(?:\s+\d+|:)?|(Добавлены|Изменены|Удалены):)\s*$') {
-            . $flushComment
-            $sec = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
-            $kind = switch ($sec) {
-                'Добавлены' { '+' }
-                'Изменены'  { '~' }
-                'Удалены'   { '-' }
-            }
+        if ($inComment) {
+            $bodyLines.Add($line)
             continue
         }
 
-        if (-not $inComment -and $null -eq $kind) {
+        if ($null -eq $kind) {
             if ($line -match '^Версия конфигурации:\s*(.*)$') { $cur.cfg_version = $Matches[1].Trim(); continue }
             if ($line -match '^Пользователь:\s*(.*)$')        { $cur.user = $Matches[1].Trim(); continue }
             if ($line -match '^Дата создания:\s*(.*)$')       { $cur.date = $Matches[1].Trim(); continue }
             if ($line -match '^Время создания:\s*(.*)$')      { $cur.time = $Matches[1].Trim(); continue }
             if ($line -match '^Комментарий:\s*(.*)$') {
                 $inComment = $true
-                $commentLines = New-Object System.Collections.Generic.List[string]
-                $first = $Matches[1]
-                if ($first.Trim()) { $commentLines.Add($first.Trim()) }
+                $inlineComment = $Matches[1].Trim()
+                $bodyLines = New-Object System.Collections.Generic.List[string]
                 continue
             }
-            continue
         }
 
-        if ($inComment) {
-            $commentLines.Add($line)
+        if ($line -match '^\t+(Добавлены|Изменены|Удалены)\t+\d+\s*$') {
+            $kind = switch ($Matches[1]) {
+                'Добавлены' { '+' }
+                'Изменены'  { '~' }
+                'Удалены'   { '-' }
+            }
             continue
         }
 
@@ -255,7 +344,7 @@ function Parse-TxtRepoReport {
             }
         }
     }
-    . $flushComment
+    . $flushVersion
     return $versions.ToArray()
 }
 
