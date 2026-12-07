@@ -38,6 +38,23 @@ The agent edits files in the source tree and loads them into the infobase with `
 
 A "please just load it" request does not waive the check. A stale load silently reverts a teammate's committed change, and nobody notices until someone looks for that change in the repository history.
 
+## Git checkpoints around repository operations
+
+When `EXPORT_PATH` is tracked in Git, use disciplined checkpoints before and after repository operations that change local source files (following `content/rules/git-safety.md` — no AI attribution, no secrets, no unconfirmed destructive resets):
+
+1. **Check whether `EXPORT_PATH` is under Git first.** Run `git status --short` in the source directory before exporting from the infobase. If `EXPORT_PATH` is **not** a Git repository, warn the user explicitly before overwriting files — there is no Git fallback if an export overwrites local work.
+2. **Pre-operation checkpoint (before `lock -Revised` / `update` + source refresh).** If the working tree holds local edits, commit them cleanly before exporting refreshed objects from the infobase so incoming repository changes stay cleanly separable in `git diff`.
+3. **Exception for `unlock -Force` (discarding edits) — do not commit discarded files.** When rolling back uncommitted edits via `unlock -Force -ConfirmDiscardChanges`:
+   - **Never** include files of the objects being discarded in a pre-operation "save before unlock" commit — discarded work should not pollute Git history.
+   - If *only* the discarded objects are modified in Git, skip the pre-operation commit entirely. If *unrelated* files also carry uncommitted edits, commit or stash only those unrelated files first.
+   - Restore the discarded objects' source files by **re-exporting from the infobase** (`db-dump-xml -Mode Partial -ObjectsFile` / `/getconfigfiles`) after `unlock -Force` (which also syncs DB configuration via `/UpdateDBCfg`), **not** via `git checkout`: Git and the 1C repository are independent stores, and the repository version may differ from the last Git commit.
+4. **Post-operation review and commit.** After refreshing sources from the infobase (`lock -Revised`, `update`, `unlock -Force`, or post-`commit` sync):
+   - Inspect semantic changes excluding dump metadata noise: `git diff -- ':!ConfigDumpInfo.xml'`.
+   - Remember that a partial export of an owner object (`-Mode Partial`) does not automatically re-export subordinate forms unless those forms are listed explicitly — verify every expected file refreshed.
+   - If incoming teammate changes must be combined with local edits, reconcile and verify the merged files **before** loading back into the infobase; never rush an unreviewed merge straight into `/update1cbase`.
+   - Once verified, commit the refreshed source baseline so the next task starts from a clean working tree.
+5. **Full configuration refresh always runs in the background.** When syncing the entire configuration from the repository (`-Operation update -FullConfig -ConfirmFullUpdate`), let it run detached, verify completion with `-Operation job-status -JobDir "<dir>"` (`2` = running, `0` = done, `1` = failed), then run `/UpdateDBCfg` if objects changed, refresh the source tree (`/loadfrom1cbase changes`), inspect the diff without `ConfigDumpInfo.xml`, and commit the synced baseline.
+
 ## Conflict and divergence handling
 
 - **Lock held by another developer** → report who holds it (the script names the user per object) and stop that branch of work. Options belong to the user: wait, ask the colleague to release, or re-scope. Never `-Force`. A lock is not atomic: objects the same call reports as locked by you are held — keep them for the re-scoped plan or release them with `unlock`.
@@ -59,4 +76,5 @@ Before the final report of any task that touched repository-bound objects:
 1. Every mutated object was locked before mutation and is now committed (or its uncommitted state is explicitly reported with a reason).
 2. No locks are left that the task no longer needs (`-KeepLocked` continuation is fine — name it).
 3. Every load into the infobase was preceded by a clean freshness check, or the report states why the check could not run.
-4. The report contains the one-line trail: `Repository tooling: repo-ops <operations>`.
+4. When `EXPORT_PATH` is tracked in Git, post-operation source refreshes are reviewed (`git diff -- ':!ConfigDumpInfo.xml'`) and committed cleanly (and discarded edits from `unlock -Force` were never committed).
+5. The report contains the one-line trail: `Repository tooling: repo-ops <operations>`.

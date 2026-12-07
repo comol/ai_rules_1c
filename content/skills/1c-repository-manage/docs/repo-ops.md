@@ -96,10 +96,25 @@ The lock is **not atomic**, and the script reports per object:
 ### update — refresh local copies from the repository
 
 ```powershell
-... -Operation update -Objects "Справочник.Номенклатура" [-Version 135] [-Revised]
+... -Operation update -Objects "Справочник.Номенклатура" [-Version 135] [-Revised] [-Background]
+... -Operation update -FullConfig -ConfirmFullUpdate [-Version 135] [-Revised]
 ```
 
-`/ConfigurationRepositoryUpdateCfg -Objects …`. Omitted `-Version` = repository head. After an update that changed objects, the DB structure may need `/update1cbase` (see [repo-sdlc.md](repo-sdlc.md)). `Nothing to receive` means the objects are current. A success without the repository operation block in the log is refused (exit `1`): it means the infobase is probably not bound, and on an unbound infobase this command replaces the whole configuration.
+`/ConfigurationRepositoryUpdateCfg -Objects …`. Omitted `-Version` = repository head. After an update that changed objects, the DB structure may need `/UpdateDBCfg` (`/update1cbase`, see [repo-sdlc.md](repo-sdlc.md)). `Nothing to receive` means the objects are current. A success without the repository operation block in the log is refused (exit `1`): it means the infobase is probably not bound, and on an unbound infobase this command replaces the whole configuration.
+
+**Background full update (`-FullConfig -ConfirmFullUpdate`):** fetching the entire configuration from the repository can take tens of minutes and would exceed interactive timeouts if run synchronously. `-FullConfig` therefore **always** launches `1cv8.exe` detached in the background (and requires explicit `-ConfirmFullUpdate` in the same call; `-Objects` and `-TimeoutSeconds` are refused with it, and `INFOBASE_ROLE=prod` still refuses it). `-Background` can also be added to a large `-Objects` update. On launch the script creates a persistent job directory under `%TEMP%\1c-repo-reports\bg-update-<stamp>-<rand>\` with `/Out`, `/DumpResult`, and `meta.json` (PID, paths, and masked command line — never passwords) and prints the ready `-Operation job-status` command.
+
+### job-status — check a background update and collect its verdict
+
+```powershell
+... -Operation job-status -JobDir "C:\Temp\1c-repo-reports\bg-update-..."
+```
+
+Offline check (no `1cv8.exe` launch or `.dev.env` required): inspects `meta.json` and verifies whether the recorded PID (matched by start time / process name) is still alive.
+
+- Exit `2` — still running (prints PID, start time, and the tail of `/Out`). Do not treat exit `2` as completion or failure.
+- Exit `0` — finished cleanly under the same triple-signal contract as synchronous `update` (`/DumpResult` `0`, no fatal log lines, repository operation block present); prints received objects, the ready `db-dump-xml` command, and post-update reminders (`/UpdateDBCfg`, source refresh, git diff excluding `ConfigDumpInfo.xml`, baseline commit).
+- Exit `1` — failed (missing/non-zero `/DumpResult`, fatal log lines, unbound infobase without operation block, or invalid `-JobDir`).
 
 ### commit — put changes into the repository
 
@@ -115,11 +130,14 @@ The output lists `Committed to the repository` and `Unchanged — not committed`
 
 ```powershell
 ... -Operation unlock -Objects "Справочник.Номенклатура" [-IncludeChildObjects]
+... -Operation unlock -Objects "Справочник.Номенклатура" -Force -ConfirmDiscardChanges [-SkipDbUpdate]
 ```
 
 `/ConfigurationRepositoryUnLock` without force releases **own** locks on unchanged objects. «Объект не захвачен для редактирования» is reported as `Not locked by you — nothing to release (no-op)` with exit `0`. Objects with local changes refuse the whole call («Объект '…' был изменен», exit `1`, the objects are named): commit them, or discard them with `-Force -ConfirmDiscardChanges` — the forced unlock receives the repository version back and the local changes are gone.
 
-An object locked by another user is named by the platform («Объект захвачен для редактирования другим пользователем: … (<holder>)»), the lock stays, and the platform still reports success. Without `-Force` the script lists it as `Locked by another user — not yours, nothing to release` with exit `0`. With `-Force` the lock is still not released — in batch mode, even for a repository administrator — so the script lists it as `NOT released` and exits `1`.
+**Follow-up `/UpdateDBCfg` on forced unlock:** when `unlock -Force -ConfirmDiscardChanges` actually releases/reverts objects, the main configuration in the infobase is rolled back while the **database configuration** would still retain discarded changes unless `/UpdateDBCfg` runs in a **separate** Designer launch (combining `/UpdateDBCfg` in the same command as `/ConfigurationRepositoryUnLock` skips it on 1C 8.3.27). By default `repo-ops.ps1` runs that separate `/UpdateDBCfg` (verified by `/DumpResult` and `/Out` scan; pass `-SkipDbUpdate` to opt out). If the follow-up `/UpdateDBCfg` fails (e.g., open sessions), the script reports clearly that the repository unlock **already succeeded** — close sessions and run `db-update.ps1` / `/update1cbase` instead of repeating `unlock -Force`. For git working-tree hygiene when discarding edits (do **not** commit the discarded objects' files; restore files by re-exporting from the infobase), see [repo-sdlc.md → Git checkpoints around repository operations](repo-sdlc.md#git-checkpoints-around-repository-operations).
+
+An object locked by another user is named by the platform («Объект захвачен для редактирования другим пользователем: … (<holder>)»), the lock stays, and the platform still reports success. Without `-Force` the script lists it as `Locked by another user — not yours, nothing to release` with exit `0`. With `-Force` the lock is still not released — in batch mode, even for a repository administrator — so the script lists it as `NOT released` and exits `1` (and does not run `/UpdateDBCfg`).
 
 ### dump — export a repository version to CF/CFE
 
@@ -147,7 +165,7 @@ Run it (or the `/getconfigfiles` selected-object export with that list) **before
 |---|---|---|
 | `update -Force -ConfirmForce` | Overwrites locally changed objects with the repository version | `REPOSITORY_ALLOW_FORCE=true` + switch |
 | `commit -Force -ConfirmForce` | Commits despite warnings the platform would otherwise stop on | `REPOSITORY_ALLOW_FORCE=true` + switch |
-| `unlock -Force -ConfirmDiscardChanges` | Releases **own** locks **discarding uncommitted changes**. Another user's lock is not released in batch mode, even with repository admin rights (exit `1`, see [unlock](#unlock--release-locks)) | `REPOSITORY_ALLOW_FORCE=true` + switch |
+| `unlock -Force -ConfirmDiscardChanges [-SkipDbUpdate]` | Releases **own** locks **discarding uncommitted changes**, then runs a separate `/UpdateDBCfg` so the DB configuration matches the rollback (pass `-SkipDbUpdate` to skip DB update). Another user's lock is not released in batch mode, even with repository admin rights (exit `1`, see [unlock](#unlock--release-locks)) | `REPOSITORY_ALLOW_FORCE=true` + switch |
 
 Both halves of each gate are the user's decision: never edit `REPOSITORY_ALLOW_FORCE` and never add the confirmation switch without the user's explicit approval of that specific operation in that specific call.
 
@@ -181,6 +199,7 @@ Two identical failures in a row = stop and report; never loop the same failing c
 
 ## Changes
 
+- **2026-12-07 — repo-ops v1.6.** Three workflow hardening additions: (1) `unlock -Force -ConfirmDiscardChanges` now follows up with a separate `/UpdateDBCfg` launch whenever objects were released/reverted (`-SkipDbUpdate` opts out), keeping DB configuration aligned with the rolled-back main configuration; (2) gated background full configuration update (`-Operation update -FullConfig -ConfirmFullUpdate`, always detached; `-Background` also available for large `-Objects` updates) plus offline `-Operation job-status -JobDir` with triple-signal verdict (`0`/`2`/`1`) and shared-read log access; (3) documented git checkpoint discipline before/after repository operations in [repo-sdlc.md](repo-sdlc.md) (no pre-commit of discarded objects on `unlock -Force`, diff excluding `ConfigDumpInfo.xml`, re-export rather than `git checkout`). Offline regression tests extended in `tools/tests/repo-ops-regression.ps1`.
 - **2026-12-07 — repo-ops v1.5 + repo-history-audit v1.0.** Added configuration-repository history audit (`-Operation history -Audit`, offline `-Operation audit -ReportFile`, and standalone `repo-history-audit.ps1`), adapted from `vgtitov/bsl-ai-toolkit v2.10.0` (MIT; [NOTICE.md](../NOTICE.md)): parses both `-ReportFormat txt` and raw MXL (`{"#","..."}`) `/ConfigurationRepositoryReport` files; flags empty comments, missing ticket numbers, deleted objects, consecutive edits of the same object by different authors (excluding mass versions), and optional approved-task mismatches; supports Markdown and JSON output. Verified against live 1C 8.3.27.2130 TXT and MXL reports plus offline regression cases in `tools/tests/repo-ops-regression.ps1`.
 - **2026-11-29 — repo-ops v1.4.** The `db-dump-xml` command that `update` prints after receiving objects, and the run examples here and in `SKILL.md`, carry `-ExecutionPolicy Bypass`: Windows PowerShell 5.1 with the default Restricted policy refuses a plain `-File` run ("running scripts is disabled on this system"), as in `1c-metadata-manage` since 2026-11-25.
 - **2026-11-25 — repo-ops v1.3.** `-CommentFile` (UTF-8 comment for `commit`); a 600 s default `-TimeoutSeconds` for `status` / `history` / `lock` / `unlock`; a password key value is masked in the printed command line at any length, and a short password no longer masks matching digits of the comment and paths. Read operations no longer need `REPOSITORY_PATH` in `.dev.env` (`SKILL.md → Activation`).

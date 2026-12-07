@@ -78,6 +78,6 @@ Delegate to the **`1c-metadata-manager`** subagent (`content/agents/metadata-man
 | Query writing — compose new queries from scratch | [query-writing.md](docs/query-writing.md) |
 | Query optimization | [query-optimization.md](docs/query-optimization.md) |
 | Web publishing — publish, unpublish, status, smoke test | [web-manage.md](docs/web-manage.md) |
-| Unpack / rebuild CF, CFE, EPF binaries without 1C platform | [v8unpack-cf.md](docs/v8unpack-cf.md) → standalone skill `v8unpack-cf` |
+| Unpack / rebuild CF, CFE, EPF binaries and `.efd` distributions without 1C platform | [v8unpack-cf.md](docs/v8unpack-cf.md) → standalone skill `v8unpack-cf` |
 
 **If the task spans multiple domains**, the subagent will read all relevant docs automatically (or read each one directly for simple tasks).

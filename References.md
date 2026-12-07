@@ -8,7 +8,8 @@ Curated list of projects with rules / skills for AI assistants targeting 1C deve
 - [1c-ai-development-kit](https://github.com/Arman-Kudaibergenov/1c-ai-development-kit) — Arman-Kudaibergenov
 - [1c-ai-feature-dev-workflow](https://github.com/AndreevED/1c-ai-feature-dev-workflow) — AndreevED
 - [1c-ai-rules](https://github.com/unchnm/1c-ai-rules) — unchnm
-- [1c-batch](https://github.com/vladimir-kharin/1c-batch) — vladimir-kharin
+- [1c-batch](https://github.com/vladimir-kharin/1c-batch) — vladimir-kharin (no licence — no code or text copied; behavioral ideas from commits 2026-12-04..07 independently re-implemented in `content/skills/1c-repository-manage/`: follow-up `/UpdateDBCfg` after forced unlock without committing discarded files, Git checkpoints before/after repository operations, and background full updates)
+- [1c-bsl-ai-copilot](https://github.com/normahubcc/1c-bsl-ai-copilot) — NormaHub (MIT): `v2.0.0` (`src/techLogAnalyzer.ts`) referenced for the `rphost_*.log` Tech Log triage recipe, Lock Wait Graph correlation, SQL fingerprinting, `planSQLText` checks, and `logcfg.xml` capture presets in `content/rules/log-analysis.md` (no code copied; unit-testing/BDD parts excluded; notice: `content/skills/1c-platform-help/NOTICE.md`).
 - [1C-Enterprise-Agent-Toolkit](https://github.com/Muredsa/1C-Enterprise-Agent-Toolkit) — Muredsa (MIT): a Python CLI wrapping Designer batch mode behind an isolated, auditable session. Source for `content/rules/designer-batch-checks.md` — the three-signal verdict (`/DumpResult` alongside exit code and `/Out`), the success-phrase-before-error-stem log classification, the `/CheckModules` → `/CheckCanApplyConfigurationExtensions` → `/CheckConfig` ladder, the dual extension backup + `/RollbackCfg` rollback model, and the never-run switch list; also the minimal-closure procedure in `getconfigfiles.md`. Its session sandbox (copied file infobase, `onec-dev-*` markers, manifest-driven cleanup) is **not** ported: this ruleset works against a `.dev.env` dev/test base under the existing dev/test confirmation rules.
 - [1c-edt-skills-ai](https://github.com/NixLavr/1c-edt-skills-ai) — NixLavr
 - [1c-enhanced-codemetadata](https://github.com/Arman-Kudaibergenov/1c-enhanced-codemetadata) — Arman-Kudaibergenov
@@ -31,6 +32,7 @@ Curated list of projects with rules / skills for AI assistants targeting 1C deve
 - [partial-load-config](https://github.com/Nikolay-Shirokov/partial-load-config) — Nikolay-Shirokov
 - [Pauk_1C](https://github.com/Mempemp/Pauk_1C) — Mempemp
 - [unica](https://github.com/IngvarConsulting/unica) — Ingvar Consulting (LGPL-3.0-or-later): 1C agent plugin supporting 8.3.27 and 8.5 (formats 2.21/2.22). Ideas adapted (no code copied) for `content/rules/platform-versions.md`, `content/rules/data-separation.md`, `content/rules/log-analysis.md`, `content/rules/localization.md`, `content/rules/mcp-policy.md → A.2`, and `content/skills/1c-metadata-manage/SKILL.md → Plan unit`.
+- [unpack-efd](https://github.com/RovioGrasmin/unpack-efd) — RovioGrasmin / Никита Шварев (MIT): `v1.1` single-file pure-Python stdlib unpacker for 1C `.efd` distribution/update containers → `.cf`/`.cfu`; bundled with local safety hardening as `content/skills/v8unpack-cf/scripts/unpack_efd.py` (notice: `content/skills/v8unpack-cf/NOTICE.md`).
 - [universal_1c_rules](https://github.com/fairballer-rgb/universal_1c_rules) — fairballer-rgb
 - [va-ai](https://github.com/Nikolay-Shirokov/va-ai) — Nikolay-Shirokov (MIT): Vanessa Automation BDD step library and validator.
 

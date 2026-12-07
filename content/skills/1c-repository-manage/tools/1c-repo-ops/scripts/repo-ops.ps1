@@ -1,4 +1,4 @@
-﻿# repo-ops v1.5 — 1C configuration repository (хранилище конфигурации) operations
+﻿# repo-ops v1.6 — 1C configuration repository (хранилище конфигурации) operations
 # Part of the 1c-repository-manage skill (1c-rules).
 # Conventions follow 1c-metadata-manage/tools/1c-db-ops (encoding fallback,
 # non-interactive launch, secret masking, exit-0 log-lie detection, /DumpResult).
@@ -13,6 +13,9 @@
 # v1.4 (2026-11-29): the printed db-dump-xml command carries -ExecutionPolicy Bypass.
 # v1.5 (2026-12-07): history audit (-Operation audit offline or -Operation history -Audit),
 # delegated to repo-history-audit.ps1 (adapted from vgtitov/bsl-ai-toolkit v2.10.0, MIT).
+# v1.6 (2026-12-07): follow-up /UpdateDBCfg after forced unlock (-SkipDbUpdate to opt out),
+# background full configuration update (-Operation update -FullConfig -ConfirmFullUpdate /
+# -Background) and offline -Operation job-status -JobDir inspection.
 <#
 .SYNOPSIS
     Операции с хранилищем конфигурации 1С в пакетном режиме Конфигуратора.
@@ -30,15 +33,16 @@
     REPOSITORY_ALLOW_FORCE, EXPORT_PATH. Явные параметры скрипта имеют приоритет.
 
 .PARAMETER Operation
-    status  — отчёт по последней версии хранилища (проверка подключения)
-    history — отчёт по истории версий (BeginVersion/EndVersion/GroupBy; с -Audit — аудит)
-    audit   — офлайн-аудит готового файла /ConfigurationRepositoryReport (-ReportFile)
-    diff    — сравнение основной конфигурации с версией хранилища
-    lock    — захват точного списка объектов
-    update  — получение точного списка объектов из хранилища
-    commit  — помещение точного списка объектов (Comment обязателен)
-    unlock  — отмена захвата точного списка объектов
-    dump    — выгрузка версии хранилища в CF/CFE
+    status     — отчёт по последней версии хранилища (проверка подключения)
+    history    — отчёт по истории версий (BeginVersion/EndVersion/GroupBy; с -Audit — аудит)
+    audit      — офлайн-аудит готового файла /ConfigurationRepositoryReport (-ReportFile)
+    diff       — сравнение основной конфигурации с версией хранилища
+    lock       — захват точного списка объектов
+    update     — получение точного списка объектов из хранилища (или всей конфигурации в фоне с -FullConfig -ConfirmFullUpdate)
+    job-status — проверка статуса и итогового вердикта фонового получения (-JobDir)
+    commit     — помещение точного списка объектов (Comment обязателен)
+    unlock     — отмена захвата точного списка объектов (с -Force также обновляет БД отдельным /UpdateDBCfg, если не указан -SkipDbUpdate)
+    dump       — выгрузка версии хранилища в CF/CFE
 
 .PARAMETER Objects
     Точные полные имена метаданных (Справочник.Номенклатура,
@@ -69,7 +73,7 @@ param(
     # Not Mandatory: a mandatory parameter is prompted for interactively, which hangs a
     # batch launch. The empty value is checked below.
     [Parameter(Mandatory=$false)]
-    [ValidateSet("status", "history", "audit", "diff", "lock", "update", "commit", "unlock", "dump")]
+    [ValidateSet("status", "history", "audit", "diff", "lock", "update", "job-status", "commit", "unlock", "dump")]
     [string]$Operation,
 
     [Parameter(Mandatory=$false)]
@@ -120,6 +124,26 @@ param(
     # confirmation switch is named after the consequence, not the mechanism.
     [Parameter(Mandatory=$false)]
     [switch]$ConfirmDiscardChanges,
+
+    # unlock -Force normally follows up with a separate /UpdateDBCfg launch so the DB
+    # configuration does not keep discarded changes; pass -SkipDbUpdate to opt out.
+    [Parameter(Mandatory=$false)]
+    [switch]$SkipDbUpdate,
+
+    # Full configuration update from repository: explicitly gated, always launched in
+    # background (never blocks synchronously). -Background can also detach a large
+    # -Objects update; -JobDir inspects a background job via -Operation job-status.
+    [Parameter(Mandatory=$false)]
+    [switch]$FullConfig,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$ConfirmFullUpdate,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$Background,
+
+    [Parameter(Mandatory=$false)]
+    [string]$JobDir,
 
     # dump target (.cf / .cfe)
     [Parameter(Mandatory=$false)]
@@ -206,7 +230,7 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 if (-not $Operation) {
-    Write-Host "Error: -Operation is required (status, history, audit, diff, lock, update, commit, unlock, dump)" -ForegroundColor Red
+    Write-Host "Error: -Operation is required (status, history, audit, diff, lock, update, job-status, commit, unlock, dump)" -ForegroundColor Red
     exit 1
 }
 
@@ -352,11 +376,22 @@ function ConvertFrom-PlatformBytes {
 
 function Read-PlatformTextFile {
     # /Out logs and txt reports: BOM decides when present; otherwise strict UTF-8
-    # with cp1251 fallback (older platforms write ANSI). Deterministic on both
-    # Windows PowerShell 5.1 and pwsh 7.
+    # with cp1251 fallback (older platforms write ANSI). Uses FileShare.ReadWrite|Delete so
+    # in-progress logs can be read while 1cv8.exe still holds the file open.
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
-    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $fs = $null
+    $ms = $null
+    try {
+        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+        $fs = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        $ms = New-Object System.IO.MemoryStream
+        $fs.CopyTo($ms)
+        $bytes = $ms.ToArray()
+    } finally {
+        if ($ms) { $ms.Dispose() }
+        if ($fs) { $fs.Dispose() }
+    }
     if ($bytes.Length -eq 0) { return '' }
     if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
         return [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
@@ -369,6 +404,107 @@ function Read-PlatformTextFile {
         return $strict.GetString($bytes)
     } catch {
         return [System.Text.Encoding]::GetEncoding(1251).GetString($bytes)
+    }
+}
+
+function Start-PlatformProcessBackground {
+    # Truly detached launch for long-running repository updates: CreateProcessW with
+    # bInheritHandles = false guarantees the child never inherits the caller's redirected
+    # stdout/stderr pipes (Start-Process -RedirectStandard* sets bInheritHandles = true,
+    # which blocks AI agent harnesses and CI runners until 1cv8 exits). Falls back to
+    # Start-Process without stream redirection (UseShellExecute = true) if Add-Type is blocked.
+    param([string]$Exe, [string[]]$ProcArgs)
+    $argLine = $ProcArgs -join ' '
+    $procName = [System.IO.Path]::GetFileNameWithoutExtension($Exe)
+
+    $useWin32 = $false
+    if ($env:OS -eq 'Windows_NT') {
+        if (([System.Management.Automation.PSTypeName]'OneCRepoDetachedLauncher').Type) {
+            $useWin32 = $true
+        } else {
+            try {
+                Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class OneCRepoDetachedLauncher {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb;
+        public string lpReserved, lpDesktop, lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2;
+        public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PROCESS_INFORMATION {
+        public IntPtr hProcess, hThread;
+        public int dwProcessId, dwThreadId;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(
+        string lpApplicationName, StringBuilder lpCommandLine,
+        IntPtr lpProcessAttributes, IntPtr lpThreadAttributes,
+        bool bInheritHandles, uint dwCreationFlags,
+        IntPtr lpEnvironment, string lpCurrentDirectory,
+        ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetProcessTimes(
+        IntPtr hProcess, out long lpCreationTime, out long lpExitTime,
+        out long lpKernelTime, out long lpUserTime);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr hObject);
+
+    public static long[] StartDetached(string exe, string argLine) {
+        var si = new STARTUPINFO();
+        si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+        var pi = new PROCESS_INFORMATION();
+        var cmd = new StringBuilder("\"" + exe + "\" " + argLine);
+        const uint CREATE_NO_WINDOW = 0x08000000;
+        const uint CREATE_NEW_PROCESS_GROUP = 0x00000200;
+        if (!CreateProcessW(exe, cmd, IntPtr.Zero, IntPtr.Zero, false, CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, IntPtr.Zero, null, ref si, out pi)) {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        long startTicks = 0;
+        try {
+            long ct, et, kt, ut;
+            if (GetProcessTimes(pi.hProcess, out ct, out et, out kt, out ut) && ct > 0) {
+                startTicks = DateTime.FromFileTimeUtc(ct).Ticks;
+            }
+        } finally {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+        return new long[] { pi.dwProcessId, startTicks };
+    }
+}
+'@
+                $useWin32 = $true
+            } catch {
+                $useWin32 = $false
+            }
+        }
+    }
+
+    if ($useWin32) {
+        $info = [OneCRepoDetachedLauncher]::StartDetached($Exe, $argLine)
+        return [pscustomobject]@{
+            Id                = [int]$info[0]
+            ProcessName       = $procName
+            StartTimeUtcTicks = [long]$info[1]
+        }
+    }
+
+    $p = Start-Process -FilePath $Exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+    $startTicks = 0L
+    try { $startTicks = $p.StartTime.ToUniversalTime().Ticks } catch { }
+    try { if ($p.ProcessName) { $procName = $p.ProcessName } } catch { }
+    return [pscustomobject]@{
+        Id                = $p.Id
+        ProcessName       = $procName
+        StartTimeUtcTicks = $startTicks
     }
 }
 
@@ -550,7 +686,7 @@ function Write-ReceivedObjects {
         $dumpScript = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\..\1c-metadata-manage\tools\1c-db-ops\scripts\db-dump-xml.ps1'))
         if (-not (Test-Path -LiteralPath $dumpScript)) { $dumpScript = 'skills/1c-metadata-manage/tools/1c-db-ops/scripts/db-dump-xml.ps1' }
         $connArg = if ($script:ConnServer) { "-InfoBaseServer `"$($script:ConnServer)`" -InfoBaseRef `"$($script:ConnRef)`"" } else { "-InfoBasePath `"$($script:ConnFile)`"" }
-        $exportDir = Get-DevEnvValue 'EXPORT_PATH'
+        $exportDir = if ($script:SavedExportPath) { $script:SavedExportPath } else { Get-DevEnvValue 'EXPORT_PATH' }
         if (-not $exportDir) { $exportDir = '<source dir>' }
         Write-Host "Received objects list (one owner per line): $listPath" -ForegroundColor Yellow
         Write-Host "The source files of these objects are older than the infobase now. Re-export them BEFORE editing" -ForegroundColor Yellow
@@ -751,6 +887,167 @@ function Invoke-HistoryAudit {
     $script:AuditExitCode = $LASTEXITCODE
 }
 
+$script:FatalLogPatterns = @(
+    'Ошибка работы с хранилищем конфигурации',
+    'Ошибка соединения с хранилищем конфигурации',
+    'Соединение с хранилищем конфигурации не установлено',
+    'Не удалось подключиться к хранилищу',
+    'не подключена к хранилищу',
+    'Неправильное имя или пароль пользователя',
+    'Идентификация пользователя не выполнена',
+    'Ошибка формирования отчета',
+    'Ошибка сравнения конфигураций',
+    'Ошибка обновления конфигурации базы данных',
+    'Ошибка при обновлении конфигурации базы данных',
+    'В данной версии не существует указанных объектов',
+    'Загруженный список объектов пуст'
+)
+
+$script:DbUpdateFatalLogPatterns = @(
+    'Ошибка обновления конфигурации базы данных',
+    'Ошибка при обновлении конфигурации базы данных',
+    'Неправильное имя или пароль пользователя',
+    'Идентификация пользователя не выполнена',
+    'Недостаточно прав',
+    'База данных заблокирована',
+    'Информационная база заблокирована',
+    'Ошибка монопольного доступа'
+)
+
+function Find-LogFailures {
+    param([string]$LogText, [string[]]$Patterns)
+    $hits = @()
+    if (-not $LogText) { return $hits }
+    foreach ($line in ($LogText -split "`r?`n")) {
+        foreach ($pat in $Patterns) {
+            if ($line -match [regex]::Escape($pat)) { $hits += $line.Trim(); break }
+        }
+    }
+    return $hits
+}
+
+function Invoke-JobStatusCheck {
+    param([string]$TargetJobDir)
+    if (-not (Test-Path -LiteralPath $TargetJobDir -PathType Container)) {
+        Write-Host "Error: -JobDir not found: $TargetJobDir" -ForegroundColor Red
+        return 1
+    }
+    $metaPath = Join-Path $TargetJobDir 'meta.json'
+    if (-not (Test-Path -LiteralPath $metaPath -PathType Leaf)) {
+        Write-Host "Error: background job metadata not found: $metaPath" -ForegroundColor Red
+        return 1
+    }
+    try {
+        $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    } catch {
+        Write-Host "Error: invalid job metadata in ${metaPath}: $($_.Exception.Message)" -ForegroundColor Red
+        return 1
+    }
+
+    $runningProc = $null
+    if ($meta.pid) {
+        $runningProc = Get-Process -Id ([int]$meta.pid) -ErrorAction SilentlyContinue
+    }
+    $isAlive = $false
+    if ($runningProc) {
+        $isAlive = $true
+        if ($meta.startTimeUtcTicks -and [long]$meta.startTimeUtcTicks -gt 0) {
+            try {
+                $actualTicks = $runningProc.StartTime.ToUniversalTime().Ticks
+                if ([Math]::Abs($actualTicks - [long]$meta.startTimeUtcTicks) -gt 20000000L) {
+                    $isAlive = $false
+                }
+            } catch {
+                $isAlive = $false
+            }
+        } elseif ($meta.processName -and $runningProc.ProcessName -ine [string]$meta.processName) {
+            $isAlive = $false
+        }
+    }
+
+    $logPath = [string]$meta.logFile
+    $resPath = [string]$meta.resultFile
+
+    if ($isAlive) {
+        Write-Host "Background repository update is still running (PID $($meta.pid), started $($meta.startedAt))." -ForegroundColor Yellow
+        Write-Host "Job dir : $TargetJobDir"
+        Write-Host "Log     : $logPath"
+        $logContent = $null
+        $logLocked = $false
+        try {
+            $logContent = Read-PlatformTextFile $logPath
+        } catch [System.IO.IOException] {
+            $logLocked = $true
+        }
+        if ($logLocked) {
+            Write-Host "(log file is currently locked by the running process)" -ForegroundColor Yellow
+        } elseif ($logContent) {
+            $lines = @($logContent.TrimEnd() -split "`r?`n")
+            $tailCount = [Math]::Min($lines.Count, 20)
+            Write-Host "--- Log tail (last $tailCount line(s)) ---"
+            foreach ($l in $lines[($lines.Count - $tailCount)..($lines.Count - 1)]) { Write-Host $l }
+            Write-Host "--- End ---"
+        }
+        return 2
+    }
+
+    $logContent = Read-PlatformTextFile $logPath
+
+    # Process has exited: apply the same triple-signal verdict as synchronous update.
+    $script:ConnServer = [string]$meta.connServer
+    $script:ConnRef = [string]$meta.connRef
+    $script:ConnFile = [string]$meta.connFile
+    $script:SavedExportPath = [string]$meta.exportPath
+
+    $exitCode = 0
+    $resultText = Read-PlatformTextFile $resPath
+    $resultCode = $null
+    if ($null -ne $resultText -and $resultText.Trim() -match '^-?\d+') { $resultCode = [int]$Matches[0] }
+    if ($null -eq $resultCode) {
+        Write-Host "[error] background process (PID $($meta.pid)) exited, but /DumpResult was not written — verdict unknown or process terminated abnormally" -ForegroundColor Red
+        $exitCode = 1
+    } elseif ($resultCode -ne 0) {
+        Write-Host "[error] background update /DumpResult reports $resultCode" -ForegroundColor Red
+        $exitCode = $resultCode
+    }
+
+    $logFailures = Find-LogFailures $logContent $script:FatalLogPatterns
+    if ($exitCode -eq 0 -and $logFailures.Count -gt 0) {
+        Write-Host "[error] the /Out log contains $($logFailures.Count) failure line(s) although /DumpResult was 0:" -ForegroundColor Red
+        foreach ($f in $logFailures) { Write-Host "  $f" -ForegroundColor Red }
+        $exitCode = 1
+    }
+
+    $parsed = Read-RepoLog $logContent
+    $reqObjs = @()
+    if ($meta.objects) { $reqObjs = @($meta.objects | ForEach-Object { [string]$_ }) }
+    $verdict = Get-RepoVerdict 'update' $parsed $exitCode $reqObjs
+    if ($verdict -ne 0 -and $exitCode -eq 0) { $exitCode = 1 }
+
+    if ($exitCode -eq 0) {
+        Write-Host "Background repository update completed successfully (PID $($meta.pid))." -ForegroundColor Green
+        if ($meta.fullConfig -or $parsed.Received.Count -gt 0) {
+            Write-Host "[next] Run /UpdateDBCfg (db-update.ps1) if objects changed, refresh source files (/loadfrom1cbase changes or db-dump-xml), review 'git diff -- :!ConfigDumpInfo.xml', and commit the refreshed baseline (docs/repo-sdlc.md)." -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "Background repository update failed (code: $exitCode)" -ForegroundColor Red
+        Write-ConnectionHint $logContent ([string]$meta.repositoryPath) ([string]$meta.repositoryUser)
+        if (Get-Command Write-1CLockHintIfApplicable -ErrorAction SilentlyContinue) {
+            Write-1CLockHintIfApplicable -LogText $logContent -CandidatePaths @([string]$meta.connFile)
+        }
+    }
+
+    if ($logContent) {
+        Write-Host "--- Log (/Out) ---"
+        $lt = $logContent.TrimEnd()
+        if ($lt.Length -gt 65536) { $lt = "[... обрезано ...]`r`n" + $lt.Substring($lt.Length - 65536) }
+        Write-Host $lt
+        Write-Host "--- End ---"
+    }
+
+    return $exitCode
+}
+
 $auditParamNames = @('Since', 'TicketPattern', 'ApprovedTasksFile', 'MassThreshold', 'MarkdownOut', 'Json', 'FailOnFindings')
 $usedAuditParams = @($auditParamNames | Where-Object { $PSBoundParameters.ContainsKey($_) })
 if ($Audit -and $Operation -ne 'history') {
@@ -764,6 +1061,38 @@ if ($usedAuditParams.Count -gt 0 -and $Operation -ne 'audit' -and -not ($Operati
 if ($Operation -eq 'history' -and $Audit -and $GroupBy -and $GroupBy -ne 'version') {
     Write-Host "Error: -Operation history -Audit requires version grouping (omit -GroupBy or pass -GroupBy version)" -ForegroundColor Red
     exit 1
+}
+if ($SkipDbUpdate -and -not ($Operation -eq 'unlock' -and $Force)) {
+    Write-Host "Error: -SkipDbUpdate applies only to -Operation unlock -Force" -ForegroundColor Red
+    exit 1
+}
+if ($FullConfig -and $Operation -ne 'update') {
+    Write-Host "Error: -FullConfig applies only to -Operation update (lock / commit / unlock never accept whole-configuration scope)" -ForegroundColor Red
+    exit 1
+}
+if ($ConfirmFullUpdate -and -not $FullConfig) {
+    Write-Host "Error: -ConfirmFullUpdate applies only with -FullConfig" -ForegroundColor Red
+    exit 1
+}
+if ($Background -and $Operation -ne 'update') {
+    Write-Host "Error: -Background applies only to -Operation update" -ForegroundColor Red
+    exit 1
+}
+if ($JobDir -and $Operation -ne 'job-status') {
+    Write-Host "Error: -JobDir applies only to -Operation job-status" -ForegroundColor Red
+    exit 1
+}
+if ($Operation -eq 'job-status') {
+    if ($Objects.Count -gt 0) {
+        Write-Host "Error: -Objects does not apply to 'job-status'" -ForegroundColor Red
+        exit 1
+    }
+    $JobDir = ConvertTo-CleanPath $JobDir '-JobDir'
+    if (-not $JobDir) {
+        Write-Host "Error: -JobDir is required for -Operation job-status" -ForegroundColor Red
+        exit 1
+    }
+    exit (Invoke-JobStatusCheck $JobDir)
 }
 if ($Operation -eq 'audit') {
     if ($Objects.Count -gt 0) {
@@ -925,13 +1254,31 @@ if ($substitutions.Count -gt 0) {
     foreach ($s in $substitutions) { Write-Host "  $s" -ForegroundColor Yellow }
 }
 
-if (($objectOps -contains $Operation) -and $objectList.Count -eq 0) {
+if ($FullConfig) {
+    if ($objectList.Count -gt 0) {
+        Write-Host "Error: pass either -Objects or -FullConfig for 'update', not both" -ForegroundColor Red
+        exit 1
+    }
+    if (-not $ConfirmFullUpdate) {
+        Write-Host "Error: -FullConfig fetches the WHOLE configuration from the repository and runs in the background. Re-run with -ConfirmFullUpdate only when a full refresh is explicitly intended." -ForegroundColor Red
+        exit 1
+    }
+} elseif (($objectOps -contains $Operation) -and $objectList.Count -eq 0) {
     Write-Host "Error: -Objects is required for '$Operation'. An empty list is forbidden: the platform without -Objects applies the operation to the WHOLE configuration." -ForegroundColor Red
     exit 1
 }
 if ($objectList.Count -gt 0 -and -not (($objectOps + @('diff')) -contains $Operation)) {
     Write-Host "Error: -Objects does not apply to '$Operation'" -ForegroundColor Red
     exit 1
+}
+
+$runInBackground = ($Operation -eq 'update') -and ($Background.IsPresent -or $FullConfig.IsPresent)
+if ($runInBackground -and $PSBoundParameters.ContainsKey('TimeoutSeconds') -and $TimeoutSeconds -gt 0) {
+    Write-Host "Error: -TimeoutSeconds does not apply to background updates (-FullConfig / -Background)" -ForegroundColor Red
+    exit 1
+}
+if ($FullConfig -and -not $Background) {
+    Write-Host "[info] -FullConfig always runs in background mode (full repository updates are long-running)." -ForegroundColor Yellow
 }
 
 if (-not $PSBoundParameters.ContainsKey('TimeoutSeconds') -and @('status', 'history', 'lock', 'unlock') -contains $Operation) {
@@ -1097,9 +1444,17 @@ try {
     if ($RepositoryUser) { $arguments += "/ConfigurationRepositoryN" + (ConvertTo-QuotedText $RepositoryUser) }
     if ($RepositoryPassword) { $arguments += "/ConfigurationRepositoryP" + (ConvertTo-QuotedText $RepositoryPassword) }
 
+    $bgJobDir = $null
+    if ($runInBackground) {
+        [void][System.IO.Directory]::CreateDirectory($script:ReportRoot)
+        $bgJobDir = Join-Path $script:ReportRoot ("bg-update-{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss"), (Get-Random))
+        [void][System.IO.Directory]::CreateDirectory($bgJobDir)
+    }
+    $workDir = if ($bgJobDir) { $bgJobDir } else { $tempDir }
+
     $objectsXml = $null
     if ($objectList.Count -gt 0) {
-        $objectsXml = Join-Path $tempDir "objects.xml"
+        $objectsXml = Join-Path $workDir "objects.xml"
         Write-ObjectListXml $objectList $IncludeChildObjects.IsPresent $objectsXml
     }
 
@@ -1136,7 +1491,7 @@ try {
         'update' {
             $arguments += "/ConfigurationRepositoryUpdateCfg"
             if ($Version -ge 0) { $arguments += "-v $Version" }
-            $arguments += "-Objects `"$objectsXml`""
+            if ($objectsXml) { $arguments += "-Objects `"$objectsXml`"" }
             if ($Revised) { $arguments += "-revised" }
             if ($Force) { $arguments += "-force" }
         }
@@ -1164,8 +1519,8 @@ try {
         $arguments += "-Extension `"$Extension`""
     }
 
-    $outFile = Join-Path $tempDir "repo_log.txt"
-    $resultFile = Join-Path $tempDir "repo_result.txt"
+    $outFile = Join-Path $workDir "repo_log.txt"
+    $resultFile = Join-Path $workDir "repo_result.txt"
     $arguments += "/Out `"$outFile`""
     # Batch verdict (content/rules/designer-batch-checks.md): the result number beside /Out.
     $arguments += "/DumpResult `"$resultFile`""
@@ -1175,6 +1530,42 @@ try {
     # --- Execute ---
     $display = Protect-Secrets ($arguments -join ' ') @($Password, $RepositoryPassword)
     Write-Host "Running: 1cv8.exe $display"
+
+    if ($runInBackground) {
+        $proc = Start-PlatformProcessBackground $V8Path $arguments
+        $metaObj = [ordered]@{
+            operation         = 'update'
+            fullConfig        = $FullConfig.IsPresent
+            pid               = $proc.Id
+            processName       = $proc.ProcessName
+            startedAt         = (Get-Date -Format 'o')
+            startTimeUtcTicks = $proc.StartTimeUtcTicks
+            logFile           = $outFile
+            resultFile        = $resultFile
+            objects           = @($objectList)
+            extension         = [string]$Extension
+            connServer        = [string]$script:ConnServer
+            connRef           = [string]$script:ConnRef
+            connFile          = [string]$script:ConnFile
+            exportPath        = (Get-DevEnvValue 'EXPORT_PATH')
+            repositoryPath    = [string]$RepositoryPath
+            repositoryUser    = [string]$RepositoryUser
+            displayCommand    = "1cv8.exe $display"
+        }
+        $metaPath = Join-Path $bgJobDir 'meta.json'
+        $metaJson = $metaObj | ConvertTo-Json -Depth 4
+        [System.IO.File]::WriteAllText($metaPath, $metaJson, (New-Object System.Text.UTF8Encoding($false)))
+        $scopeText = if ($FullConfig) { 'full configuration' } else { "$($objectList.Count) object(s)" }
+        Write-Host "Background repository update started (PID $($proc.Id), $scopeText)." -ForegroundColor Green
+        Write-Host "Job dir : $bgJobDir"
+        Write-Host "Log     : $outFile"
+        Write-Host "Result  : $resultFile"
+        Write-Host "Check status and verdict (exit 2 = still running, 0 = completed, 1 = failed):" -ForegroundColor Yellow
+        Write-Host "  powershell -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Operation job-status -JobDir `"$bgJobDir`""
+        Write-Host "After completion: run /UpdateDBCfg (db-update.ps1) if configuration changed, refresh git sources (/loadfrom1cbase changes), and commit the refreshed baseline (docs/repo-sdlc.md)." -ForegroundColor Yellow
+        exit 0
+    }
+
     $run = Invoke-PlatformProcess $V8Path $arguments $TimeoutSeconds
     $exitCode = $run.ExitCode
 
@@ -1203,28 +1594,7 @@ try {
     # unlock / commit / update) are classified by Read-RepoLog below, not here:
     # «Объект не захвачен для редактирования» is an unlock no-op, not a failure. ---
     $logContent = Read-PlatformTextFile $outFile
-    $fatalLogPatterns = @(
-        'Ошибка работы с хранилищем конфигурации',
-        'Ошибка соединения с хранилищем конфигурации',
-        'Соединение с хранилищем конфигурации не установлено',
-        'Не удалось подключиться к хранилищу',
-        'не подключена к хранилищу',
-        'Неправильное имя или пароль пользователя',
-        'Идентификация пользователя не выполнена',
-        'Ошибка формирования отчета',
-        'Ошибка сравнения конфигураций',
-        'Ошибка обновления конфигурации базы данных',
-        'В данной версии не существует указанных объектов',
-        'Загруженный список объектов пуст'
-    )
-    $logFailures = @()
-    if ($logContent) {
-        foreach ($line in ($logContent -split "`r?`n")) {
-            foreach ($pat in $fatalLogPatterns) {
-                if ($line -match [regex]::Escape($pat)) { $logFailures += $line.Trim(); break }
-            }
-        }
-    }
+    $logFailures = Find-LogFailures $logContent $script:FatalLogPatterns
 
     if ($exitCode -eq 0 -and $logFailures.Count -gt 0) {
         Write-Host "[error] the /Out log contains $($logFailures.Count) failure line(s) although the platform exited 0:" -ForegroundColor Red
@@ -1233,12 +1603,86 @@ try {
     }
 
     # --- Per-object verdict (object operations) ---
+    $parsed = $null
     if ($objectOps -contains $Operation) {
         # The verdict gets the code after /DumpResult and the log scan, so it is 0 only
         # when all three signals agree; a non-zero platform code is kept for the report.
         $parsed = Read-RepoLog $logContent
         $verdict = Get-RepoVerdict $Operation $parsed $exitCode $objectList
         if ($verdict -ne 0 -and $exitCode -eq 0) { $exitCode = 1 }
+    }
+
+    # --- Follow-up /UpdateDBCfg after forced unlock ---
+    # /ConfigurationRepositoryUnLock -force reverts the main configuration in the IB to the
+    # repository version, but the DB configuration still holds discarded edits unless
+    # /UpdateDBCfg runs as a SEPARATE Designer invocation (combining both switches in one
+    # 1cv8.exe command skips /UpdateDBCfg on 8.3.27).
+    $dbUpdateLogContent = $null
+    $dbUpdateOutput = $null
+    if ($Operation -eq 'unlock' -and $Force -and $exitCode -eq 0 -and $parsed -and ($parsed.Unlocked.Count -gt 0 -or $parsed.Received.Count -gt 0)) {
+        if ($SkipDbUpdate) {
+            Write-Host "[note] -SkipDbUpdate set: database configuration was NOT updated after forced unlock; run /UpdateDBCfg (db-update.ps1) when ready." -ForegroundColor Yellow
+        } else {
+            $dbArgs = @("DESIGNER", $connectionToken)
+            if ($UserName) { $dbArgs += "/N" + (ConvertTo-QuotedText $UserName) }
+            if ($Password) { $dbArgs += "/P" + (ConvertTo-QuotedText $Password) }
+            $dbArgs += "/ConfigurationRepositoryF `"$RepositoryPath`""
+            if ($RepositoryUser) { $dbArgs += "/ConfigurationRepositoryN" + (ConvertTo-QuotedText $RepositoryUser) }
+            if ($RepositoryPassword) { $dbArgs += "/ConfigurationRepositoryP" + (ConvertTo-QuotedText $RepositoryPassword) }
+            $dbArgs += "/UpdateDBCfg"
+            if ($Extension) { $dbArgs += "-Extension `"$Extension`"" }
+            $dbOutFile = Join-Path $tempDir "dbupdate_log.txt"
+            $dbResultFile = Join-Path $tempDir "dbupdate_result.txt"
+            $dbArgs += "/Out `"$dbOutFile`""
+            $dbArgs += "/DumpResult `"$dbResultFile`""
+            $dbArgs += "/DisableStartupDialogs"
+            $dbArgs += "/DisableStartupMessages"
+
+            $dbDisplay = Protect-Secrets ($dbArgs -join ' ') @($Password, $RepositoryPassword)
+            Write-Host "Running follow-up DB update: 1cv8.exe $dbDisplay"
+            $dbTimeout = if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 0 }
+            $dbRun = Invoke-PlatformProcess $V8Path $dbArgs $dbTimeout
+            $dbExit = $dbRun.ExitCode
+            $dbUpdateOutput = $dbRun.Output
+            $dbUpdateLogContent = Read-PlatformTextFile $dbOutFile
+
+            if ($dbRun.TimedOut) {
+                Write-Host "Error: repository unlock SUCCEEDED, but follow-up /UpdateDBCfg exceeded $dbTimeout s and was terminated. Do NOT repeat unlock -Force; run /UpdateDBCfg (db-update.ps1) after checking sessions." -ForegroundColor Red
+                $exitCode = 1
+            } else {
+                $dbResText = Read-PlatformTextFile $dbResultFile
+                $dbResCode = $null
+                if ($null -ne $dbResText -and $dbResText.Trim() -match '^-?\d+') { $dbResCode = [int]$Matches[0] }
+                if ($dbExit -eq 0) {
+                    if ($null -eq $dbResCode) {
+                        Write-Host "[error] follow-up /UpdateDBCfg exited 0 but /DumpResult was not written" -ForegroundColor Red
+                        $dbExit = 1
+                    } elseif ($dbResCode -ne 0) {
+                        Write-Host "[error] follow-up /UpdateDBCfg exited 0 but /DumpResult reports $dbResCode" -ForegroundColor Red
+                        $dbExit = $dbResCode
+                    }
+                }
+                $dbLogFailures = Find-LogFailures $dbUpdateLogContent $script:DbUpdateFatalLogPatterns
+                if ($dbExit -eq 0 -and $dbLogFailures.Count -gt 0) {
+                    Write-Host "[error] follow-up /UpdateDBCfg /Out log contains $($dbLogFailures.Count) failure line(s) although the platform exited 0:" -ForegroundColor Red
+                    foreach ($f in $dbLogFailures) { Write-Host "  $f" -ForegroundColor Red }
+                    $dbExit = 1
+                }
+                if ($dbExit -eq 0) {
+                    Write-Host "Database configuration updated (/UpdateDBCfg) after forced unlock." -ForegroundColor Green
+                } else {
+                    Write-Host "Error: repository unlock SUCCEEDED (main configuration reverted), but follow-up /UpdateDBCfg failed (code: $dbExit)$(Get-ExitAnnotation $dbExit)." -ForegroundColor Red
+                    Write-Host "       Do NOT repeat unlock -Force; close competing sessions and run /UpdateDBCfg (db-update.ps1)." -ForegroundColor Yellow
+                    if (Get-Command Write-1CLockHintIfApplicable -ErrorAction SilentlyContinue) {
+                        Write-1CLockHintIfApplicable -LogText ("$dbUpdateLogContent`n$dbUpdateOutput") -CandidatePaths @($InfoBasePath)
+                    }
+                    $exitCode = 1
+                }
+            }
+        }
+        Write-Host "[git] Do NOT commit files of discarded objects to git; restore local source files by re-exporting from the infobase (db-dump-xml -Mode Partial / /getconfigfiles), not via git checkout (docs/repo-sdlc.md)." -ForegroundColor Yellow
+    } elseif ($Operation -eq 'unlock' -and $Force -and $exitCode -ne 0 -and $parsed -and $parsed.Received.Count -gt 0) {
+        Write-Host "[warning] forced unlock failed (code $exitCode), but $($parsed.Received.Count) object(s) were reverted in the main configuration; run /UpdateDBCfg (db-update.ps1) once the conflict is resolved." -ForegroundColor Yellow
     }
 
     # --- Result ---
@@ -1269,6 +1713,14 @@ try {
         Write-Host "--- End ---"
     }
     Write-PlatformOutput $run.Output
+    if ($dbUpdateLogContent) {
+        Write-Host "--- Follow-up /UpdateDBCfg Log (/Out) ---"
+        $dlt = $dbUpdateLogContent.TrimEnd()
+        if ($dlt.Length -gt 65536) { $dlt = "[... обрезано ...]`r`n" + $dlt.Substring($dlt.Length - 65536) }
+        Write-Host $dlt
+        Write-Host "--- End ---"
+    }
+    Write-PlatformOutput $dbUpdateOutput
 
     # --- Report: print a bounded excerpt, keep the full file for targeted reads ---
     if (($reportOps -contains $Operation) -and $exitCode -eq 0) {

@@ -1,29 +1,42 @@
 ---
 name: v8unpack-cf
-description: "Read and write a whole 1C binary — CF / CFE / EPF — without the platform via the `v8unpack` CLI. Use for a binary with no infobase / Designer / `ibcmd`; one ordinary form (`Form.bin`, `form.frm`) is the form-ordinary skill."
+description: "Read/write whole 1C binaries (CF/CFE/EPF via `v8unpack`) and unpack `.efd` distributions/updates to `.cf`/`.cfu` headless (Python stdlib, no platform). One ordinary form (`Form.bin`) is `form-ordinary`."
 ---
 
 # v8unpack-cf — read and write 1C binary artifacts
 
-This skill owns whole binaries. One ordinary form is not one of them:
+This skill owns whole binaries and distribution archives. One ordinary form is not one of them:
 
 | You have | Route | Section |
 |---|---|---|
 | One **ordinary form** — `.../Forms/<Форма>/Ext/Form.bin` or `form.frm` | skill `form-ordinary` (`content/skills/form-ordinary/SKILL.md`); MCP `unpack_ordinary_form` / `build_ordinary_form` only as its fallback | *Ordinary forms — `Form.bin`* |
+| A **`.efd`** supply / update distribution archive (`1cv8.efd` → `.cf` / `.cfu`) | bundled `scripts/unpack_efd.py` (Python 3.8+ stdlib only, no `v8unpack` needed) | *Distribution archives — `.efd`* |
 | A whole **CF / CFE / EPF** binary | `v8unpack` CLI (`-E` / `-B`) | *Whole binaries — CF / CFE / EPF* |
 
 Use this skill when the 1C:Enterprise platform is not at hand. When the configuration
 lives in an infobase, extract it through the platform instead — see the
 `getconfigfiles` rule.
 
-## Dependency
+## Dependencies
 
-- `v8unpack` Python package — `pip install "v8unpack>=1.2.6,<2"`. Verify with
+- **`.efd` distribution unpacking:** Python 3.8+ standard library only (`scripts/unpack_efd.py`); no `pip`, `venv`, GUI, or `v8unpack` required.
+- **CF / CFE / EPF unpacking (`v8unpack`):** `pip install "v8unpack>=1.2.6,<2"`. Verify with
   `python -m v8unpack --help`.
-- Both MCP servers declare it in their own requirements, so the tools work in a
+- Both MCP servers declare `v8unpack` in their own requirements, so the ordinary-form fallback tools work in a
   built image. When it is missing they answer `status="error"`,
   `error_code="dependency_missing"` with the install line in `hint` — that is the
   answer, not a crash.
+
+## Distribution archives — `.efd`
+
+To inspect or extract a 1C distribution/update `.efd` into `.cf` / `.cfu` headlessly (e.g., on servers or CI without the GUI installer), use `scripts/unpack_efd.py` and read [efd-distributions.md](docs/efd-distributions.md) for flags (`--list`, `--sha256`, `--tmp`, `--no-mtime`), exit codes (`0`/`1`/`2`/`3`), temp-space requirements, and safety limits.
+
+```bash
+python3 skills/v8unpack-cf/scripts/unpack_efd.py --list "<file.efd>"
+python3 skills/v8unpack-cf/scripts/unpack_efd.py "<file.efd>" "<output_dir>"
+```
+
+`unpack_efd.py` only extracts files; inspect an extracted `.cf` with `v8unpack -E` below or apply `.cf` / `.cfu` through the 1C platform (`1c-metadata-manage` / `content/rules/designer-batch-checks.md`).
 
 ## Ordinary forms — `Form.bin`
 
@@ -82,3 +95,5 @@ Of ordinary forms specifically — measured on a real extraction (`1C-Gitter`
   are listed there under both `1c-code-metadata-mcp` and `1c-graph-metadata-mcp`;
   [ordinary-forms.md](docs/ordinary-forms.md) is the contract they share — the
   fallback route.
+
+Third-party attributions and licences: [NOTICE.md](NOTICE.md).

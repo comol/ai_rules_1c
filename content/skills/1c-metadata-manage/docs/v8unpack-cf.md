@@ -2,8 +2,8 @@
 
 **Canonical source:** `content/skills/v8unpack-cf/SKILL.md` (or its installed copy under the active tool's skills directory).
 
-This file is intentionally a thin pointer. Unpack / rebuild of CF, CFE, and EPF binaries without the 1C platform is owned by the standalone **`v8unpack-cf`** skill — commands, source layout, version checks, and limitations live there.
+This file is intentionally a thin pointer. Unpack / rebuild of CF, CFE, and EPF binaries and headless `.efd` → `.cf`/`.cfu` distribution unpacking without the 1C platform are owned by the standalone **`v8unpack-cf`** skill — commands, source layout, version checks, and limitations live there.
 
-**When to use:** you only have a binary artifact and no infobase / Designer / `ibcmd`. For platform-based extraction from a running infobase use the `getconfigfiles` rule instead.
+**When to use:** you only have a binary artifact or `.efd` distribution archive and no infobase / Designer / `ibcmd`. For platform-based extraction from a running infobase use the `getconfigfiles` rule instead.
 
-**Dependency:** `pip install v8unpack` (verify with `python -m v8unpack --help`).
+**Dependencies:** Python 3.8+ stdlib only for `.efd` (`scripts/unpack_efd.py`); `pip install v8unpack` for CF / CFE / EPF (`python -m v8unpack --help`).

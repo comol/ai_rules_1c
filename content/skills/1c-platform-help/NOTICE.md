@@ -125,3 +125,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## normahubcc/1c-bsl-ai-copilot (MIT)
+
+The `rphost_*.log` Tech Log streaming triage recipe, Lock Wait Graph (`WaitConnections` → `t:connectID`) correlation, SQL fingerprint aggregation, DBMS plan checks, and `logcfg.xml` presets in `content/rules/log-analysis.md` adapt diagnostic concepts from `src/techLogAnalyzer.ts` at release `v2.0.0` (no code copied; unit-testing/BDD components excluded). [Source release](https://github.com/normahubcc/1c-bsl-ai-copilot/releases/tag/v2.0.0)
+
+```text
+MIT License
+
+Copyright (c) 2026 NormaHub (https://normahub.cc)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
