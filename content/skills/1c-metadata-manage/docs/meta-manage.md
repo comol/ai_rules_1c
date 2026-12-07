@@ -1,6 +1,6 @@
-# 1C Metadata Manage — Compile, Edit, Info, Remove, Validate
+# 1C Metadata Manage — Compile, Edit, Copy, Rename, Info, Remove, Validate
 
-Operations for creating, modifying, analyzing, removing, and validating 1C metadata objects from configuration XML export.
+Operations for creating, modifying, copying, renaming, analyzing, removing, and validating 1C metadata objects from configuration XML export.
 
 ---
 ## 1. Compile — Create from JSON
@@ -255,6 +255,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 - `modify-property` writes canonical XML: enum values are normalized (synonyms, case) and unknown ones rejected, the key is matched case-insensitively and written in its canonical case, an empty multilingual property is written as XML, `CodeLength` / `NumberLength` `0` also drops `Code` / `Number` from `InputByString`. In an extension a missing `RegisterRecords` is created on a borrowed document.
 - **External data sources**: on a source file `meta-edit` adds fields, tables (`add.tables` creates `<Source>/Tables/<Table>.xml` and registers it) and functions with the `meta-compile` syntax; removing a table is `meta-remove ExternalDataSource.<Source>.Table.<Table>`. Re-running `meta-compile` over an existing source is refused without `-Force` (it would give the source a new uuid).
 - **Carrying an attribute onto a new dump** (local, PowerShell only): `-Operation import-attribute -SourceFile <previous XML of the same object> -Value <Name>` copies the native `<Attribute>` element with its **original uuid** and every property — `add-attribute` would give it a new uuid. A different owner (kind or name), the same file, a missing attribute or invalid uuid, a target attribute of that name with other content, a uuid already used in the target file — exit 1, nothing written. An identical attribute already in the target is a no-op (the file is not rewritten). If `meta-validate` fails, the original bytes of the target are restored. The uuid is checked inside the target file only; check the whole dump with `uuid-check` ([uuid-check.md](uuid-check.md)). Details: [child-operations.md](../tools/1c-meta-edit/child-operations.md#import-attribute).
+- **Cloning or renaming a root metadata object** (local, PowerShell only): `meta-edit` mutates elements inside one existing object XML; to clone a catalog/document/object with all forms and templates (fresh UUIDs) use **`meta-copy`** (§7), and to rename a root object while preserving its UUID and updating references across BSL and XML use **`meta-rename`** (§8).
 
 ## Stored data — removing and narrowing
 
@@ -450,7 +451,7 @@ The support guard applies: an object of a vendor configuration "on the lock" is 
 
 ## Reference Check Categories
 
-All XML and BSL checks run **case-insensitively** with identifier boundaries (so `Catalog.Товары` does not collide with `Catalog.ТоварыНаСкладах`).
+All XML and BSL checks run **case-insensitively** with identifier boundaries (so `Catalog.Товары` does not collide with `Catalog.ТоварыНаСкладах`). The reference-matching engine is shared with `meta-rename` in `tools/_common/MetadataReferences.ps1`.
 
 | Category | Search Patterns |
 |----------|----------------|
@@ -591,15 +592,89 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 **Warning — NOT a lossless round-trip or edit workflow:** the JSON draft omits UUIDs, modules, forms, templates and roles. **Never** compile a decompiled draft back over an existing object (that replaces its UUID and breaks infobase links — `meta-compile` refuses without `-Force`). Use `meta-edit` for modifying existing objects and `meta-info` for read-only inspection.
 
 ---
+## 7. Copy — Clone Object with Forms and Templates (local, PowerShell only)
+
+Clones an existing metadata object (catalog, document, or any other configuration object) together with its directory — managed forms (`Ext/Form.xml` + `Module.bsl`), ordinary forms (`Ext/Form.bin`), templates (`SpreadsheetDocument`, `DataCompositionSchema`, `BinaryData`, `TextDocument`, `HTMLDocument`), predefined items (`Ext/Predefined.xml`), commands, help, and BSL modules — regenerating **every** UUID and registering the new object in `Configuration.xml`.
+
+### Usage
+
+```powershell
+# By ConfigDir + Object (English or Russian kind name)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-meta-copy/scripts/meta-copy.ps1 -ConfigDir "<ConfigDir>" -Object "Document.ЗаказПокупателя" -NewName "ЗаказПоставщику"
+
+# By ObjectPath (also works via tools/_common/Invoke-1CEdit.ps1 -Tool meta-copy)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-meta-copy/scripts/meta-copy.ps1 -ObjectPath "<ConfigDir>/Catalogs/Товары.xml" -NewName "Услуги" -Synonym "Услуги"
+```
+
+### Parameters
+
+| Parameter | Required | Description |
+|-----------|:--------:|-------------|
+| `ConfigDir` | with `-Object` | Root directory of the XML dump (where `Configuration.xml` is); auto-inferred when `-ObjectPath` is given |
+| `Object` | alt. to `-ObjectPath` | Source object `Type.Name` (English or Russian kind, e.g. `Document.Заказ`, `Справочник.Товары`) |
+| `ObjectPath` (`Path`) | alt. to `-Object` | Path to the source object XML or directory |
+| `NewName` | yes | New 1C identifier for the copy (validated; Windows reserved names refused) |
+| `Synonym` | no | Explicit synonym for the copy; if omitted, auto-derived from `NewName` (keeping the source language code) |
+| `KeepSelfReferences` | no | Skip rewriting self-references inside copied BSL modules and template bodies (structural XML references such as `GeneratedType`, `Default*Form`, `InputByString`, `DataLockFields`, and `Form.xml` main attribute/table are always updated) |
+| `DryRun` | no | Print the copy plan (forms, ordinary `Form.bin`, templates, registration) without writing anything |
+| `NoValidate` | no | Skip the automatic post-copy `meta-validate` run |
+
+### Guarantees and Safety
+
+- **Complete UUID regeneration:** regenerates every `uuid="..."` attribute (root object, attributes, tabular sections and their columns, commands, dimensions, resources, enum values, form descriptors, template descriptors), every `<xr:TypeId>`, `<xr:ValueId>` and `<xr:ObjectId>` (never touching fixed platform `<xr:ClassId>`), and every `<Item id="...">` GUID in `Ext/Predefined.xml`. After writing, verifies 0 collisions both against the source object and within the copy.
+- **Forms and templates intact:** managed `Ext/Form.xml` files have their main attribute types, `MainTable`, dynamic-list queries and own form slots retargeted to `NewName`; ordinary forms (`Ext/Form.bin`) and binary/text/HTML template payloads (`Template.bin`, `Template.txt`, `*.html`) are copied byte-for-byte.
+- **Configuration registration:** registers `<Kind>NewName</Kind>` in `Configuration.xml` byte-preservingly, honoring `.dev.env` `NEW_OBJECT_POSITION` (`end` / `byName`) and canonical kind order.
+- **Refusals and rollback:** refuses to overwrite an existing XML, directory or `Configuration.xml` registration; refuses adopted extension objects (`ObjectBelonging=Adopted`); enforces the vendor support guard (`SUPPORT_GUARD`); rolls back created files and restores `Configuration.xml` on mid-copy errors; runs `meta-validate` automatically and propagates its exit code.
+
+---
+## 8. Rename — Rename Object Preserving UUID and Updating References (local, PowerShell only)
+
+Renames a root metadata object (`<TypePlural>/<OldName>.xml` and `<TypePlural>/<OldName>/`) while preserving **every** UUID (object, `TypeId`/`ValueId`, attributes, tabular sections, commands, forms, templates, predefined items) and updating references across the configuration dump using the shared reference engine (`tools/_common/MetadataReferences.ps1`, the same rules as `meta-remove`).
+
+### Usage
+
+```powershell
+# Preview every file and reference to be updated
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-meta-rename/scripts/meta-rename.ps1 -ConfigDir "<ConfigDir>" -Object "Catalog.Товары" -NewName "Номенклатура" -DryRun
+
+# Execute rename (preserves UUIDs, updates XML/BSL/Subsystems/Roles/Configuration.xml)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-meta-rename/scripts/meta-rename.ps1 -ConfigDir "<ConfigDir>" -Object "Catalog.Товары" -NewName "Номенклатура"
+```
+
+### Parameters
+
+| Parameter | Required | Description |
+|-----------|:--------:|-------------|
+| `ConfigDir` | with `-Object` | Root directory of the XML dump (where `Configuration.xml` is); auto-inferred when `-ObjectPath` is given |
+| `Object` | alt. to `-ObjectPath` | Object to rename `Type.OldName` (English or Russian kind) |
+| `ObjectPath` (`Path`) | alt. to `-Object` | Path to the object XML or directory |
+| `NewName` | yes | New 1C identifier (validated; case-only renames use a safe two-step move on Windows) |
+| `Synonym` | no | Explicit new synonym; if omitted, existing `<Synonym>` is kept verbatim |
+| `SkipReferences` | no | Rename only the object, `Configuration.xml` `<ChildObjects>`, `Subsystems/`, and `ConfigDumpInfo.xml` without rewriting external XML/BSL references |
+| `DryRun` | no | Scan and print all matching references and planned renames without writing anything |
+| `NoValidate` | no | Skip the automatic post-rename `meta-validate` run |
+
+### What Gets Updated
+
+1. **Files & lock safety:** renames XML and object directory via `tools/_common/WindowsFs.ps1` (retry + locking process/PID diagnostics on Windows; safe two-step rename for case-only changes; automatic rollback of XML move if directory move fails).
+2. **UUID invariance:** never modifies any `uuid`, `xr:TypeId`, `xr:ValueId`, `xr:ObjectId`, or `Ext/Predefined.xml` `Item/@id`; verifies before and after that the complete UUID set of the object and its forms/templates is identical.
+3. **Own XML & subfiles:** updates `<Properties>/<Name>`, `<xr:GeneratedType name="...">` (root and tabular sections), `Default*Form` / `Auxiliary*Form`, `InputByString`, `DataLockFields`, `MainDataCompositionSchema`, `CommandParameterType`, own `Forms/*/Ext/Form.xml`, `Templates/*/Ext/Template.xml`, and own `.bsl` modules.
+4. **Configuration & wiring:** updates `<ChildObjects>` in place and `<Properties>` assignments (`DefaultRoles`, `DefaultLanguage`, form slots, `*SettingsStorage`, `DefaultReportAppearanceTemplate`, …) in `Configuration.xml`; updates `Subsystems/**/*.xml`, `Roles/*/Ext/Rights.xml`, `Ext/CommandInterface.xml`, `Ext/HomePageWorkArea.xml`, and `ConfigDumpInfo.xml` (preserving `id` UUIDs).
+5. **External XML & BSL:** rewrites all matched XML derived/object types, form/SKD queries, `EventSubscription`/`ScheduledJob` handlers, and BSL references (case-insensitive with identifier boundaries; preserves prefix casing, file BOM and EOL; skips BSL `//` comments outside strings and XML descriptive tags such as `<Synonym>` / `<Comment>`).
+6. **Refusals and validation:** refuses colliding targets, adopted extension objects (`ObjectBelonging=Adopted`), and locked vendor objects (`SUPPORT_GUARD`); runs `meta-validate` automatically and propagates its exit code.
+
+---
 ## Typical Workflow
 
 ```
-1c-meta-compile <JsonPath> <OutputDir>     — create object from JSON
-1c-meta-validate <ObjectPath>              — validate generated XML
-1c-meta-info <ObjectPath>                  — review structure
-1c-meta-edit <ObjectPath> -Operation ...   — modify as needed
-1c-meta-validate <ObjectPath>              — validate after editing
-1c-meta-remove -ConfigDir <path> -Object   — remove when obsolete
+1c-meta-compile <JsonPath> <OutputDir>                       — create object from JSON
+1c-meta-validate <ObjectPath>                                — validate generated XML
+1c-meta-info <ObjectPath>                                    — review structure
+1c-meta-edit <ObjectPath> -Operation ...                     — modify elements in place
+1c-meta-copy -ConfigDir <path> -Object <T.N> -NewName <New>  — clone with forms/templates & fresh UUIDs
+1c-meta-rename -ConfigDir <path> -Object <T.N> -NewName <New>— rename preserving UUID & updating refs
+1c-meta-validate <ObjectPath>                                — validate after editing
+1c-meta-remove -ConfigDir <path> -Object <T.N>               — remove when obsolete
 ```
 
 MCP evidence set (`content/rules/tooling-playbooks.md`): `get_xsd_schema` with `object_type` = the metadata type (`Справочник`, `Документ`, `РегистрСведений`, …) before generating, `verify_xml` on the result.

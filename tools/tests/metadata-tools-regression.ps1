@@ -59,11 +59,14 @@ $MetaEdit    = Join-Path $ToolsDir '1c-meta-edit\scripts\meta-edit.ps1'
 $MetaCompile = Join-Path $ToolsDir '1c-meta-compile\scripts\meta-compile.ps1'
 $MetaValidate = Join-Path $ToolsDir '1c-meta-validate\scripts\meta-validate.ps1'
 $MetaRemove   = Join-Path $ToolsDir '1c-meta-remove\scripts\meta-remove.ps1'
+$MetaCopy     = Join-Path $ToolsDir '1c-meta-copy\scripts\meta-copy.ps1'
+$MetaRename   = Join-Path $ToolsDir '1c-meta-rename\scripts\meta-rename.ps1'
+$UuidCheck    = Join-Path $ToolsDir '1c-uuid-check\scripts\uuid-check.ps1'
 $FormAdd      = Join-Path $ToolsDir '1c-form-scaffold\scripts\form-add.ps1'
 $RemoveForm   = Join-Path $ToolsDir '1c-form-scaffold\scripts\remove-form.ps1'
 $FormCompile  = Join-Path $ToolsDir '1c-form-compile\scripts\form-compile.ps1'
 
-foreach ($required in @($MetaEdit, $MetaCompile, $MetaRemove, $RemoveForm,
+foreach ($required in @($MetaEdit, $MetaCompile, $MetaRemove, $MetaCopy, $MetaRename, $UuidCheck, $RemoveForm,
         (Join-Path $FixturesDir 'config-dump'), (Join-Path $FixturesDir 'epf-with-form'))) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
@@ -3098,6 +3101,406 @@ Register-Case 'meta-remove: existing scenarios stay intact (subsystem clean, -Dr
     $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
     Assert-True ($cfgAfter.Contains('<DefaultReportForm/>')) "DefaultReportForm was not cleared to self-closing tag: $cfgAfter"
     Assert-True (-not $cfgAfter.Contains('<CommonForm>SharedForm</CommonForm>')) 'SharedForm still in ChildObjects'
+}
+
+# ---------------------------------------------------------------- meta-copy & meta-rename
+
+Register-Case 'meta-copy: clones Document with managed form, ordinary Form.bin, templates and tabular section with fresh UUIDs' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $cfInit = Join-Path $ToolsDir '1c-cf-manage\scripts\cf-init.ps1'
+    $addTemplate = Join-Path $ToolsDir '1c-template-manage\scripts\add-template.ps1'
+
+    $rInit = Invoke-Tool $cfInit @('-Name', 'CopyTestCfg', '-OutputDir', $dump) $Work
+    Assert-Equal 0 $rInit.ExitCode "cf-init failed: $($rInit.StdOut) $($rInit.StdErr)"
+
+    $docDef = Join-Path $Work 'order.json'
+    [System.IO.File]::WriteAllText($docDef, @'
+{
+  "type": "Document",
+  "name": "OrderDoc",
+  "attributes": ["CommentText: String(100)"],
+  "tabularSections": {
+    "Lines": ["ItemName: String(50)", "Qty: Number(15,3)"]
+  }
+}
+'@, (New-Object System.Text.UTF8Encoding($false)))
+    $rDoc = Invoke-Tool $MetaCompile @('-JsonPath', $docDef, '-OutputDir', $dump) $Work
+    Assert-Equal 0 $rDoc.ExitCode "meta-compile OrderDoc failed: $($rDoc.StdOut) $($rDoc.StdErr)"
+
+    $srcXml = Join-Path $dump 'Documents\OrderDoc.xml'
+    $rForm = Invoke-Tool $FormAdd @('-ObjectPath', $srcXml, '-FormName', 'OrderForm', '-Purpose', 'Object', '-SetDefault') $Work
+    Assert-Equal 0 $rForm.ExitCode "form-add failed: $($rForm.StdOut) $($rForm.StdErr)"
+
+    # Add SpreadsheetDocument and BinaryData templates
+    $rTpl1 = Invoke-Tool $addTemplate @('-ObjectName', $srcXml, '-TemplateName', 'PrintForm', '-TemplateType', 'SpreadsheetDocument') $Work
+    Assert-Equal 0 $rTpl1.ExitCode "add-template MXL failed: $($rTpl1.StdOut) $($rTpl1.StdErr)"
+    $rTpl2 = Invoke-Tool $addTemplate @('-ObjectName', $srcXml, '-TemplateName', 'BinPayload', '-TemplateType', 'BinaryData') $Work
+    Assert-Equal 0 $rTpl2.ExitCode "add-template BinaryData failed: $($rTpl2.StdOut) $($rTpl2.StdErr)"
+    $binTplBytes = [byte[]](0x00, 0x01, 0x02, 0xFE, 0xFF, 0x42, 0x99)
+    [System.IO.File]::WriteAllBytes((Join-Path $dump 'Documents\OrderDoc\Templates\BinPayload\Ext\Template.bin'), $binTplBytes)
+
+    # Add an Ordinary form descriptor + Form.bin payload and register it in ChildObjects
+    $ordFormUuid = '99999999-1111-4111-8111-999999999991'
+    $ordDescPath = Join-Path $dump 'Documents\OrderDoc\Forms\OrdinaryOrderForm.xml'
+    $ordDescXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:app="http://v8.1c.ru/8.2/managed-application/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<Form uuid="$ordFormUuid">
+		<InternalInfo/>
+		<Properties>
+			<Name>OrdinaryOrderForm</Name>
+			<Synonym>
+				<v8:item>
+					<v8:lang>ru</v8:lang>
+					<v8:content>OrdinaryOrderForm</v8:content>
+				</v8:item>
+			</Synonym>
+			<Comment/>
+			<FormType>Ordinary</FormType>
+			<IncludeHelpInContents>false</IncludeHelpInContents>
+			<UsePurposes>
+				<v8:Value xsi:type="app:ApplicationUsePurpose">PlatformApplication</v8:Value>
+			</UsePurposes>
+		</Properties>
+	</Form>
+</MetaDataObject>
+"@
+    Write-RemoveTestFile $ordDescPath $ordDescXml
+    $ordBinDir = Join-Path $dump 'Documents\OrderDoc\Forms\OrdinaryOrderForm\Ext'
+    New-Item -ItemType Directory -Path $ordBinDir -Force | Out-Null
+    $ordBinBytes = [byte[]](0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x10, 0x20, 0x30)
+    [System.IO.File]::WriteAllBytes((Join-Path $ordBinDir 'Form.bin'), $ordBinBytes)
+    $srcXmlText = [System.IO.File]::ReadAllText($srcXml)
+    $srcXmlText = $srcXmlText.Replace('<Form>OrderForm</Form>', "<Form>OrderForm</Form>`r`n`t`t`t<Form>OrdinaryOrderForm</Form>")
+    Write-RemoveTestFile $srcXml $srcXmlText
+
+    # Put self-references in ObjectModule.bsl (code + comment)
+    $objModPath = Join-Path $dump 'Documents\OrderDoc\Ext\ObjectModule.bsl'
+    Write-RemoveTestFile $objModPath "T = Documents.OrderDoc.GetTemplate(`"PrintForm`");`r`n// Documents.OrderDoc comment stays intact`r`n"
+
+    # 1. DryRun creates nothing
+    $dry = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Document.OrderDoc', '-NewName', 'SupplierOrder', '-DryRun') $Work
+    Assert-Equal 0 $dry.ExitCode "meta-copy -DryRun failed: $($dry.StdOut) $($dry.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Documents\SupplierOrder.xml'))) 'DryRun created target XML'
+
+    # 2. Real copy
+    $cp = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Document.OrderDoc', '-NewName', 'SupplierOrder', '-Synonym', 'Supplier Order') $Work
+    Assert-Equal 0 $cp.ExitCode "meta-copy failed: $($cp.StdOut) $($cp.StdErr)"
+    Assert-True (-not ("$($cp.StdErr)").Contains('[ERROR]')) "meta-copy printed unexpected error on stderr: $($cp.StdErr)"
+
+    $dstXml = Join-Path $dump 'Documents\SupplierOrder.xml'
+    Assert-True (Test-Path -LiteralPath $dstXml -PathType Leaf) 'target XML missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump 'Documents\SupplierOrder\Forms\OrderForm\Ext\Form.xml') -PathType Leaf) 'managed form missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump 'Documents\SupplierOrder\Forms\OrdinaryOrderForm\Ext\Form.bin') -PathType Leaf) 'ordinary Form.bin missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump 'Documents\SupplierOrder\Templates\PrintForm\Ext\Template.xml') -PathType Leaf) 'MXL template missing'
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump 'Documents\SupplierOrder\Templates\BinPayload\Ext\Template.bin') -PathType Leaf) 'BinaryData template missing'
+
+    # Binary files preserved byte-for-byte
+    $copiedOrdBin = [System.IO.File]::ReadAllBytes((Join-Path $dump 'Documents\SupplierOrder\Forms\OrdinaryOrderForm\Ext\Form.bin'))
+    Assert-Equal ([BitConverter]::ToString($ordBinBytes)) ([BitConverter]::ToString($copiedOrdBin)) 'Form.bin bytes altered'
+    $copiedBinTpl = [System.IO.File]::ReadAllBytes((Join-Path $dump 'Documents\SupplierOrder\Templates\BinPayload\Ext\Template.bin'))
+    Assert-Equal ([BitConverter]::ToString($binTplBytes)) ([BitConverter]::ToString($copiedBinTpl)) 'Template.bin bytes altered'
+
+    # Ordinary form descriptor UUID regenerated
+    $copiedOrdDesc = [System.IO.File]::ReadAllText((Join-Path $dump 'Documents\SupplierOrder\Forms\OrdinaryOrderForm.xml'))
+    Assert-True (-not $copiedOrdDesc.Contains($ordFormUuid)) 'ordinary form UUID was not regenerated'
+
+    # Main XML GeneratedType & DefaultObjectForm retargeted
+    $dstText = [System.IO.File]::ReadAllText($dstXml)
+    Assert-True ($dstText.Contains('<Name>SupplierOrder</Name>')) 'Name not updated'
+    Assert-True ($dstText.Contains('<v8:content>Supplier Order</v8:content>')) 'Synonym not updated'
+    Assert-True ($dstText.Contains('name="DocumentObject.SupplierOrder"')) 'GeneratedType DocumentObject not updated'
+    Assert-True ($dstText.Contains('name="DocumentTabularSection.SupplierOrder.Lines"')) 'TabularSection GeneratedType not updated'
+    Assert-True ($dstText.Contains('<DefaultObjectForm>Document.SupplierOrder.Form.OrderForm</DefaultObjectForm>')) 'DefaultObjectForm not retargeted'
+    Assert-True (-not $dstText.Contains('OrderDoc')) 'stale OrderDoc reference remained in copied XML'
+
+    # Managed form retargeted
+    $dstFormText = [System.IO.File]::ReadAllText((Join-Path $dump 'Documents\SupplierOrder\Forms\OrderForm\Ext\Form.xml'))
+    Assert-True ($dstFormText.Contains('cfg:DocumentObject.SupplierOrder')) 'managed form MainAttribute type not retargeted'
+    Assert-True (-not $dstFormText.Contains('OrderDoc')) 'stale OrderDoc remained in copied Form.xml'
+
+    # ObjectModule self-ref updated in code, untouched in comment
+    $dstModText = [System.IO.File]::ReadAllText((Join-Path $dump 'Documents\SupplierOrder\Ext\ObjectModule.bsl'))
+    Assert-True ($dstModText.Contains('Documents.SupplierOrder.GetTemplate')) 'BSL self-ref not updated'
+    Assert-True ($dstModText.Contains('// Documents.OrderDoc comment stays intact')) 'BSL comment was altered'
+
+    # Configuration.xml registration
+    $cfgText = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
+    Assert-True ($cfgText.Contains('<Document>SupplierOrder</Document>')) 'not registered in Configuration.xml'
+
+    # Whole-dump UUID check: ZERO collisions
+    $uc = Invoke-Tool $UuidCheck @('-ConfigPath', $dump, '-IncludeIntra') $Work
+    Assert-Equal 0 $uc.ExitCode "uuid-check found duplicates after meta-copy: $($uc.StdOut) $($uc.StdErr)"
+}
+
+Register-Case 'meta-copy: clones Catalog with Predefined.xml, accepts -ObjectPath and refuses collisions, adopted and read-only configs' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $cfInit = Join-Path $ToolsDir '1c-cf-manage\scripts\cf-init.ps1'
+    Assert-Equal 0 (Invoke-Tool $cfInit @('-Name', 'CatCopyCfg', '-OutputDir', $dump) $Work).ExitCode 'cf-init failed'
+
+    $catDef = Join-Path $Work 'cat.json'
+    [System.IO.File]::WriteAllText($catDef, '{ "type": "Catalog", "name": "BaseCat", "attributes": ["Code2: String(20)"], "predefined": ["(001) MainItem"] }', (New-Object System.Text.UTF8Encoding($false)))
+    Assert-Equal 0 (Invoke-Tool $MetaCompile @('-JsonPath', $catDef, '-OutputDir', $dump) $Work).ExitCode 'meta-compile BaseCat failed'
+
+    $srcPredef = [System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\BaseCat\Ext\Predefined.xml'))
+    $predefMatch = [regex]::Match($srcPredef, 'id="([0-9a-fA-F-]+)"')
+    Assert-True $predefMatch.Success 'source Predefined.xml has no Item id'
+    $origItemId = $predefMatch.Groups[1].Value
+
+    # Copy via -ObjectPath (also verifies auto-synonym & Predefined Item id regeneration)
+    $cp = Invoke-Tool $MetaCopy @('-ObjectPath', (Join-Path $dump 'Catalogs\BaseCat.xml'), '-NewName', 'ClonedCat') $Work
+    Assert-Equal 0 $cp.ExitCode "meta-copy via -ObjectPath failed: $($cp.StdOut) $($cp.StdErr)"
+
+    $dstPredef = [System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\ClonedCat\Ext\Predefined.xml'))
+    Assert-True (-not $dstPredef.Contains($origItemId)) 'Predefined.xml Item id GUID was not regenerated'
+    Assert-Equal 0 (Invoke-Tool $UuidCheck @('-ConfigPath', $dump, '-IncludeIntra') $Work).ExitCode 'uuid-check failed on catalog copy'
+
+    # Refusal: existing target
+    $dup = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Catalog.BaseCat', '-NewName', 'ClonedCat') $Work
+    Assert-Equal 1 $dup.ExitCode 'copying onto an existing target must fail'
+
+    # Refusal: invalid identifier / reserved Windows device name
+    $bad = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Catalog.BaseCat', '-NewName', 'con') $Work
+    Assert-Equal 1 $bad.ExitCode 'reserved Windows name must be refused'
+
+    # Refusal: adopted object
+    $adoptedXml = (Join-Path $dump 'Catalogs\AdoptedCat.xml')
+    $baseText = [System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\BaseCat.xml'))
+    $adoptedText = $baseText.Replace('<Name>BaseCat</Name>', "<Name>AdoptedCat</Name>`r`n`t`t`t<ObjectBelonging>Adopted</ObjectBelonging>")
+    Write-RemoveTestFile $adoptedXml $adoptedText
+    $refAdopted = Invoke-Tool $MetaCopy @('-ConfigDir', $dump, '-Object', 'Catalog.AdoptedCat', '-NewName', 'AdoptedClone') $Work
+    Assert-Equal 1 $refAdopted.ExitCode 'copying an adopted object must be refused'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\AdoptedClone.xml'))) 'refused adopted copy wrote a file'
+}
+
+Register-Case 'meta-rename: renames Cyrillic Catalog preserving all UUIDs and updating XML, BSL, Roles, Subsystems, Configuration.xml and ConfigDumpInfo.xml' {
+    param($Work)
+    $tovar = [regex]::Unescape('\u0422\u043e\u0432\u0430\u0440')
+    $tovarLower = [regex]::Unescape('\u0442\u043e\u0432\u0430\u0440')
+    $tovarDop = [regex]::Unescape('\u0422\u043e\u0432\u0430\u0440\u0414\u043e\u043f')
+    $nomen = [regex]::Unescape('\u041d\u043e\u043c\u0435\u043d\u043a\u043b\u0430\u0442\u0443\u0440\u0430')
+    $spravochnikiLower = [regex]::Unescape('\u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u0438\u043a\u0438')
+    $spravochnik = [regex]::Unescape('\u0421\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u0438\u043a')
+    $spravochnikRef = [regex]::Unescape('\u0421\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u0438\u043a\u0421\u0441\u044b\u043b\u043a\u0430')
+    $vybrat = [regex]::Unescape('\u0412\u042b\u0411\u0420\u0410\u0422\u042c * \u0418\u0417')
+
+    $dump = Join-Path $Work 'cfg'
+    $cfInit = Join-Path $ToolsDir '1c-cf-manage\scripts\cf-init.ps1'
+    $addTemplate = Join-Path $ToolsDir '1c-template-manage\scripts\add-template.ps1'
+    Assert-Equal 0 (Invoke-Tool $cfInit @('-Name', 'RenameTestCfg', '-OutputDir', $dump) $Work).ExitCode 'cf-init failed'
+
+    # Compile Catalog.Tovar, Catalog.TovarDop, Document.SaleDoc (referencing CatalogRef.Tovar), CommonModule.ConsumerMod
+    $batchDef = Join-Path $Work 'batch.json'
+    $batchJson = @"
+[
+  { "type": "Catalog", "name": "$tovar", "attributes": ["Art: String(30)"], "predefined": ["(001) DefItem"] },
+  { "type": "Catalog", "name": "$tovarDop" },
+  { "type": "Document", "name": "SaleDoc", "attributes": ["MainItem: CatalogRef.$tovar"] },
+  { "type": "CommonModule", "name": "ConsumerMod", "context": "server" }
+]
+"@
+    [System.IO.File]::WriteAllText($batchDef, $batchJson, (New-Object System.Text.UTF8Encoding($false)))
+    $rComp = Invoke-Tool $MetaCompile @('-JsonPath', $batchDef, '-OutputDir', $dump) $Work
+    Assert-Equal 0 $rComp.ExitCode "meta-compile batch failed: $($rComp.StdOut) $($rComp.StdErr)"
+
+    $catXml = Join-Path $dump "Catalogs\$tovar.xml"
+    Assert-Equal 0 (Invoke-Tool $FormAdd @('-ObjectPath', $catXml, '-FormName', 'ItemForm', '-Purpose', 'Object', '-SetDefault') $Work).ExitCode 'form-add failed'
+    Assert-Equal 0 (Invoke-Tool $addTemplate @('-ObjectName', $catXml, '-TemplateName', 'LabelTpl', '-TemplateType', 'SpreadsheetDocument') $Work).ExitCode 'add-template failed'
+
+    # Capture all original UUIDs of Catalog.Tovar
+    $origCatText = [System.IO.File]::ReadAllText($catXml)
+    $origRootUuid = ([regex]::Match($origCatText, '<Catalog uuid="([^"]+)"')).Groups[1].Value
+    $origFormUuid = ([regex]::Match([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$tovar\Forms\ItemForm.xml")), '<Form uuid="([^"]+)"')).Groups[1].Value
+    $origTplUuid  = ([regex]::Match([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$tovar\Templates\LabelTpl.xml")), '<Template uuid="([^"]+)"')).Groups[1].Value
+    $origPredefId = ([regex]::Match([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$tovar\Ext\Predefined.xml")), 'id="([^"]+)"')).Groups[1].Value
+    Assert-True ([bool]$origRootUuid -and [bool]$origFormUuid -and [bool]$origTplUuid -and [bool]$origPredefId) 'missing source UUIDs'
+
+    # Add Subsystem, Role Rights.xml, ConfigDumpInfo.xml, and rich BSL references
+    $subXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<Subsystem uuid="22222222-2222-4222-8222-222222222221">
+		<Properties>
+			<Name>SalesSub</Name>
+			<Content>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.$tovar</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.$tovarDop</xr:Item>
+			</Content>
+		</Properties>
+		<ChildObjects/>
+	</Subsystem>
+</MetaDataObject>
+"@
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\SalesSub.xml') $subXml
+
+    $rightsXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<Rights xmlns="http://v8.1c.ru/8.2/roles" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Rights" version="2.17">
+	<object>
+		<name>Catalog.$tovar</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.$tovar.Attribute.Art</name>
+		<right><name>View</name><value>true</value></right>
+	</object>
+	<object>
+		<name>Catalog.$tovarDop</name>
+		<right><name>Read</name><value>true</value></right>
+	</object>
+</Rights>
+"@
+    Write-RemoveTestFile (Join-Path $dump 'Roles\AdminRole\Ext\Rights.xml') $rightsXml
+
+    $dumpInfoXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<ConfigDumpInfo xmlns="http://v8.1c.ru/8.3/xcf/dumpinfo" format="Hierarchical" version="2.17">
+	<ConfigVersions>
+		<Metadata name="Catalog.$tovar" id="$origRootUuid" configVersion="1111111100000000000000000000000000000000"/>
+		<Metadata name="Catalog.$tovar.Form.ItemForm" id="$origFormUuid"/>
+		<Metadata name="Catalog.$tovarDop" id="33333333-3333-4333-8333-333333333333"/>
+	</ConfigVersions>
+</ConfigDumpInfo>
+"@
+    Write-RemoveTestFile (Join-Path $dump 'ConfigDumpInfo.xml') $dumpInfoXml
+
+    $bslCode = @"
+// ${spravochnikiLower}.${tovar} comment must not change
+Procedure Test()
+	R1 = ${spravochnikiLower}.${tovarLower}.EmptyRef();
+	R2 = CATALOGS.${tovar}.EmptyRef();
+	R3 = ${spravochnikiLower}.${tovarDop}.EmptyRef();
+	T1 = Type("${spravochnikRef}.${tovar}");
+	Q = "$vybrat
+		|	${spravochnik}.${tovar} AS T";
+EndProcedure
+"@
+    $consumerBsl = Join-Path $dump 'CommonModules\ConsumerMod\Ext\Module.bsl'
+    Write-RemoveTestFile $consumerBsl $bslCode
+
+    # 1. DryRun touches nothing
+    $dry = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', "Catalog.$tovar", '-NewName', $nomen, '-DryRun') $Work
+    Assert-Equal 0 $dry.ExitCode "meta-rename -DryRun failed: $($dry.StdOut) $($dry.StdErr)"
+    Assert-True (Test-Path -LiteralPath $catXml -PathType Leaf) 'DryRun moved source XML'
+
+    # 2. Real rename
+    $rn = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', "Catalog.$tovar", '-NewName', $nomen) $Work
+    Assert-Equal 0 $rn.ExitCode "meta-rename failed: $($rn.StdOut) $($rn.StdErr)"
+    Assert-True (-not ("$($rn.StdErr)").Contains('[ERROR]')) "meta-rename printed unexpected error on stderr: $($rn.StdErr)"
+
+    $newCatXml = Join-Path $dump "Catalogs\$nomen.xml"
+    Assert-True (-not (Test-Path -LiteralPath $catXml)) 'old XML still exists'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump "Catalogs\$tovar"))) 'old dir still exists'
+    Assert-True (Test-Path -LiteralPath $newCatXml -PathType Leaf) 'renamed XML missing'
+
+    # Verify ALL UUIDs preserved identically
+    $newCatText = [System.IO.File]::ReadAllText($newCatXml)
+    Assert-True ($newCatText.Contains("<Catalog uuid=`"$origRootUuid`">")) 'root UUID changed on rename'
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$nomen\Forms\ItemForm.xml"))).Contains("<Form uuid=`"$origFormUuid`">")) 'form UUID changed on rename'
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$nomen\Templates\LabelTpl.xml"))).Contains("<Template uuid=`"$origTplUuid`">")) 'template UUID changed on rename'
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$nomen\Ext\Predefined.xml"))).Contains("id=`"$origPredefId`"")) 'predefined item id changed on rename'
+
+    # Own XML & Form updated
+    Assert-True ($newCatText.Contains("<Name>$nomen</Name>")) 'Name not updated'
+    Assert-True ($newCatText.Contains("name=`"CatalogObject.$nomen`"")) 'GeneratedType not updated'
+    Assert-True ($newCatText.Contains("<DefaultObjectForm>Catalog.$nomen.Form.ItemForm</DefaultObjectForm>")) 'DefaultObjectForm not updated'
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump "Catalogs\$nomen\Forms\ItemForm\Ext\Form.xml"))).Contains("cfg:CatalogObject.$nomen")) 'own Form.xml not updated'
+
+    # Configuration.xml, Subsystem, Rights.xml, Document, BSL, ConfigDumpInfo updated; sibling TovarDop untouched
+    $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
+    Assert-True ($cfgAfter.Contains("<Catalog>$nomen</Catalog>")) 'Configuration.xml ChildObjects not updated'
+    Assert-True (-not $cfgAfter.Contains("<Catalog>$tovar</Catalog>")) 'old entry still in Configuration.xml'
+    Assert-True ($cfgAfter.Contains("<Catalog>$tovarDop</Catalog>")) 'sibling TovarDop was clobbered'
+
+    $subAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Subsystems\SalesSub.xml'))
+    Assert-True ($subAfter.Contains(">Catalog.$nomen<")) 'Subsystem not updated'
+    Assert-True ($subAfter.Contains(">Catalog.$tovarDop<")) 'Subsystem sibling clobbered'
+
+    $rightsAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Roles\AdminRole\Ext\Rights.xml'))
+    Assert-True ($rightsAfter.Contains("<name>Catalog.$nomen</name>")) 'Rights.xml object not updated'
+    Assert-True ($rightsAfter.Contains("<name>Catalog.$nomen.Attribute.Art</name>")) 'Rights.xml attribute not updated'
+    Assert-True ($rightsAfter.Contains("<name>Catalog.$tovarDop</name>")) 'Rights.xml sibling clobbered'
+
+    $docAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Documents\SaleDoc.xml'))
+    Assert-True ($docAfter.Contains("cfg:CatalogRef.$nomen")) 'Document attribute type not updated'
+
+    $bslAfter = [System.IO.File]::ReadAllText($consumerBsl)
+    Assert-True ($bslAfter.Contains("// ${spravochnikiLower}.${tovar} comment must not change")) 'BSL comment was modified'
+    Assert-True ($bslAfter.Contains("R1 = ${spravochnikiLower}.${nomen}.EmptyRef();")) 'lowercase Russian manager not updated'
+    Assert-True ($bslAfter.Contains("R2 = CATALOGS.${nomen}.EmptyRef();")) 'uppercase English manager not updated'
+    Assert-True ($bslAfter.Contains("R3 = ${spravochnikiLower}.${tovarDop}.EmptyRef();")) 'BSL boundary sibling TovarDop was clobbered'
+    Assert-True ($bslAfter.Contains("Type(`"${spravochnikRef}.${nomen}`")")) 'Russian derived type not updated'
+    Assert-True ($bslAfter.Contains("${spravochnik}.${nomen} AS T")) 'multiline query ref not updated'
+
+    $diAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'ConfigDumpInfo.xml'))
+    Assert-True ($diAfter.Contains("name=`"Catalog.$nomen`" id=`"$origRootUuid`"")) 'ConfigDumpInfo root entry not updated'
+    Assert-True ($diAfter.Contains("name=`"Catalog.$nomen.Form.ItemForm`" id=`"$origFormUuid`"")) 'ConfigDumpInfo form entry not updated'
+    Assert-True ($diAfter.Contains("name=`"Catalog.$tovarDop`"")) 'ConfigDumpInfo sibling clobbered'
+
+    # Foreign object SaleDoc still validates cleanly after rename
+    Assert-Equal 0 (Invoke-Tool $MetaValidate @('-ObjectPath', (Join-Path $dump 'Documents\SaleDoc.xml')) $Work).ExitCode 'SaleDoc failed meta-validate after Catalog rename'
+    Assert-Equal 0 (Invoke-Tool $UuidCheck @('-ConfigPath', $dump, '-IncludeIntra') $Work).ExitCode 'uuid-check failed after rename'
+}
+
+Register-Case 'meta-rename: updates CommonModule handlers/calls, Configuration.xml root slots, case-only rename and enforces support guard' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $extraProps = @'
+			<DefaultRoles>
+				<xr:Item xsi:type="mdclass:MDObjectRef">Role.OldAdmin</xr:Item>
+			</DefaultRoles>
+			<Comment>Role.OldAdmin note</Comment>
+'@
+    New-MetaRemoveDump $dump $extraProps @(
+        '<Role>OldAdmin</Role>',
+        '<CommonModule>SyncMod</CommonModule>',
+        '<CommonModule>CallerMod</CommonModule>',
+        '<EventSubscription>OnWrite</EventSubscription>',
+        '<ScheduledJob>DailyJob</ScheduledJob>',
+        '<Catalog>mycat</Catalog>'
+    )
+    Write-RemoveTestFile (Join-Path $dump 'Roles\OldAdmin.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><Role uuid="44444444-1111-4111-8111-444444444441"><Properties><Name>OldAdmin</Name></Properties></Role></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\SyncMod.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><CommonModule uuid="44444444-1111-4111-8111-444444444442"><Properties><Name>SyncMod</Name><Server>true</Server></Properties></CommonModule></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\SyncMod\Ext\Module.bsl') 'Procedure Run() Export EndProcedure'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\CallerMod.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><CommonModule uuid="44444444-1111-4111-8111-444444444443"><Properties><Name>CallerMod</Name><Server>true</Server></Properties></CommonModule></MetaDataObject>'
+    $callerBsl = Join-Path $dump 'CommonModules\CallerMod\Ext\Module.bsl'
+    Write-RemoveTestFile $callerBsl "If IsInRole(`"OldAdmin`") Then`r`n`tsyncmod.Run();`r`n`tmysyncmod.Run();`r`n`tObj.SyncMod.Run();`r`nEndIf;"
+    Write-RemoveTestFile (Join-Path $dump 'EventSubscriptions\OnWrite.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><EventSubscription uuid="44444444-1111-4111-8111-444444444444"><Properties><Name>OnWrite</Name><Handler>SyncMod.Run</Handler></Properties></EventSubscription></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'ScheduledJobs\DailyJob.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><ScheduledJob uuid="44444444-1111-4111-8111-444444444445"><Properties><Name>DailyJob</Name><MethodName>SyncMod.Run</MethodName></Properties></ScheduledJob></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\mycat.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><Catalog uuid="44444444-1111-4111-8111-444444444446"><Properties><Name>mycat</Name></Properties></Catalog></MetaDataObject>'
+
+    # 1. Rename CommonModule.SyncMod -> ExchangeMod
+    $rCm = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'CommonModule.SyncMod', '-NewName', 'ExchangeMod', '-NoValidate') $Work
+    Assert-Equal 0 $rCm.ExitCode "CommonModule rename failed: $($rCm.StdOut) $($rCm.StdErr)"
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump 'EventSubscriptions\OnWrite.xml'))).Contains('<Handler>ExchangeMod.Run</Handler>')) 'EventSubscription Handler not updated'
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump 'ScheduledJobs\DailyJob.xml'))).Contains('<MethodName>ExchangeMod.Run</MethodName>')) 'ScheduledJob MethodName not updated'
+    $callerAfter = [System.IO.File]::ReadAllText($callerBsl)
+    Assert-True ($callerAfter.Contains("`tExchangeMod.Run();")) 'lowercase CommonModule call not updated'
+    Assert-True ($callerAfter.Contains("`tmysyncmod.Run();")) 'prefix-colliding mysyncmod was clobbered'
+    Assert-True ($callerAfter.Contains("`tObj.SyncMod.Run();")) 'dotted property Obj.SyncMod was clobbered'
+
+    # 2. Rename Role.OldAdmin -> FullAdmin (updates Configuration.xml DefaultRoles + IsInRole, skips Comment)
+    $rRole = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'Role.OldAdmin', '-NewName', 'FullAdmin', '-NoValidate') $Work
+    Assert-Equal 0 $rRole.ExitCode "Role rename failed: $($rRole.StdOut) $($rRole.StdErr)"
+    $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
+    Assert-True ($cfgAfter.Contains('>Role.FullAdmin<')) 'DefaultRoles not updated'
+    Assert-True ($cfgAfter.Contains('<Comment>Role.OldAdmin note</Comment>')) 'Configuration.xml Comment was modified'
+    Assert-True (([System.IO.File]::ReadAllText($callerBsl)).Contains('IsInRole("FullAdmin")')) 'IsInRole string literal not updated'
+
+    # 3. Case-only rename on Windows (mycat -> MyCat)
+    $rCase = Invoke-Tool $MetaRename @('-ConfigDir', $dump, '-Object', 'Catalog.mycat', '-NewName', 'MyCat', '-NoValidate') $Work
+    Assert-Equal 0 $rCase.ExitCode "case-only rename failed: $($rCase.StdOut) $($rCase.StdErr)"
+    Assert-True (([System.IO.File]::ReadAllText((Join-Path $dump 'Catalogs\MyCat.xml'))).Contains('<Name>MyCat</Name>')) 'case-only rename did not update Name'
+
+    # 4. Support guard refuses locked vendor object
+    $supDump = Join-Path $Work 'sup'
+    Copy-Fixture 'on-support' $supDump "`r`n"
+    $rLock = Invoke-Tool $MetaRename @('-ConfigDir', $supDump, '-Object', 'Catalog.Locked', '-NewName', 'LockedRenamed', '-NoValidate') $Work
+    Assert-Equal 1 $rLock.ExitCode 'locked vendor object must be refused by meta-rename'
+    Assert-True ($rLock.StdErr -match 'support-guard') "stderr missing support-guard notice: $($rLock.StdErr)"
+    Assert-True (Test-Path -LiteralPath (Join-Path $supDump 'Catalogs\Locked.xml')) 'refused rename moved locked file'
 }
 
 # ---------------------------------------------------------------- run

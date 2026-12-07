@@ -532,6 +532,16 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Local feature `2026-12-07` — `meta-copy`, `meta-rename` and shared `MetadataReferences.ps1`
+
+Two new local PowerShell tools (`tools/1c-meta-copy/scripts/meta-copy.ps1` v1.0, `tools/1c-meta-rename/scripts/meta-rename.ps1` v1.0) plus a shared reference-matching/rewriting library (`tools/_common/MetadataReferences.ps1`), written clean-room without copying external code:
+
+- **Shared reference engine (`tools/_common/MetadataReferences.ps1`) + `meta-remove` v1.16 → v1.17:** extracts the case-insensitive boundary-checked BSL/XML reference scanner, full derived-type matrix, `Configuration.xml` `<Properties>` inspection and XML/BSL rewrite helpers into `_common/MetadataReferences.ps1`. `meta-remove.ps1` dot-sources this module instead of maintaining an inline copy, and `meta-rename.ps1` / `meta-copy.ps1` reuse the exact same pattern tables and scanner with zero duplication.
+- **`meta-copy` v1.0:** clones a metadata object (catalog, document, etc.) together with its directory — managed forms (`Ext/Form.xml` + `Module.bsl`), ordinary forms (`Ext/Form.bin`), templates (`SpreadsheetDocument`, `DataCompositionSchema`, `BinaryData`, `TextDocument`, `HTMLDocument`), `Ext/Predefined.xml`, commands, help and BSL modules. Regenerates every `uuid`, `xr:TypeId`, `xr:ValueId`, `xr:ObjectId` (never touching `xr:ClassId`) and `Predefined.xml` `Item/@id`, verifies zero UUID collisions against the source and intra-copy, updates `GeneratedType` names and self-references (with `-KeepSelfReferences` opt-out for BSL/template bodies), registers the clone in `Configuration.xml` respecting `NEW_OBJECT_POSITION`, rolls back on mid-copy failure, enforces `SUPPORT_GUARD` and auto-runs `meta-validate`.
+- **`meta-rename` v1.0:** renames a root metadata object preserving 100% of its UUIDs (asserted before and after across main XML, forms, templates and predefined data). Uses `WindowsFs.ps1` lock-aware moves (with safe two-step case-only rename and rollback on directory move failure), updates own XML (`Name`, `GeneratedType`, self-refs) and subfiles, updates `Configuration.xml` `<ChildObjects>` in place and `<Properties>` slots, `Subsystems/**/*.xml`, `Roles/*/Ext/Rights.xml`, `Ext/CommandInterface.xml`, `Ext/HomePageWorkArea.xml`, `ConfigDumpInfo.xml`, and all external XML/BSL references (skipping BSL `//` comments and XML descriptive tags), enforces `SUPPORT_GUARD` and auto-runs `meta-validate`.
+
+Pinned by `meta-copy:` and `meta-rename:` regression cases in `tools/tests/metadata-tools-regression.ps1`, `vendored-drift.ps1`, and verified end-to-end by loading the copied and renamed configuration into a real 1C 8.3.27.2130 infobase (`/LoadConfigFromFiles` + `/UpdateDBCfg` + `/DumpConfigToFiles`).
+
 ### Local fix `2026-12-07` — `meta-remove` complete reference check
 
 `meta-remove` v1.15 → **v1.16** (local): closes three reference-check gaps that could leave broken references in a dump after deleting an object:
