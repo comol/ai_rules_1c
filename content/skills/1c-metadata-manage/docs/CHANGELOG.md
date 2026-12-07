@@ -513,6 +513,16 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Local fix `2026-12-07` — `meta-remove` complete reference check
+
+`meta-remove` v1.15 → **v1.16** (local): closes three reference-check gaps that could leave broken references in a dump after deleting an object:
+
+- **Case-insensitive BSL & XML matching with identifier boundaries** — replaces case-sensitive `.Contains()` checks with a fast case-insensitive `$objName` prefilter followed by case-insensitive boundary-checked regexes covering Russian/English plural managers (including `ПараметрыСеанса`, `ХранилищаНастроек`, `БиблиотекаКартинок`, etc.), singular query/metadata forms (`Справочник.X`, `Catalog.X`), Russian/English derived type names, `CommonModule` calls (`Name.<Method>`), and global string-literal lookups (`ПолучитьОбщийМакет`, `РольДоступна`, `ПолучитьФункциональнуюОпцию`). Also fixes own-directory exclusion to use a trailing path separator so deleting `Catalog.Foo` no longer skips `Catalogs/FooBar/*`, and restricts `CommonForm.<Name>` form-slot matching to `$objType -eq "CommonForm"`.
+- **All derived XML types** — expands `$typeRefNames` to the full 1C `GeneratedType` matrix (`*Manager`, `*List`, `*Selection`, `*Record`, `*RecordSet`, `*RecordKey`, `*RecordManager`, `*TabularSection`, `*TabularSectionRow`, `Characteristic`, `BusinessProcessRoutePointRef`, `ConstantValueManager`/`ConstantValueKey`, `AccountingRegisterExtDimensions`, `RecalculationsManager`/`Recalculation*`, `DisplacingCalculationTypes*`/`BaseCalculationTypes*`/`LeadingCalculationTypes*`, `Sequence*`, `FilterCriterion*`, `SettingsStorageManager`, `WSReferenceManager`, `ExternalDataSource*`/`ExternalDataSourceTable*`).
+- **Root `Configuration.xml` `<Properties>` assignments** — in addition to form slots (still cleared on `-Force`), inspects all non-descriptive `<Configuration>/<Properties>` elements (`DefaultRoles`, `StandaloneConfigurationRestrictionRoles`, `DefaultLanguage`, `CommonSettingsStorage`, `ReportsUserSettingsStorage`, `ReportsVariantsStorage`, `FormDataSettingsStorage`, `DynamicListsUserSettingsStorage`, `URLExternalDataStorage`, `DefaultReportAppearanceTemplate`, `AdditionalFullTextSearchDictionaries`, `DefaultStyle`, `DefaultInterface`, etc.) without double-reporting form slots or triggering on `<Comment>`/`<Synonym>`/`<Name>`.
+
+Pinned by `meta-remove:` regression cases in `tools/tests/metadata-tools-regression.ps1`.
+
 ### Upstream sync 2026-12-06 (8b65398)
 
 `meta-validate` v1.49 (local) → **v1.50** (PowerShell and Python), plus all ten other PowerShell validators (`cf-validate` v1.14 → **v1.16**, `cfe-validate` v1.39 → **v1.41**, `epf-validate` v1.12 → **v1.14**, `form-validate` v1.42 → **v1.45**, `interface-validate` v1.7 → **v1.9**, `mxl-validate` v1.12 → **v1.15**, `role-validate` v1.10 → **v1.12**, `skd-validate` v1.9 → **v1.11**, `subsystem-validate` v1.8 → **v1.10**, `xdto-validate` v1.7 → **v1.10**) and `add-template` v1.30 → **v1.31** (see also `mxl-manage.md` and `template-manage.md`).

@@ -450,14 +450,17 @@ The support guard applies: an object of a vendor configuration "on the lock" is 
 
 ## Reference Check Categories
 
+All XML and BSL checks run **case-insensitively** with identifier boundaries (so `Catalog.Товары` does not collide with `Catalog.ТоварыНаСкладах`).
+
 | Category | Search Patterns |
 |----------|----------------|
-| XML attribute types | `CatalogRef.Name`, `DocumentRef.Name`, `EnumRef.Name`, etc. |
-| BSL code (Russian) | `Справочники.Name`, `Документы.Name`, `Перечисления.Name`, etc. |
-| BSL code (English) | `Catalogs.Name`, `Documents.Name`, `Enums.Name`, etc. |
-| Common modules | `Name.` (method calls), `<Handler>Name.`, `<MethodName>Name.` |
+| XML derived & object types | `CatalogRef.Name`, `CatalogObject.Name`, `CatalogManager.Name`, `CatalogList.Name`, `CatalogSelection.Name`, `CatalogTabularSection.Name`, `*RecordSet.Name`, `*RecordManager.Name`, `*RecordKey.Name`, `Characteristic.Name`, `BusinessProcessRoutePointRef.Name`, `Type.Name`, etc. |
+| BSL & query code (Russian) | `Справочники.Name`, `Справочник.Name`, `РегистрыСведений.Name`, `ПараметрыСеанса.Name`, `ХранилищаНастроек.Name`, `БиблиотекаКартинок.Name`, Russian derived types (`СправочникМенеджер.Name`, `РегистрСведенийНаборЗаписей.Name`, …), string-literal global calls (`ПолучитьОбщийМакет`, `РольДоступна`, `ПолучитьФункциональнуюОпцию`) |
+| BSL & query code (English) | `Catalogs.Name`, `Catalog.Name`, `InformationRegisters.Name`, `SessionParameters.Name`, `SettingsStorages.Name`, `PictureLib.Name`, English derived types, string-literal global calls (`GetCommonTemplate`, `IsInRole`, `GetFunctionalOption`) |
+| Common modules | `Name.<Method>` (BSL and SKD expressions), `<Handler>Name.`, `<MethodName>Name.` |
+| Root `Configuration.xml` | Configuration-level form slots (`DefaultReportForm`, `Auxiliary*Form`, …) **and** other `<Properties>` assignments (`DefaultRoles`, `StandaloneConfigurationRestrictionRoles`, `DefaultLanguage`, `*SettingsStorage` / `ReportsVariantsStorage` / `URLExternalDataStorage`, `DefaultReportAppearanceTemplate`, `AdditionalFullTextSearchDictionaries`, `DefaultStyle`, `DefaultInterface`, etc.); purely descriptive properties (`Name`, `Synonym`, `Comment`, …) are ignored |
 
-`Configuration.xml` is scanned like any other file: configuration-level slots (`DefaultReportForm` and its neighbours, home-page items) that name the object or its forms are **listed as references** and cleared only with `-Force` — before, the file was skipped and such slots stayed dangling, so the configuration no longer loaded. The `<ChildObjects>` entry, `ConfigDumpInfo.xml` and subsystem content are not blocking — they are cleaned automatically. Type references and `.bsl` calls are never rewritten.
+`Configuration.xml` is scanned for both form slots and non-form `<Properties>` assignments: form slots (`DefaultReportForm` and its neighbours, home-page items) are **listed as references** and cleared only with `-Force`; non-form root assignments (`DefaultRoles`, `DefaultLanguage`, settings storages, templates, …) also block deletion without `-Force` and are never rewritten automatically. The `<ChildObjects>` entry, `ConfigDumpInfo.xml` and subsystem content are not blocking — they are cleaned automatically. Type references and `.bsl` calls are never rewritten.
 
 ## Examples
 

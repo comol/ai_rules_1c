@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Focused regression tests for the meta-edit / meta-compile tools of the
@@ -58,11 +58,12 @@ $ToolsDir    = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools'
 $MetaEdit    = Join-Path $ToolsDir '1c-meta-edit\scripts\meta-edit.ps1'
 $MetaCompile = Join-Path $ToolsDir '1c-meta-compile\scripts\meta-compile.ps1'
 $MetaValidate = Join-Path $ToolsDir '1c-meta-validate\scripts\meta-validate.ps1'
+$MetaRemove   = Join-Path $ToolsDir '1c-meta-remove\scripts\meta-remove.ps1'
 $FormAdd      = Join-Path $ToolsDir '1c-form-scaffold\scripts\form-add.ps1'
 $RemoveForm   = Join-Path $ToolsDir '1c-form-scaffold\scripts\remove-form.ps1'
 $FormCompile  = Join-Path $ToolsDir '1c-form-compile\scripts\form-compile.ps1'
 
-foreach ($required in @($MetaEdit, $MetaCompile, $RemoveForm,
+foreach ($required in @($MetaEdit, $MetaCompile, $MetaRemove, $RemoveForm,
         (Join-Path $FixturesDir 'config-dump'), (Join-Path $FixturesDir 'epf-with-form'))) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
@@ -2755,6 +2756,266 @@ Register-Case 'support guard: mxl-compile refuses a locked owner before creating
     Assert-True ($run.ExitCode -ne 0) 'guard let a compile under a locked object through'
     Assert-True ($run.StdErr -match 'support-guard') "stderr does not name the guard: $($run.StdErr)"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $Work 'Catalogs\Locked'))) 'the refused compile created the template directory'
+}
+
+# ---------------------------------------------------------------- meta-remove reference checks
+
+function Write-RemoveTestFile([string]$Path, [string]$Text) {
+    New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+    [System.IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($true)))
+}
+
+function New-MetaRemoveDump([string]$Dir, [string]$ExtraProps = '', [string[]]$ChildEntries = @()) {
+    $xmlns = 'xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:cfg="http://v8.1c.ru/8.1/data/enterprise/current-config" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
+    $childrenXml = if ($ChildEntries.Count -gt 0) {
+        "`r`n" + (($ChildEntries | ForEach-Object { "`t`t`t$_" }) -join "`r`n") + "`r`n`t`t"
+    } else { '' }
+    $cfgXml = @"
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject $xmlns version="2.17">
+	<Configuration uuid="11111111-1111-4111-8111-111111111111">
+		<Properties>
+			<Name>ProbeCfg</Name>
+			<Synonym/>
+			<Comment/>
+$ExtraProps
+		</Properties>
+		<ChildObjects>$childrenXml</ChildObjects>
+	</Configuration>
+</MetaDataObject>
+"@
+    Write-RemoveTestFile (Join-Path $Dir 'Configuration.xml') $cfgXml
+}
+
+Register-Case 'meta-remove: BSL references are matched case-insensitively with identifier boundaries' {
+    param($Work)
+    $tovar = [regex]::Unescape('\u0422\u043e\u0432\u0430\u0440')
+    $tovarLower = [regex]::Unescape('\u0442\u043e\u0432\u0430\u0440')
+    $spravochnikiLower = [regex]::Unescape('\u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u0438\u043a\u0438')
+    $spravochnikLower = [regex]::Unescape('\u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u0438\u043a')
+    $vybrat = [regex]::Unescape('\u0432\u044b\u0431\u0440\u0430\u0442\u044c * \u0438\u0437')
+    $dump = Join-Path $Work 'cfg'
+    New-MetaRemoveDump $dump '' @(
+        "<Catalog>$tovar</Catalog>",
+        '<Catalog>Items</Catalog>',
+        '<Catalog>ItemsExtra</Catalog>',
+        '<CommonModule>SyncMod</CommonModule>',
+        '<CommonModule>Consumer</CommonModule>'
+    )
+    Write-RemoveTestFile (Join-Path $dump "Catalogs\$tovar.xml") "<MetaDataObject><Catalog><Properties><Name>$tovar</Name></Properties></Catalog></MetaDataObject>"
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Items.xml') '<MetaDataObject><Catalog><Properties><Name>Items</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Items\Ext\ObjectModule.bsl') '// self'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\ItemsExtra.xml') '<MetaDataObject><Catalog><Properties><Name>ItemsExtra</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\ItemsExtra\Ext\ObjectModule.bsl') '// sibling'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\SyncMod.xml') '<MetaDataObject><CommonModule><Properties><Name>SyncMod</Name></Properties></CommonModule></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\SyncMod\Ext\Module.bsl') '// sync'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\Consumer.xml') '<MetaDataObject><CommonModule><Properties><Name>Consumer</Name></Properties></CommonModule></MetaDataObject>'
+
+    $consumerBsl = Join-Path $dump 'CommonModules\Consumer\Ext\Module.bsl'
+
+    # 1. Lowercase Russian plural manager blocks Cyrillic catalog removal
+    Write-RemoveTestFile $consumerBsl "Ref = ${spravochnikiLower}.${tovarLower}.EmptyRef();"
+    $r1 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', "Catalog.$tovar") $Work
+    Assert-Equal 1 $r1.ExitCode "lowercase Cyrillic BSL manager should block removal: $($r1.StdOut)"
+    Assert-True ($r1.StdOut -match 'Consumer\\Ext\\Module\.bsl') "expected Consumer module in report: $($r1.StdOut)"
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump "Catalogs\$tovar.xml")) 'blocked removal deleted XML'
+
+    # 2. Lowercase Russian singular query blocks Cyrillic catalog removal
+    Write-RemoveTestFile $consumerBsl "Q = `"$vybrat ${spravochnikLower}.${tovarLower}`";"
+    $r2 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', "Catalog.$tovar") $Work
+    Assert-Equal 1 $r2.ExitCode "lowercase Cyrillic query should block removal: $($r2.StdOut)"
+
+    # 3. Uppercase English plural manager blocks removal
+    Write-RemoveTestFile $consumerBsl 'Ref = CATALOGS.ITEMS.EmptyRef();'
+    $r3 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.Items') $Work
+    Assert-Equal 1 $r3.ExitCode "uppercase English BSL manager should block removal: $($r3.StdOut)"
+
+    # 4. Sibling directory with shared prefix (Catalogs\ItemsExtra\) is NOT skipped as own dir
+    Write-RemoveTestFile $consumerBsl '// clean'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\ItemsExtra\Ext\ObjectModule.bsl') 'Ref = catalogs.items.EmptyRef();'
+    $r4 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.Items') $Work
+    Assert-Equal 1 $r4.ExitCode "sibling directory ItemsExtra referencing Items must block: $($r4.StdOut)"
+    Assert-True ($r4.StdOut -match 'ItemsExtra\\Ext\\ObjectModule\.bsl') "expected ItemsExtra module in report: $($r4.StdOut)"
+
+    # 5. Lowercase CommonModule call blocks removal
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\ItemsExtra\Ext\ObjectModule.bsl') '// clean'
+    Write-RemoveTestFile $consumerBsl 'syncmod.Run();'
+    $r5 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'CommonModule.SyncMod') $Work
+    Assert-Equal 1 $r5.ExitCode "lowercase CommonModule call should block removal: $($r5.StdOut)"
+
+    # 6. Identifier boundary check: longer names and dotted properties do NOT falsely block
+    Write-RemoveTestFile $consumerBsl "A = catalogs.itemsextra.EmptyRef();`r`nB = mysyncmod.Run();`r`nC = Obj.SyncMod.Prop;"
+    $r6 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.Items') $Work
+    Assert-Equal 0 $r6.ExitCode "boundary collision on ItemsExtra should not block Items: $($r6.StdOut) $($r6.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\Items.xml'))) 'Catalog.Items XML was not deleted'
+
+    $r7 = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'CommonModule.SyncMod') $Work
+    Assert-Equal 0 $r7.ExitCode "boundary collision on mysyncmod / Obj.SyncMod should not block SyncMod: $($r7.StdOut) $($r7.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'CommonModules\SyncMod.xml'))) 'CommonModule.SyncMod XML was not deleted'
+}
+
+Register-Case 'meta-remove: derived XML types block deletion (*Manager, *List, *Selection, *RecordSet, *TabularSection, Characteristic)' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    New-MetaRemoveDump $dump '' @(
+        '<Catalog>Items</Catalog>',
+        '<Catalog>ItemsExtra</Catalog>',
+        '<InformationRegister>Rates</InformationRegister>',
+        '<ChartOfCharacteristicTypes>ExtraDims</ChartOfCharacteristicTypes>',
+        '<Constant>MainCurrency</Constant>',
+        '<DataProcessor>Holder</DataProcessor>'
+    )
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Items.xml') '<MetaDataObject><Catalog><Properties><Name>Items</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\ItemsExtra.xml') '<MetaDataObject><Catalog><Properties><Name>ItemsExtra</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'InformationRegisters\Rates.xml') '<MetaDataObject><InformationRegister><Properties><Name>Rates</Name></Properties></InformationRegister></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'ChartsOfCharacteristicTypes\ExtraDims.xml') '<MetaDataObject><ChartOfCharacteristicTypes><Properties><Name>ExtraDims</Name></Properties></ChartOfCharacteristicTypes></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Constants\MainCurrency.xml') '<MetaDataObject><Constant><Properties><Name>MainCurrency</Name></Properties></Constant></MetaDataObject>'
+    $holderForm = Join-Path $dump 'DataProcessors\Holder\Forms\Main\Ext\Form.xml'
+
+    foreach ($derived in @(
+        @{ Obj = 'Catalog.Items'; XmlType = 'cfg:CatalogManager.Items'; Pat = 'CatalogManager.Items' },
+        @{ Obj = 'Catalog.Items'; XmlType = 'cfg:CatalogList.Items'; Pat = 'CatalogList.Items' },
+        @{ Obj = 'Catalog.Items'; XmlType = 'cfg:CatalogSelection.Items'; Pat = 'CatalogSelection.Items' },
+        @{ Obj = 'Catalog.Items'; XmlType = 'cfg:CatalogTabularSection.Items.Lines'; Pat = 'CatalogTabularSection.Items' },
+        @{ Obj = 'InformationRegister.Rates'; XmlType = 'cfg:InformationRegisterRecordSet.Rates'; Pat = 'InformationRegisterRecordSet.Rates' },
+        @{ Obj = 'InformationRegister.Rates'; XmlType = 'cfg:InformationRegisterRecordManager.Rates'; Pat = 'InformationRegisterRecordManager.Rates' },
+        @{ Obj = 'ChartOfCharacteristicTypes.ExtraDims'; XmlType = 'cfg:Characteristic.ExtraDims'; Pat = 'Characteristic.ExtraDims' },
+        @{ Obj = 'Constant.MainCurrency'; XmlType = 'cfg:ConstantValueManager.MainCurrency'; Pat = 'ConstantValueManager.MainCurrency' }
+    )) {
+        Write-RemoveTestFile $holderForm "<Form><Attributes><Attribute><Type><v8:Type>$($derived.XmlType)</v8:Type></Type></Attribute></Attributes></Form>"
+        $res = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', $derived.Obj) $Work
+        Assert-Equal 1 $res.ExitCode "derived XML type $($derived.XmlType) should block $($derived.Obj): $($res.StdOut)"
+        Assert-True ($res.StdOut.Contains($derived.Pat)) "expected pattern $($derived.Pat) in output: $($res.StdOut)"
+    }
+
+    # Boundary check: CatalogManager.ItemsExtra must not block Catalog.Items
+    Write-RemoveTestFile $holderForm '<Form><Attributes><Attribute><Type><v8:Type>cfg:CatalogManager.ItemsExtra</v8:Type></Type></Attribute></Attributes></Form>'
+    $ok = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.Items') $Work
+    Assert-Equal 0 $ok.ExitCode "CatalogManager.ItemsExtra should not block Catalog.Items: $($ok.StdOut) $($ok.StdErr)"
+}
+
+Register-Case 'meta-remove: root Configuration.xml assignments block deletion while Comment does not' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $extraProps = @'
+			<DefaultRoles>
+				<xr:Item xsi:type="mdclass:MDObjectRef">Role.AdminRole</xr:Item>
+			</DefaultRoles>
+			<StandaloneConfigurationRestrictionRoles>
+				<xr:Item xsi:type="mdclass:MDObjectRef">Role.OfflineRole</xr:Item>
+			</StandaloneConfigurationRestrictionRoles>
+			<CommonSettingsStorage>SettingsStorage.CommonStore</CommonSettingsStorage>
+			<ReportsVariantsStorage>SettingsStorage.CommonStore</ReportsVariantsStorage>
+			<DefaultReportAppearanceTemplate>CommonTemplate.ReportStyle</DefaultReportAppearanceTemplate>
+			<DefaultLanguage>Language.Russian</DefaultLanguage>
+'@
+    New-MetaRemoveDump $dump $extraProps @(
+        '<Language>Russian</Language>',
+        '<Role>AdminRole</Role>',
+        '<Role>OfflineRole</Role>',
+        '<SettingsStorage>CommonStore</SettingsStorage>',
+        '<CommonTemplate>ReportStyle</CommonTemplate>',
+        '<Catalog>CommentedCat</Catalog>'
+    )
+    # Put Catalog.CommentedCat inside <Comment> - must NOT block deletion
+    $cfgFile = Join-Path $dump 'Configuration.xml'
+    $cfgText = [System.IO.File]::ReadAllText($cfgFile) -replace '<Comment/>', '<Comment>Catalog.CommentedCat</Comment>'
+    Write-RemoveTestFile $cfgFile $cfgText
+
+    Write-RemoveTestFile (Join-Path $dump 'Languages\Russian.xml') '<MetaDataObject><Language><Properties><Name>Russian</Name></Properties></Language></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Roles\AdminRole.xml') '<MetaDataObject><Role><Properties><Name>AdminRole</Name></Properties></Role></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Roles\OfflineRole.xml') '<MetaDataObject><Role><Properties><Name>OfflineRole</Name></Properties></Role></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'SettingsStorages\CommonStore.xml') '<MetaDataObject><SettingsStorage><Properties><Name>CommonStore</Name></Properties></SettingsStorage></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonTemplates\ReportStyle.xml') '<MetaDataObject><CommonTemplate><Properties><Name>ReportStyle</Name></Properties></CommonTemplate></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\CommentedCat.xml') '<MetaDataObject><Catalog><Properties><Name>CommentedCat</Name></Properties></Catalog></MetaDataObject>'
+
+    foreach ($check in @(
+        @{ Obj = 'Role.AdminRole'; Expect = '<DefaultRoles>Role.AdminRole' },
+        @{ Obj = 'Role.OfflineRole'; Expect = '<StandaloneConfigurationRestrictionRoles>Role.OfflineRole' },
+        @{ Obj = 'Language.Russian'; Expect = '<DefaultLanguage>Language.Russian' },
+        @{ Obj = 'CommonTemplate.ReportStyle'; Expect = '<DefaultReportAppearanceTemplate>CommonTemplate.ReportStyle' }
+    )) {
+        $res = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', $check.Obj) $Work
+        Assert-Equal 1 $res.ExitCode "root Configuration.xml reference $($check.Expect) should block $($check.Obj): $($res.StdOut)"
+        Assert-True ($res.StdOut.Contains($check.Expect)) "expected $($check.Expect) in output: $($res.StdOut)"
+    }
+
+    # SettingsStorage referenced in TWO root slots reports BOTH slots
+    $stRes = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'SettingsStorage.CommonStore') $Work
+    Assert-Equal 1 $stRes.ExitCode "SettingsStorage root slots should block: $($stRes.StdOut)"
+    Assert-True ($stRes.StdOut.Contains('<CommonSettingsStorage>SettingsStorage.CommonStore')) "missing CommonSettingsStorage: $($stRes.StdOut)"
+    Assert-True ($stRes.StdOut.Contains('<ReportsVariantsStorage>SettingsStorage.CommonStore')) "missing ReportsVariantsStorage: $($stRes.StdOut)"
+
+    # Comment mention in Configuration.xml must NOT block deletion
+    $cmtRes = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.CommentedCat') $Work
+    Assert-Equal 0 $cmtRes.ExitCode "Comment in Configuration.xml should not block deletion: $($cmtRes.StdOut) $($cmtRes.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\CommentedCat.xml'))) 'CommentedCat was not deleted'
+}
+
+Register-Case 'meta-remove: existing scenarios stay intact (subsystem clean, -DryRun, form slot -Force, same-name CommonForm isolation)' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $extraProps = @'
+			<DefaultReportForm>CommonForm.SharedForm</DefaultReportForm>
+			<DefaultSearchForm>CommonForm.SameName</DefaultSearchForm>
+'@
+    New-MetaRemoveDump $dump $extraProps @(
+        '<Catalog>FreeCat</Catalog>',
+        '<Catalog>SameName</Catalog>',
+        '<CommonForm>SharedForm</CommonForm>',
+        '<CommonForm>SameName</CommonForm>',
+        '<Subsystem>MainSub</Subsystem>'
+    )
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\FreeCat.xml') '<MetaDataObject><Catalog><Properties><Name>FreeCat</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\FreeCat\Ext\ObjectModule.bsl') '// free'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\SameName.xml') '<MetaDataObject><Catalog><Properties><Name>SameName</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonForms\SharedForm.xml') '<MetaDataObject><CommonForm><Properties><Name>SharedForm</Name></Properties></CommonForm></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonForms\SameName.xml') '<MetaDataObject><CommonForm><Properties><Name>SameName</Name></Properties></CommonForm></MetaDataObject>'
+    $subXml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="2.17">
+	<Subsystem uuid="22222222-2222-4222-8222-222222222222">
+		<Properties>
+			<Name>MainSub</Name>
+			<Content>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.FreeCat</xr:Item>
+				<xr:Item xsi:type="xr:MDObjectRef">Catalog.SameName</xr:Item>
+			</Content>
+		</Properties>
+		<ChildObjects/>
+	</Subsystem>
+</MetaDataObject>
+'@
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\MainSub.xml') $subXml
+
+    # 1. -DryRun makes no changes
+    $dry = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.FreeCat', '-DryRun') $Work
+    Assert-Equal 0 $dry.ExitCode "DryRun failed: $($dry.StdOut) $($dry.StdErr)"
+    Assert-True (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\FreeCat.xml')) 'DryRun deleted object XML'
+
+    # 2. Subsystem reference auto-cleans without blocking
+    $clean = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.FreeCat') $Work
+    Assert-Equal 0 $clean.ExitCode "clean delete with subsystem ref failed: $($clean.StdOut) $($clean.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\FreeCat.xml'))) 'FreeCat XML still exists'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Catalogs\FreeCat'))) 'FreeCat dir still exists'
+    Assert-True (-not ([System.IO.File]::ReadAllText((Join-Path $dump 'Subsystems\MainSub.xml')).Contains('Catalog.FreeCat'))) 'FreeCat still in subsystem'
+    Assert-True (-not ([System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml')).Contains('<Catalog>FreeCat</Catalog>'))) 'FreeCat still in Configuration.xml'
+
+    # 3. Deleting Catalog.SameName must NOT match or clear <DefaultSearchForm>CommonForm.SameName</DefaultSearchForm>
+    $same = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Catalog.SameName') $Work
+    Assert-Equal 0 $same.ExitCode "Catalog.SameName should not collide with CommonForm.SameName: $($same.StdOut) $($same.StdErr)"
+    Assert-True ([System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml')).Contains('<DefaultSearchForm>CommonForm.SameName</DefaultSearchForm>')) 'CommonForm.SameName slot was clobbered'
+
+    # 4. Form slot in Configuration.xml: reported once (not duplicated), blocks without -Force, cleared with -Force
+    $formBlock = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'CommonForm.SharedForm') $Work
+    Assert-Equal 1 $formBlock.ExitCode "CommonForm.SharedForm slot should block without -Force: $($formBlock.StdOut)"
+    Assert-True ($formBlock.StdOut -match 'Found 1 reference\(s\)') "expected exactly 1 reference (no duplicate): $($formBlock.StdOut)"
+
+    $formForce = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'CommonForm.SharedForm', '-Force') $Work
+    Assert-Equal 0 $formForce.ExitCode "CommonForm.SharedForm -Force failed: $($formForce.StdOut) $($formForce.StdErr)"
+    $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
+    Assert-True ($cfgAfter.Contains('<DefaultReportForm/>')) "DefaultReportForm was not cleared to self-closing tag: $cfgAfter"
+    Assert-True (-not $cfgAfter.Contains('<CommonForm>SharedForm</CommonForm>')) 'SharedForm still in ChildObjects'
 }
 
 # ---------------------------------------------------------------- run

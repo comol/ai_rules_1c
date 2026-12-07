@@ -1,8 +1,12 @@
-﻿# meta-remove v1.15 — Remove metadata object from 1C configuration dump
+﻿# meta-remove v1.16 — Remove metadata object from 1C configuration dump
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: the support guard reads .dev.env SUPPORT_GUARD first (.v8-project.json
 # editingAllowedCheck is the fallback) and fails closed on an unreadable
 # Ext/ParentConfigurations.bin; other guard errors are reported on stderr.
+# Local: reference check matches BSL/XML case-insensitively with identifier
+# boundaries, covers all derived XML types (*Manager, *List, *Selection,
+# *RecordSet, etc.), and inspects root Configuration.xml <Properties>
+# assignments (DefaultRoles, DefaultLanguage, settings storages, etc.).
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[Parameter(Mandatory)]
@@ -400,22 +404,195 @@ if (-not $hasXml -and -not $hasDir) {
 Write-Host ""
 Write-Host "--- Reference check ---"
 
-# Build search patterns based on object type
+$targetRef = if ($edsSource) { "ExternalDataSource.$edsSource.Table.$objName" } else { "${objType}.${objName}" }
 
-# Type → reference type name (used in XML <v8:Type> elements)
-$typeRefNames = @{
-	"Catalog"                    = @("CatalogRef","CatalogObject")
-	"Document"                   = @("DocumentRef","DocumentObject")
-	"Enum"                       = @("EnumRef")
-	"ExchangePlan"               = @("ExchangePlanRef","ExchangePlanObject")
-	"ChartOfAccounts"            = @("ChartOfAccountsRef","ChartOfAccountsObject")
-	"ChartOfCharacteristicTypes" = @("ChartOfCharacteristicTypesRef","ChartOfCharacteristicTypesObject")
-	"ChartOfCalculationTypes"    = @("ChartOfCalculationTypesRef","ChartOfCalculationTypesObject")
-	"BusinessProcess"            = @("BusinessProcessRef","BusinessProcessObject")
-	"Task"                       = @("TaskRef","TaskObject")
+function New-RefPatternRegex {
+	param(
+		[string]$Pattern,
+		[switch]$DisallowLeadingDot,
+		[switch]$RequireIdentAfterDot
+	)
+	$escaped = [regex]::Escape($Pattern)
+	$prefix = if ($DisallowLeadingDot) {
+		'(?<![\p{L}\p{Nd}_.])'
+	} elseif ($Pattern.Length -gt 0 -and $Pattern[0] -match '[\p{L}\p{Nd}_]') {
+		'(?<![\p{L}\p{Nd}_])'
+	} else {
+		''
+	}
+	$suffix = if ($RequireIdentAfterDot) {
+		'(?=[\p{L}_])'
+	} elseif ($Pattern.Length -gt 0 -and $Pattern[$Pattern.Length - 1] -match '[\p{L}\p{Nd}_]') {
+		'(?![\p{L}\p{Nd}_])'
+	} else {
+		''
+	}
+	return New-Object System.Text.RegularExpressions.Regex(
+		"$prefix$escaped$suffix",
+		[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+	)
 }
 
-# Type → Russian manager name (used in BSL code: Справочники.Товары)
+function Test-FormSlotValue {
+	param([string]$Val)
+	if (-not $Val) { return $false }
+	if ($objType -eq "CommonForm") {
+		return $Val.Equals("CommonForm.$objName", [System.StringComparison]::OrdinalIgnoreCase)
+	}
+	if ($Val.StartsWith("${targetRef}.Form.", [System.StringComparison]::OrdinalIgnoreCase)) {
+		return $true
+	}
+	if ($objType -eq "ExternalDataSource" -and $Val -imatch ("^" + [regex]::Escape("ExternalDataSource.${objName}") + "\.Table\.[^.]+\.Form\.")) {
+		return $true
+	}
+	return $false
+}
+
+function Get-ConfigurationPropertyReferences {
+	param(
+		[string]$XmlPath,
+		[string]$RefTarget,
+		[object[]]$XmlPatterns,
+		$SkipSlotPatterns
+	)
+	$found = New-Object System.Collections.Generic.List[string]
+	$doc = New-Object System.Xml.XmlDocument
+	$doc.XmlResolver = $null
+	$settings = New-Object System.Xml.XmlReaderSettings
+	$settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+	$settings.XmlResolver = $null
+	$reader = [System.Xml.XmlReader]::Create($XmlPath, $settings)
+	try { $doc.Load($reader) } finally { $reader.Dispose() }
+
+	$nsMgr = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+	$nsMgr.AddNamespace("md", "http://v8.1c.ru/8.3/MDClasses")
+	$propsNode = $doc.DocumentElement.SelectSingleNode("md:Configuration/md:Properties", $nsMgr)
+	if (-not $propsNode) { return ,$found.ToArray() }
+
+	# Purely descriptive / scalar configuration properties that never hold metadata references.
+	$nonRefProps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+	foreach ($p in @(
+		"Name","Synonym","Comment","Caption","ShortCaption","NamePrefix","Vendor","Version",
+		"BriefInformation","DetailedInformation","Copyright",
+		"UpdateCatalogAddress","VendorInformationAddress","ConfigurationInformationAddress",
+		"ScriptVariant","DefaultRunMode","UsePurposes","IncludeHelpInContents",
+		"UseManagedFormInOrdinaryApplication","UseOrdinaryFormInManagedApplication",
+		"ConfigurationExtensionCompatibilityMode","ConfigurationExtensionPurpose",
+		"KeepMappingToExtendedConfigurationObjectsByIDs","ObjectBelonging",
+		"RequiredMobileApplicationPermissions","UsedMobileApplicationFunctionalities",
+		"MobileApplicationURLs","AllowedIncomingShareRequestTypes",
+		"MainClientApplicationWindowMode","MainClientApplicationWindowInterfaceVariant",
+		"ClientApplicationTheme","ClientApplicationWindowsOpenVariant",
+		"DataLockControlMode","ObjectAutonumerationMode",
+		"ModalityUseMode","SynchronousPlatformExtensionAndAddInCallUseMode",
+		"InterfaceCompatibilityMode","Version85InterfaceMigrationMode",
+		"DatabaseTablespacesUseMode","CompatibilityMode",
+		"MobileApplicationFunctionalities","TextToSpeech"
+	)) { [void]$nonRefProps.Add($p) }
+
+	$seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+	foreach ($prop in $propsNode.ChildNodes) {
+		if ($prop.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+		if ($nonRefProps.Contains($prop.LocalName)) { continue }
+
+		$leaves = @($prop.SelectNodes(".//*[not(*)]"))
+		if ($leaves.Count -eq 0) { $leaves = @($prop) }
+
+		foreach ($leaf in $leaves) {
+			$val = $leaf.InnerText.Trim()
+			if (-not $val) { continue }
+
+			$matchedVal = $false
+			if ($val.Equals($RefTarget, [System.StringComparison]::OrdinalIgnoreCase) -or
+				$val.StartsWith("$RefTarget.", [System.StringComparison]::OrdinalIgnoreCase)) {
+				$matchedVal = $true
+			} else {
+				foreach ($spec in $XmlPatterns) {
+					if ($spec.Regex.IsMatch($val)) { $matchedVal = $true; break }
+				}
+			}
+			if (-not $matchedVal) { continue }
+
+			$patLabel = "<$($prop.LocalName)>$val"
+			if ($null -ne $SkipSlotPatterns -and $SkipSlotPatterns.Contains($patLabel)) { continue }
+			if ($seen.Add($patLabel)) {
+				$found.Add($patLabel)
+			}
+		}
+	}
+	return ,$found.ToArray()
+}
+
+# Build search patterns based on object type
+
+# Type → derived XML type prefixes (GeneratedType categories + tabular sections)
+$typeDerivedPrefixes = @{
+	"Catalog"                    = @("CatalogRef","CatalogObject","CatalogManager","CatalogSelection","CatalogList","CatalogTabularSection","CatalogTabularSectionRow")
+	"Document"                   = @("DocumentRef","DocumentObject","DocumentManager","DocumentSelection","DocumentList","DocumentTabularSection","DocumentTabularSectionRow")
+	"Enum"                       = @("EnumRef","EnumManager","EnumList")
+	"Constant"                   = @("ConstantManager","ConstantValueManager","ConstantValueKey")
+	"InformationRegister"        = @("InformationRegisterRecord","InformationRegisterManager","InformationRegisterSelection","InformationRegisterList","InformationRegisterRecordSet","InformationRegisterRecordKey","InformationRegisterRecordManager")
+	"AccumulationRegister"       = @("AccumulationRegisterRecord","AccumulationRegisterManager","AccumulationRegisterSelection","AccumulationRegisterList","AccumulationRegisterRecordSet","AccumulationRegisterRecordKey")
+	"AccountingRegister"         = @("AccountingRegisterRecord","AccountingRegisterManager","AccountingRegisterSelection","AccountingRegisterList","AccountingRegisterRecordSet","AccountingRegisterRecordKey","AccountingRegisterExtDimensions")
+	"CalculationRegister"        = @("CalculationRegisterRecord","CalculationRegisterManager","CalculationRegisterSelection","CalculationRegisterList","CalculationRegisterRecordSet","CalculationRegisterRecordKey","RecalculationsManager","RecalculationRecord","RecalculationRecordSet","RecalculationManager")
+	"ChartOfAccounts"            = @("ChartOfAccountsRef","ChartOfAccountsObject","ChartOfAccountsManager","ChartOfAccountsSelection","ChartOfAccountsList","ChartOfAccountsExtDimensionTypes","ChartOfAccountsExtDimensionTypesRow","ChartOfAccountsTabularSection","ChartOfAccountsTabularSectionRow")
+	"ChartOfCharacteristicTypes" = @("ChartOfCharacteristicTypesRef","ChartOfCharacteristicTypesObject","ChartOfCharacteristicTypesManager","ChartOfCharacteristicTypesSelection","ChartOfCharacteristicTypesList","Characteristic","ChartOfCharacteristicTypesTabularSection","ChartOfCharacteristicTypesTabularSectionRow")
+	"ChartOfCalculationTypes"    = @("ChartOfCalculationTypesRef","ChartOfCalculationTypesObject","ChartOfCalculationTypesManager","ChartOfCalculationTypesSelection","ChartOfCalculationTypesList","DisplacingCalculationTypes","DisplacingCalculationTypesRow","BaseCalculationTypes","BaseCalculationTypesRow","LeadingCalculationTypes","LeadingCalculationTypesRow","ChartOfCalculationTypesTabularSection","ChartOfCalculationTypesTabularSectionRow")
+	"BusinessProcess"            = @("BusinessProcessRef","BusinessProcessObject","BusinessProcessManager","BusinessProcessSelection","BusinessProcessList","BusinessProcessRoutePointRef","BusinessProcessTabularSection","BusinessProcessTabularSectionRow")
+	"Task"                       = @("TaskRef","TaskObject","TaskManager","TaskSelection","TaskList","TaskTabularSection","TaskTabularSectionRow")
+	"ExchangePlan"               = @("ExchangePlanRef","ExchangePlanObject","ExchangePlanManager","ExchangePlanSelection","ExchangePlanList","ExchangePlanTabularSection","ExchangePlanTabularSectionRow")
+	"DocumentJournal"            = @("DocumentJournalManager","DocumentJournalSelection","DocumentJournalList")
+	"Report"                     = @("ReportObject","ReportManager","ReportTabularSection","ReportTabularSectionRow")
+	"DataProcessor"              = @("DataProcessorObject","DataProcessorManager","DataProcessorTabularSection","DataProcessorTabularSectionRow")
+	"DefinedType"                = @("DefinedType")
+	"Sequence"                   = @("SequenceRecord","SequenceManager","SequenceRecordSet")
+	"FilterCriterion"            = @("FilterCriterionManager","FilterCriterionList")
+	"SettingsStorage"            = @("SettingsStorageManager")
+	"WSReference"                = @("WSReferenceManager")
+	"ExternalDataSource"         = @(
+		"ExternalDataSourceManager","ExternalDataSourceTablesManager","ExternalDataSourceCubesManager",
+		"ExternalDataSourceTableManager","ExternalDataSourceTableObject","ExternalDataSourceTableRef",
+		"ExternalDataSourceTableList","ExternalDataSourceTableRecord","ExternalDataSourceTableRecordSet",
+		"ExternalDataSourceTableRecordKey","ExternalDataSourceTableRecordManager",
+		"ExternalDataSourceCubeManager","ExternalDataSourceCubeRecordSet",
+		"ExternalDataSourceCubeDimensionTableManager","ExternalDataSourceCubeDimensionTableObject",
+		"ExternalDataSourceCubeDimensionTableRef","ExternalDataSourceCubeDimensionTableList",
+		"ExternalDataSourceCubeDimensionTableRecord","ExternalDataSourceCubeDimensionTableRecordSet",
+		"ExternalDataSourceCubeDimensionTableRecordKey","ExternalDataSourceCubeDimensionTableRecordManager"
+	)
+}
+
+# Type → Russian derived type prefixes (for Тип("...") in BSL)
+$typeRuDerivedPrefixes = @{
+	"Catalog"                    = @("СправочникСсылка","СправочникОбъект","СправочникМенеджер","СправочникВыборка","СправочникСписок","СправочникТабличнаяЧасть","СправочникСтрокаТабличнойЧасти")
+	"Document"                   = @("ДокументСсылка","ДокументОбъект","ДокументМенеджер","ДокументВыборка","ДокументСписок","ДокументТабличнаяЧасть","ДокументСтрокаТабличнойЧасти")
+	"Enum"                       = @("ПеречислениеСсылка","ПеречислениеМенеджер","ПеречислениеСписок")
+	"Constant"                   = @("КонстантаМенеджер","КонстантаМенеджерЗначения","КонстантаКлючЗначения")
+	"InformationRegister"        = @("РегистрСведенийЗапись","РегистрСведенийМенеджер","РегистрСведенийВыборка","РегистрСведенийСписок","РегистрСведенийНаборЗаписей","РегистрСведенийКлючЗаписи","РегистрСведенийМенеджерЗаписи")
+	"AccumulationRegister"       = @("РегистрНакопленияЗапись","РегистрНакопленияМенеджер","РегистрНакопленияВыборка","РегистрНакопленияСписок","РегистрНакопленияНаборЗаписей","РегистрНакопленияКлючЗаписи")
+	"AccountingRegister"         = @("РегистрБухгалтерииЗапись","РегистрБухгалтерииМенеджер","РегистрБухгалтерииВыборка","РегистрБухгалтерииСписок","РегистрБухгалтерииНаборЗаписей","РегистрБухгалтерииКлючЗаписи","РегистрБухгалтерииСубконто")
+	"CalculationRegister"        = @("РегистрРасчетаЗапись","РегистрРасчетаМенеджер","РегистрРасчетаВыборка","РегистрРасчетаСписок","РегистрРасчетаНаборЗаписей","РегистрРасчетаКлючЗаписи","ПерерасчетыМенеджер","ПерерасчетЗапись","ПерерасчетНаборЗаписей","ПерерасчетМенеджер")
+	"ChartOfAccounts"            = @("ПланСчетовСсылка","ПланСчетовОбъект","ПланСчетовМенеджер","ПланСчетовВыборка","ПланСчетовСписок","ВидыСубконтоПланаСчетов","СтрокаВидовСубконтоПланаСчетов","ПланСчетовТабличнаяЧасть","ПланСчетовСтрокаТабличнойЧасти")
+	"ChartOfCharacteristicTypes" = @("ПланВидовХарактеристикСсылка","ПланВидовХарактеристикОбъект","ПланВидовХарактеристикМенеджер","ПланВидовХарактеристикВыборка","ПланВидовХарактеристикСписок","Характеристика","ПланВидовХарактеристикТабличнаяЧасть","ПланВидовХарактеристикСтрокаТабличнойЧасти")
+	"ChartOfCalculationTypes"    = @("ПланВидовРасчетаСсылка","ПланВидовРасчетаОбъект","ПланВидовРасчетаМенеджер","ПланВидовРасчетаВыборка","ПланВидовРасчетаСписок","ПланВидовРасчетаТабличнаяЧасть","ПланВидовРасчетаСтрокаТабличнойЧасти")
+	"BusinessProcess"            = @("БизнесПроцессСсылка","БизнесПроцессОбъект","БизнесПроцессМенеджер","БизнесПроцессВыборка","БизнесПроцессСписок","ТочкаМаршрутаБизнесПроцессаСсылка","БизнесПроцессТабличнаяЧасть","БизнесПроцессСтрокаТабличнойЧасти")
+	"Task"                       = @("ЗадачаСсылка","ЗадачаОбъект","ЗадачаМенеджер","ЗадачаВыборка","ЗадачаСписок","ЗадачаТабличнаяЧасть","ЗадачаСтрокаТабличнойЧасти")
+	"ExchangePlan"               = @("ПланОбменаСсылка","ПланОбменаОбъект","ПланОбменаМенеджер","ПланОбменаВыборка","ПланОбменаСписок","ПланОбменаТабличнаяЧасть","ПланОбменаСтрокаТабличнойЧасти")
+	"DocumentJournal"            = @("ЖурналДокументовМенеджер","ЖурналДокументовВыборка","ЖурналДокументовСписок")
+	"Report"                     = @("ОтчетОбъект","ОтчетМенеджер","ОтчетТабличнаяЧасть","ОтчетСтрокаТабличнойЧасти")
+	"DataProcessor"              = @("ОбработкаОбъект","ОбработкаМенеджер","ОбработкаТабличнаяЧасть","ОбработкаСтрокаТабличнойЧасти")
+	"Sequence"                   = @("ПоследовательностьЗапись","ПоследовательностьМенеджер","ПоследовательностьНаборЗаписей")
+	"FilterCriterion"            = @("КритерийОтбораМенеджер","КритерийОтбораСписок")
+	"SettingsStorage"            = @("ХранилищеНастроекМенеджер")
+	"ExternalDataSource"         = @(
+		"ВнешнийИсточникДанныхМенеджер","ВнешнийИсточникДанныхМенеджерТаблиц","ВнешнийИсточникДанныхМенеджерКубов",
+		"ВнешнийИсточникДанныхТаблицаМенеджер","ВнешнийИсточникДанныхТаблицаОбъект","ВнешнийИсточникДанныхТаблицаСсылка",
+		"ВнешнийИсточникДанныхТаблицаСписок","ВнешнийИсточникДанныхТаблицаЗапись","ВнешнийИсточникДанныхТаблицаНаборЗаписей",
+		"ВнешнийИсточникДанныхТаблицаКлючЗаписи","ВнешнийИсточникДанныхТаблицаМенеджерЗаписи"
+	)
+}
+
+# Type → Russian manager/collection name (used in BSL code: Справочники.Товары)
 $typeRuManager = @{
 	"Catalog"                    = "Справочники"
 	"Document"                   = "Документы"
@@ -434,59 +611,215 @@ $typeRuManager = @{
 	"Report"                     = "Отчеты"
 	"DataProcessor"              = "Обработки"
 	"DocumentJournal"            = "ЖурналыДокументов"
-	"CommonModule"               = $null
+	"CommonModule"               = "ОбщиеМодули"
+	"ScheduledJob"               = "РегламентныеЗадания"
+	"EventSubscription"          = "ПодпискиНаСобытия"
+	"HTTPService"                = "HTTPСервисы"
+	"WebService"                 = "WebСервисы"
+	"DefinedType"                = "ОпределяемыеТипы"
+	"Role"                       = "Роли"
+	"Subsystem"                  = "Подсистемы"
+	"CommonForm"                 = "ОбщиеФормы"
+	"CommonTemplate"             = "ОбщиеМакеты"
+	"CommonPicture"              = "ОбщиеКартинки"
+	"CommonAttribute"            = "ОбщиеРеквизиты"
+	"SessionParameter"           = "ПараметрыСеанса"
+	"FunctionalOption"           = "ФункциональныеОпции"
+	"FunctionalOptionsParameter" = "ПараметрыФункциональныхОпций"
+	"Sequence"                   = "Последовательности"
+	"FilterCriterion"            = "КритерииОтбора"
+	"SettingsStorage"            = "ХранилищаНастроек"
+	"XDTOPackage"                = "ПакетыXDTO"
+	"WSReference"                = "WSСсылки"
+	"StyleItem"                  = "ЭлементыСтиля"
+	"Language"                   = "Языки"
+	"ExternalDataSource"         = "ВнешниеИсточникиДанных"
 }
 
-$searchPatterns = @()
+# Type → Russian singular metadata name (used in queries, ОткрытьФорму, ПредопределенноеЗначение)
+$typeRuSingular = @{
+	"Catalog"                    = "Справочник"
+	"Document"                   = "Документ"
+	"Enum"                       = "Перечисление"
+	"Constant"                   = "Константа"
+	"InformationRegister"        = "РегистрСведений"
+	"AccumulationRegister"       = "РегистрНакопления"
+	"AccountingRegister"         = "РегистрБухгалтерии"
+	"CalculationRegister"        = "РегистрРасчета"
+	"ChartOfAccounts"            = "ПланСчетов"
+	"ChartOfCharacteristicTypes" = "ПланВидовХарактеристик"
+	"ChartOfCalculationTypes"    = "ПланВидовРасчета"
+	"BusinessProcess"            = "БизнесПроцесс"
+	"Task"                       = "Задача"
+	"ExchangePlan"               = "ПланОбмена"
+	"Report"                     = "Отчет"
+	"DataProcessor"              = "Обработка"
+	"DocumentJournal"            = "ЖурналДокументов"
+	"CommonModule"               = "ОбщийМодуль"
+	"ScheduledJob"               = "РегламентноеЗадание"
+	"EventSubscription"          = "ПодпискаНаСобытие"
+	"HTTPService"                = "HTTPСервис"
+	"WebService"                 = "WebСервис"
+	"DefinedType"                = "ОпределяемыйТип"
+	"Role"                       = "Роль"
+	"Subsystem"                  = "Подсистема"
+	"CommonForm"                 = "ОбщаяФорма"
+	"CommonTemplate"             = "ОбщийМакет"
+	"CommonPicture"              = "ОбщаяКартинка"
+	"CommonAttribute"            = "ОбщийРеквизит"
+	"SessionParameter"           = "ПараметрСеанса"
+	"FunctionalOption"           = "ФункциональнаяОпция"
+	"FunctionalOptionsParameter" = "ПараметрФункциональныхОпций"
+	"Sequence"                   = "Последовательность"
+	"FilterCriterion"            = "КритерийОтбора"
+	"SettingsStorage"            = "ХранилищеНастроек"
+	"XDTOPackage"                = "ПакетXDTO"
+	"WSReference"                = "WSСсылка"
+	"StyleItem"                  = "ЭлементСтиля"
+	"Language"                   = "Язык"
+	"ExternalDataSource"         = "ВнешнийИсточникДанных"
+}
 
-# 1) XML type references: CatalogRef.Name, CatalogObject.Name
-if ($typeRefNames.ContainsKey($objType)) {
-	foreach ($refName in $typeRefNames[$objType]) {
-		$searchPatterns += "$refName.$objName"
+$xmlPatternSpecs = New-Object System.Collections.Generic.List[object]
+$bslPatternSpecs = New-Object System.Collections.Generic.List[object]
+$xmlSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+$bslSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+function Add-PatternSpec {
+	param(
+		[string]$Label,
+		[System.Text.RegularExpressions.Regex]$Regex,
+		[switch]$Xml,
+		[switch]$Bsl
+	)
+	$spec = [pscustomobject]@{ Label = $Label; Regex = $Regex }
+	if ($Xml -and $xmlSeen.Add($Label)) { $xmlPatternSpecs.Add($spec) }
+	if ($Bsl -and $bslSeen.Add($Label)) { $bslPatternSpecs.Add($spec) }
+}
+
+# 1) Derived XML type references: CatalogRef.Name, CatalogManager.Name, InformationRegisterRecordSet.Name, ...
+if ($edsSource) {
+	foreach ($prefix in @(
+		"ExternalDataSourceTableManager","ExternalDataSourceTableObject","ExternalDataSourceTableRef",
+		"ExternalDataSourceTableList","ExternalDataSourceTableRecord","ExternalDataSourceTableRecordSet",
+		"ExternalDataSourceTableRecordKey","ExternalDataSourceTableRecordManager"
+	)) {
+		$pat = "$prefix.$edsSource.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
+	}
+	foreach ($prefix in @(
+		"ВнешнийИсточникДанныхТаблицаМенеджер","ВнешнийИсточникДанныхТаблицаОбъект","ВнешнийИсточникДанныхТаблицаСсылка",
+		"ВнешнийИсточникДанныхТаблицаСписок","ВнешнийИсточникДанныхТаблицаЗапись","ВнешнийИсточникДанныхТаблицаНаборЗаписей",
+		"ВнешнийИсточникДанныхТаблицаКлючЗаписи","ВнешнийИсточникДанныхТаблицаМенеджерЗаписи"
+	)) {
+		$pat = "$prefix.$edsSource.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Bsl
+	}
+} elseif ($typeDerivedPrefixes.ContainsKey($objType)) {
+	foreach ($prefix in $typeDerivedPrefixes[$objType]) {
+		$pat = "$prefix.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
 	}
 }
 
-# 2) BSL code references: Справочники.Name, Catalogs.Name
-$ruMgr = $typeRuManager[$objType]
-if ($ruMgr) {
-	$searchPatterns += "$ruMgr.$objName"
+if (-not $edsSource -and $typeRuDerivedPrefixes.ContainsKey($objType)) {
+	foreach ($prefix in $typeRuDerivedPrefixes[$objType]) {
+		$pat = "$prefix.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Bsl
+	}
 }
-# English manager = plural directory name
-$searchPatterns += "$typePlural.$objName"
 
-# 2а) Внешний источник данных: ссылки на сам источник и на его таблицы
-if ($objType -eq "ExternalDataSource") {
-	$searchPatterns += "ExternalDataSource.$objName."
-	$searchPatterns += "ВнешниеИсточникиДанных.$objName"
-	$searchPatterns += "ExternalDataSources.$objName"
-}
+# 2) BSL & query references: Справочники.Name, Catalogs.Name, Справочник.Name, Catalog.Name
 if ($edsSource) {
-	$searchPatterns += "ExternalDataSource.$edsSource.Table.$objName"
-	$searchPatterns += "ExternalDataSourceTableRef.$edsSource.$objName"
-	$searchPatterns += "ВнешниеИсточникиДанных.$edsSource.Таблицы.$objName"
+	foreach ($pat in @(
+		"ExternalDataSource.$edsSource.Table.$objName",
+		"ExternalDataSources.$edsSource.Tables.$objName",
+		"ВнешнийИсточникДанных.$edsSource.Таблица.$objName",
+		"ВнешниеИсточникиДанных.$edsSource.Таблицы.$objName"
+	)) {
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
+	}
+} else {
+	$ruMgr = $typeRuManager[$objType]
+	if ($ruMgr) {
+		$pat = "$ruMgr.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
+	}
+	$enMgrPat = "$typePlural.$objName"
+	Add-PatternSpec -Label $enMgrPat -Regex (New-RefPatternRegex $enMgrPat) -Xml -Bsl
+
+	$ruSing = $typeRuSingular[$objType]
+	if ($ruSing) {
+		$pat = "$ruSing.$objName"
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
+	}
+	Add-PatternSpec -Label $targetRef -Regex (New-RefPatternRegex $targetRef) -Xml -Bsl
 }
 
-# 3) CommonModule: method calls in BSL (ModuleName.)
-if ($objType -eq "CommonModule") {
-	$searchPatterns += "$objName."
+if ($objType -eq "CommonPicture") {
+	foreach ($pat in @("БиблиотекаКартинок.$objName", "PictureLib.$objName")) {
+		Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml -Bsl
+	}
 }
 
-# 4) ScheduledJob/EventSubscription handler references
+if ($objType -eq "StyleItem") {
+	$pat = "style:$objName"
+	Add-PatternSpec -Label $pat -Regex (New-RefPatternRegex $pat) -Xml
+}
+
+# 3) CommonModule: handler tags in XML + method calls in BSL and SKD expressions (ModuleName.Method)
 if ($objType -eq "CommonModule") {
-	$searchPatterns += "<Handler>$objName."
-	$searchPatterns += "<MethodName>$objName."
+	foreach ($tagPat in @("<Handler>$objName.", "<MethodName>$objName.")) {
+		Add-PatternSpec -Label $tagPat -Regex (New-RefPatternRegex $tagPat -RequireIdentAfterDot) -Xml
+	}
+	$modCallPat = "$objName."
+	Add-PatternSpec -Label $modCallPat -Regex (New-RefPatternRegex $modCallPat -DisallowLeadingDot -RequireIdentAfterDot) -Xml -Bsl
+}
+
+# 4) Global BSL functions taking metadata object name as string literal
+$escapedObjName = [regex]::Escape($objName)
+if ($objType -eq "CommonTemplate") {
+	$re = New-Object System.Text.RegularExpressions.Regex(
+		"(?<![\p{L}\p{Nd}_])(?:ПолучитьОбщийМакет|GetCommonTemplate)\s*\(\s*`"$escapedObjName`"\s*\)",
+		[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+	)
+	Add-PatternSpec -Label "ПолучитьОбщийМакет(`"$objName`")" -Regex $re -Bsl
+} elseif ($objType -eq "Role") {
+	$re = New-Object System.Text.RegularExpressions.Regex(
+		"(?<![\p{L}\p{Nd}_])(?:РольДоступна|IsInRole)\s*\(\s*`"$escapedObjName`"\s*\)",
+		[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+	)
+	Add-PatternSpec -Label "РольДоступна(`"$objName`")" -Regex $re -Bsl
+} elseif ($objType -eq "FunctionalOption") {
+	$re = New-Object System.Text.RegularExpressions.Regex(
+		"(?<![\p{L}\p{Nd}_])(?:ПолучитьФункциональнуюОпцию|GetFunctionalOption)\s*\(\s*`"$escapedObjName`"\s*\)",
+		[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+	)
+	Add-PatternSpec -Label "ПолучитьФункциональнуюОпцию(`"$objName`")" -Regex $re -Bsl
 }
 
 # Exclude object's own files from search
-$excludeDirs = @()
-if ($hasDir) { $excludeDirs += $objDir }
+$excludeDirPrefixes = @()
+if ($hasDir) {
+	$excludeDirPrefixes += ($objDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar)
+}
 $excludeFile = ""
 if ($hasXml) { $excludeFile = $objXml }
 
 # Ссылки на формы удаляемого объекта: слоты вида <DefaultListForm>, <ChoiceForm>,
-# <SettingsStorage>, элемент начальной страницы. Их, в отличие от типов и вызовов в .bsl,
+# элемент начальной страницы. Их, в отличие от типов и вызовов в .bsl,
 # можно починить однозначно — пустой слот легален, — поэтому -Force их чистит.
-$formSlotRe = [regex]("<([A-Za-z0-9_.]+)>(" + [regex]::Escape("${objType}.${objName}") + "\.Form\.[^<]+|" + [regex]::Escape("CommonForm.${objName}") + ")</")
+$formSlotInner = if ($objType -eq "CommonForm") {
+	[regex]::Escape("CommonForm.${objName}")
+} elseif ($objType -eq "ExternalDataSource") {
+	[regex]::Escape("ExternalDataSource.${objName}") + "(?:\.Table\.[^<]+)?\.Form\.[^<]+"
+} else {
+	[regex]::Escape($targetRef) + "\.Form\.[^<]+"
+}
+$formSlotRe = New-Object System.Text.RegularExpressions.Regex(
+	"<([A-Za-z0-9_.]+)>($formSlotInner)</\1>",
+	[System.Text.RegularExpressions.RegexOptions]::IgnoreCase
+)
 $formSlotFiles = @{}
 
 # Search all XML and BSL files
@@ -495,41 +828,61 @@ $searchExtensions = @(".xml", ".bsl")
 
 # EnumerateFiles одним проходом, а не Get-ChildItem -Recurse дважды: на ERP (73 904 XML)
 # обход обёртками занимает 180 с против 47 с, а проходов было два.
-$typeNameRef = "${objType}.${objName}"
 foreach ($filePath in [System.IO.Directory]::EnumerateFiles($ConfigDir, "*.*", [System.IO.SearchOption]::AllDirectories)) {
 	$ext = [System.IO.Path]::GetExtension($filePath).ToLowerInvariant()
 	if ($searchExtensions -notcontains $ext) { continue }
 
-	# Skip own files
-	if ($excludeFile -and $filePath -eq $excludeFile) { continue }
-	if ($excludeDirs.Count -gt 0) {
+	# Skip own files (trailing separator prevents Catalogs\Foo from skipping Catalogs\FooBar)
+	if ($excludeFile -and $filePath.Equals($excludeFile, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+	if ($excludeDirPrefixes.Count -gt 0) {
 		$skip = $false
-		foreach ($ed in $excludeDirs) {
-			if ($filePath.StartsWith($ed)) { $skip = $true; break }
+		foreach ($edPrefix in $excludeDirPrefixes) {
+			if ($filePath.StartsWith($edPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { $skip = $true; break }
 		}
 		if ($skip) { continue }
 	}
 
 	$relPath = $filePath.Substring($ConfigDir.Length + 1)
-	# Auto-cleaned: ChildObjects в Configuration.xml и состав подсистем. Сам Configuration.xml
-	# при этом НЕ слепая зона — его form-слоты (DefaultReportForm и соседи) не чистятся
-	# автоматически и раньше терялись молча.
+	# Auto-cleaned: ChildObjects в Configuration.xml, ConfigDumpInfo.xml и состав подсистем.
+	# Сам Configuration.xml при этом НЕ слепая зона — проверяются и form-слоты (чистятся
+	# с -Force), и прочие назначения в <Properties> (DefaultRoles, DefaultLanguage,
+	# хранилища настроек, макеты и т.п.).
 	$isConfigXml = ($relPath -eq "Configuration.xml")
-	$isAutoCleaned = $isConfigXml -or ($relPath -eq "ConfigDumpInfo.xml") -or $relPath.StartsWith("Subsystems")
+	$isSubsystemFile = $relPath.StartsWith("Subsystems\", [System.StringComparison]::OrdinalIgnoreCase) -or $relPath.StartsWith("Subsystems/", [System.StringComparison]::OrdinalIgnoreCase)
+	if ($relPath -eq "ConfigDumpInfo.xml") { continue }
 
 	$content = [System.IO.File]::ReadAllText($filePath, [System.Text.Encoding]::UTF8)
 
+	# Fast case-insensitive prefilter: every reference pattern contains $objName.
+	if ($content.IndexOf($objName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+
+	$configSlotPatterns = $null
 	if ($ext -eq ".xml") {
 		$slotMatches = $formSlotRe.Matches($content)
 		if ($slotMatches.Count -gt 0) {
 			$formSlotFiles[$filePath] = $relPath
+			if ($isConfigXml) {
+				$configSlotPatterns = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+			}
 			foreach ($m in $slotMatches) {
-				$references += @{ File = $relPath; Pattern = "<$($m.Groups[1].Value)>$($m.Groups[2].Value)"; FormSlot = $true }
+				$slotPat = "<$($m.Groups[1].Value)>$($m.Groups[2].Value)"
+				$references += @{ File = $relPath; Pattern = $slotPat; FormSlot = $true }
+				if ($null -ne $configSlotPatterns) { [void]$configSlotPatterns.Add($slotPat) }
 			}
 		}
 	}
 
-	if ($isAutoCleaned) { continue }
+	if ($isConfigXml) {
+		$cfgPropsRefs = Get-ConfigurationPropertyReferences -XmlPath $filePath -RefTarget $targetRef -XmlPatterns $xmlPatternSpecs.ToArray() -SkipSlotPatterns $configSlotPatterns
+		foreach ($cRef in @($cfgPropsRefs)) {
+			if ($cRef) {
+				$references += @{ File = $relPath; Pattern = $cRef }
+			}
+		}
+		continue
+	}
+
+	if ($isSubsystemFile) { continue }
 
 	# Общие паттерны ищем в тексте БЕЗ form-слотов: «Catalog.Товары» есть внутри
 	# «Catalog.Товары.Form.X», и файл со слотом попадал бы в список дважды. Вырезаем слоты,
@@ -537,16 +890,12 @@ foreach ($filePath in [System.IO.Directory]::EnumerateFiles($ConfigDir, "*.*", [
 	# незамеченной, а её, в отличие от слота, автоматически не починить.
 	$contentNoSlots = if ($formSlotFiles.ContainsKey($filePath)) { $formSlotRe.Replace($content, "") } else { $content }
 
-	$matched = $false
-	foreach ($pat in $searchPatterns) {
-		if ($contentNoSlots.Contains($pat)) {
-			$references += @{ File = $relPath; Pattern = $pat }
-			$matched = $true
+	$activeSpecs = if ($ext -eq ".bsl") { $bslPatternSpecs } else { $xmlPatternSpecs }
+	foreach ($spec in $activeSpecs) {
+		if ($spec.Regex.IsMatch($contentNoSlots)) {
+			$references += @{ File = $relPath; Pattern = $spec.Label }
 			break  # one match per file is enough
 		}
-	}
-	if ($ext -eq ".xml" -and -not $matched -and $contentNoSlots.Contains($typeNameRef)) {
-		$references += @{ File = $relPath; Pattern = $typeNameRef }
 	}
 }
 
@@ -688,14 +1037,14 @@ function Remove-FromSubsystems {
 		$ssName = if ($ssNameNode) { $ssNameNode.InnerText } else { $xmlFile.BaseName }
 
 		# Content items are <v8:Value>Type.Name</v8:Value>
-		$targetRef = "${objType}.${objName}"
+		$subTargetRef = $script:targetRef
 		$modified = $false
 
 		foreach ($item in @($contentNode.ChildNodes)) {
 			if ($item.NodeType -ne 'Element') { continue }
 			$val = $item.InnerText.Trim()
 			# Content format: "Subsystem.X" or "Catalog.X" etc.
-			if ($val -eq $targetRef) {
+			if ($val -eq $subTargetRef) {
 				$script:subsystemsFound++
 				if (-not $DryRun) {
 					$prev = $item.PreviousSibling
@@ -778,7 +1127,7 @@ if ($formSlotFiles.Count -gt 0) {
 			$val = $node.InnerText.Trim()
 			if (-not $val) { continue }
 			# Сравнение регистронезависимое — как у платформы (в py-порту .lower()).
-			if ($val -ne "CommonForm.$objName" -and -not $val.StartsWith("${objType}.${objName}.Form.")) { continue }
+			if (-not (Test-FormSlotValue $val)) { continue }
 
 			$parent = $node.ParentNode
 			if ($node.LocalName -eq "Form" -and $parent -and $parent.LocalName -eq "Item") {
