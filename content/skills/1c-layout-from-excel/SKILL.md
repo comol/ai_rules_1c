@@ -1,11 +1,11 @@
 ---
 name: 1c-layout-from-excel
-description: "Convert an Excel (.xlsx) print-form template into a 1C MXL layout via OfficeCLI structural inspection and 1c-metadata-manage mxl-compile, with a tabular data contract check."
+description: ".xlsx to MXL (OfficeCLI, mxl-compile, data contract); multi-sheet XLSX: ТабличныйДокумент / ПакетОтображаемыхДокументов (no COM)."
 ---
 
 # 1C Layout from Excel (via OfficeCLI)
 
-Use this skill when a print form or report layout specification is supplied as an Excel file (`.xlsx`). Do **not** convert an `.xlsx` to a screenshot and fall back to `img-grid-analysis` by default — Excel already holds exact sheets, cells, merges, widths, borders, fonts, and number formats.
+Use sections 1–5 when a print form or report layout specification is supplied as an Excel file (`.xlsx`). Do **not** convert an `.xlsx` to a screenshot and fall back to `img-grid-analysis` by default — Excel already holds exact sheets, cells, merges, widths, borders, fonts, and number formats. Use section 6 when reading an input `.xlsx` or generating a single- or multi-sheet `.xlsx` from 1C BSL without `COMОбъект("Excel.Application")`.
 
 ## 1. Preflight OfficeCLI
 
@@ -63,3 +63,102 @@ Visual fidelity does not prove data correctness. Before writing BSL fill code or
 | `<ParamName>` | `<QueryField / Calc>` | `<required / 0 / "">` | `<unique key, 1 or N>` | `<sum / count / n/a>` |
 
 Check six invariants on the dataset: (1) all fields exist with expected types, (2) row count matches active filters/period, (3) NULLs and empty refs handled, (4) no unintended duplicates by business key, (5) aggregate totals match independent query sums (not just sample rows), (6) sample boundary rows inspected. If no dev/test IB is available, record data-contract runtime verification as unverified under **Risks**.
+
+## 6. Reading and Writing Multi-Sheet XLSX in BSL (No `COMОбъект`)
+
+Never instantiate `Новый COMОбъект("Excel.Application")` in 1C code — it requires Windows + installed Excel and violates `standards(name="dev-standards-architecture") §3`. Use native cross-platform `ТабличныйДокумент` and `ПакетОтображаемыхДокументов`.
+
+### 6.1. Reading an Input `.xlsx` (Server)
+
+- `ТабличныйДокумент.Прочитать(<ИмяФайла>, <СпособЧтенияЗначений>)` (`since 8.0`; `СпособЧтенияЗначенийТабличногоДокумента` `since 8.3.4`, default `Текст`) is available on server, thick client, and external connection (not thin/web client).
+- Pass a **file path**, not a stream — stream reading accepts only `MXL`, `MXL7`, `ODS` (not `XLSX`).
+- Read typed numbers/dates via `СпособЧтенияЗначенийТабличногоДокумента.Значение` and guard every cell with `Ячейка.СодержитЗначение` (`since 8.2`): `.Значение` is available only when `СодержитЗначение` is true; otherwise read `.Текст`.
+
+```bsl
+// Выполнять в серверном контексте
+Функция ПрочитатьВходнойXLSX(ИмяФайла)
+
+	ТабДок = Новый ТабличныйДокумент;
+	ТабДок.Прочитать(ИмяФайла, СпособЧтенияЗначенийТабличногоДокумента.Значение);
+
+	Строки = Новый Массив;
+	Для НомерСтроки = 1 По ТабДок.ВысотаТаблицы Цикл
+		СтрокаДанных = Новый Массив;
+		Для НомерКолонки = 1 По ТабДок.ШиринаТаблицы Цикл
+			Ячейка = ТабДок.Область(НомерСтроки, НомерКолонки);
+			Если Ячейка.СодержитЗначение Тогда
+				СтрокаДанных.Добавить(Ячейка.Значение);
+			Иначе
+				СтрокаДанных.Добавить(Ячейка.Текст);
+			КонецЕсли;
+		КонецЦикла;
+		Строки.Добавить(СтрокаДанных);
+	КонецЦикла;
+
+	Возврат Строки;
+
+КонецФункции
+```
+
+### 6.2. Writing Multi-Sheet `.xlsx` with Tabs and Cell Fill
+
+- **Single sheet:** build a `ТабличныйДокумент` (from a compiled MXL template or via `Область(...)`) and save with `ТабДок.Записать(ИмяФайла, ТипФайлаТабличногоДокумента.XLSX)` (`Записать` `since 8.1`; `XLSX` `since 8.2`).
+- **Fill & formatting:** set fill via `ОбластьЯчеек.ЦветФона = Новый Цвет(Красный, Зеленый, Синий)` (`ЦветФона` `since 8.2`, RGB constructor `since 8.0`), plus `.ЦветТекста`, `.Шрифт`, `.Формат`, and column width via `ТабДок.Область(, НомерКолонки).ШиринаКолонки`. For typed numeric/date cells, set `Ячейка.СодержитЗначение = Истина` before assigning `Ячейка.Значение`.
+- **Multi-sheet workbook with tabs (platform ≥ 8.3.12):**
+  1. Put each `ТабличныйДокумент` into temp storage via `ПоместитьВоВременноеХранилище(Лист)` (or pass form `УникальныйИдентификатор` for automatic form-close cleanup).
+  2. Add the address to `Пакет = Новый ПакетОтображаемыхДокументов` (`since 8.3.3`) via `Элемент = Пакет.Состав.Добавить(Адрес)` — `Добавить` expects a **temp-storage address string** (not a `ТабличныйДокумент`) and runs on server / thick client / external connection / mobile (not thin/web client).
+  3. Set the Excel tab title via `Элемент.Наименование` (`since 8.3.12`): max **31 characters** (auto-truncated); `` : / \ ? * [ ] ` `` are replaced with `_`.
+  4. Write via `Пакет.Записать(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)` (`since 8.3.12` — note the batch enum `ТипФайлаПакетаОтображаемыхДокументов.XLSX`, **not** `ТипФайлаТабличногоДокумента.XLSX`). On managed clients (≥ 8.3.18), use `Пакет.ЗаписатьАсинх(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX)`.
+  5. Delete non-form-bound addresses via `УдалитьИзВременногоХранилища(Адрес)` on both success and failure.
+
+```bsl
+// Выполнять в серверном контексте (платформа >= 8.3.12)
+Процедура ЗаписатьМноголистовойXLSX(ИмяФайла, СуммаИтого)
+
+	ЛистСводка = Новый ТабличныйДокумент;
+	ЛистСводка.Область(1, 1).Текст = "Показатель";
+	ЛистСводка.Область(1, 2).Текст = "Сумма";
+	ОбластьШапки = ЛистСводка.Область(1, 1, 1, 2);
+	ОбластьШапки.ЦветФона = Новый Цвет(217, 225, 242);
+	ОбластьШапки.ЦветТекста = Новый Цвет(31, 78, 121);
+	ЛистСводка.Область(, 1).ШиринаКолонки = 25;
+	ЛистСводка.Область(, 2).ШиринаКолонки = 16;
+
+	ЛистСводка.Область(2, 1).Текст = "Итого";
+	ЯчейкаСуммы = ЛистСводка.Область(2, 2);
+	ЯчейкаСуммы.СодержитЗначение = Истина;
+	ЯчейкаСуммы.Значение = СуммаИтого;
+	ЯчейкаСуммы.Формат = "ЧЦ=15; ЧДЦ=2";
+
+	ЛистДетали = Новый ТабличныйДокумент;
+	ЛистДетали.Область(1, 1).Текст = "Строка";
+	ЛистДетали.Область(1, 1).ЦветФона = Новый Цвет(226, 239, 218);
+
+	АдресаХранилища = Новый Массив;
+	Пакет = Новый ПакетОтображаемыхДокументов;
+
+	АдресСводки = ПоместитьВоВременноеХранилище(ЛистСводка);
+	АдресаХранилища.Добавить(АдресСводки);
+	ЭлементСводки = Пакет.Состав.Добавить(АдресСводки);
+	ЭлементСводки.Наименование = "Сводка";
+
+	АдресДеталей = ПоместитьВоВременноеХранилище(ЛистДетали);
+	АдресаХранилища.Добавить(АдресДеталей);
+	ЭлементДеталей = Пакет.Состав.Добавить(АдресДеталей);
+	ЭлементДеталей.Наименование = "Детализация";
+
+	Попытка
+		Пакет.Записать(ИмяФайла, ТипФайлаПакетаОтображаемыхДокументов.XLSX);
+	Исключение
+		Для Каждого Адрес Из АдресаХранилища Цикл
+			УдалитьИзВременногоХранилища(Адрес);
+		КонецЦикла;
+		ВызватьИсключение;
+	КонецПопытки;
+
+	Для Каждого Адрес Из АдресаХранилища Цикл
+		УдалитьИзВременногоХранилища(Адрес);
+	КонецЦикла;
+
+КонецПроцедуры
+```
