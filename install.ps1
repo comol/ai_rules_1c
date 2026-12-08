@@ -2334,9 +2334,6 @@ function Resolve-CopyToPath {
     return $p
 }
 
-# The skill name a command gets under `commands.mode: skill` (Codex). A command
-# named like a source skill (`caveman`) cannot share that skill's directory,
-# so it is installed as `<name>-command`; every other command keeps its name.
 # Places one command file through the adapter `commands` section. Shared by
 # the core content/commands loop and by optional packs that ship commands, so
 # a pack command gets the same per-tool shape (Codex skill, Claude Code
@@ -2385,6 +2382,9 @@ function Invoke-PlaceCommandFile {
     }
 }
 
+# The skill name a command gets under `commands.mode: skill` (Codex). A command
+# named like a source skill (`caveman`) cannot share that skill's directory,
+# so it is installed as `<name>-command`; every other command keeps its name.
 function Get-CommandSkillName {
     param(
         [string]$SourceRoot,

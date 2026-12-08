@@ -32,7 +32,7 @@
     {
       "id": "1c-analyst",
       "title": "Режим аналитика 1С (интервью, процессы, ТЗ, инструкции, приёмка)",
-      "description": "Analyst role contract, /interview /process /tz /manual /acceptance /humanize /export-doc, templates, read-only metadata checks, diagram-design and humanizer-ru (MIT).",
+      "description": "Analyst role contract, /analyst-init /interview /process /tz /manual /acceptance /humanize /export-doc, templates, read-only metadata checks, diagram-design and humanizer-ru (MIT).",
       "rules": ["rules/analyst-contract.md"],
       "commands": [
         "commands/analyst-init.md",
