@@ -2885,9 +2885,9 @@ function Resolve-AgentModelSlug {
     if ($s -match 'gpt6' -or $s -match 'astra') { return 'gpt6' }
     # One shared profile for DeepSeek V4, GLM 5 and Qwen 3.6+ / Qwen4. A bare
     # family name means the current line; explicit older versions stay unmapped.
-    if ($s -match 'deepseek' -and $s -notmatch 'deepseek(v[123]|r1)') { return 'deepseekglmqwen' }
+    if ($s -match 'deepseek' -and $s -notmatch 'deepseek(v?[123]|r1|coder)') { return 'deepseekglmqwen' }
     if ($s -match 'glm' -and $s -notmatch 'glm[1-4]') { return 'deepseekglmqwen' }
-    if ($s -match 'qwen(4|3[6-9](?!b))' -or $s -match 'qwen$' -or $s -match 'qwenlatest') { return 'deepseekglmqwen' }
+    if ($s -match 'qwen(4(?!b)|3[6-9](?!b))' -or $s -match 'qwen$' -or $s -match 'qwenlatest') { return 'deepseekglmqwen' }
     return ''
 }
 
