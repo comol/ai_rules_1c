@@ -41,7 +41,7 @@ Consumed by the triage and debugging rules at task time. All are **Defaulted** �
 | `{VERIFICATION_DEPTH}` | SDLC QA profile: `lite` \| `standard` \| `full`. Selects the Gates 1–3 set for every task path; the semantics live only in `verification-policy.md → "Verification depth levels"`. Set by `/sdlc`; `/litemode` remains a compatibility alias. Every depth preserves `UI_TESTING`. | Defaulted | Empty / invalid = `standard` |
 | `{CAVEMAN}` | `caveman` style auto-activation (`content/skills/caveman/SKILL.md`): `auto` \| `on` \| `off` (details below) | Defaulted | Empty / invalid = `auto` |
 | `{METADATA_PREVIEW}` | Wrapper `-Preview` on `Invoke-1CEdit.ps1` before a metadata write: `auto` \| `on` \| `off` (toggled by `/previewmode`; canon — `content/skills/1c-metadata-manage/docs/edit-preview.md → When preview runs`; never relaxes native `-DryRun` / `-Force` on deletions) | Defaulted | Empty / invalid = `auto` — preview only a `-Force` re-compile replacing an existing artifact whole |
-| `{AGENT_MODEL}` | Fallback and off switch of the active-model profile layer (`AGENTS.md → Active model adaptation`, `model-adaptation.md → Selecting the profile`): `opus5` \| `sonnet5` \| `fable5` \| `gpt56` \| `gpt6` \| `off`. Read at task time; edited by `/rulesmodel`. | Defaulted | Empty / unrecognised = profile by self-knowledge, or base ruleset |
+| `{AGENT_MODEL}` | Fallback and off switch of the active-model profile layer (`AGENTS.md → Active model adaptation`, `model-adaptation.md → Selecting the profile`): `opus5` \| `sonnet5` \| `fable5` \| `gpt56` \| `gpt6` \| `deepseekglmqwen` \| `off`. Read at task time; edited by `/rulesmodel`. | Defaulted | Empty / unrecognised = profile by self-knowledge, or base ruleset |
 
 ### `CAVEMAN` — caveman auto-activation
 

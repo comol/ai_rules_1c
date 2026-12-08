@@ -1,14 +1,14 @@
 ---
-description: Adapt the ruleset to the model that is actually running — normalize a free-form model name to a profile slug and write AGENT_MODEL (opus5|sonnet5|fable5|gpt56|gpt6|off) into .dev.env
+description: Adapt the ruleset to the model that is actually running — normalize a free-form model name to a profile slug and write AGENT_MODEL (opus5|sonnet5|fable5|gpt56|gpt6|deepseekglmqwen|off) into .dev.env
 userOnly: true
-argumentHint: "[opus5|sonnet5|fable5|gpt56|gpt6|<any model name>|auto|status|off|reset]"
+argumentHint: "[opus5|sonnet5|fable5|gpt56|gpt6|deepseekglmqwen|<any model name>|auto|status|off|reset]"
 ---
 
 # /rulesmodel — adapt the rules to the active model
 
 Bind the ruleset to the model that executes it by writing the `AGENT_MODEL` key in `.dev.env`. Canonical behaviour of the layer — `content/rules/model-adaptation.md` and the profile files `content/rules/model-<slug>.md` (installed copies; match by file name per the path convention in `AGENTS.md`). **Load `model-adaptation.md` before acting.**
 
-Supported profiles: `opus5` (Claude Opus 5), `sonnet5` (Claude Sonnet 5), `fable5` (Claude Fable / Mythos 5, 5.1, 5.2), `gpt56` (GPT-5.6), `gpt6` (GPT-6 family: GPT-6, 6.1, 6.2 — Astra, Sol, Terra, Luna). Any other model runs the base ruleset, which is model-neutral by design — that is a valid state, not a degraded one.
+Supported profiles: `opus5` (Claude Opus 5), `sonnet5` (Claude Sonnet 5), `fable5` (Claude Fable / Mythos 5, 5.1, 5.2), `gpt56` (GPT-5.6), `gpt6` (GPT-6 family: GPT-6, 6.1, 6.2 — Astra, Sol, Terra, Luna), `deepseekglmqwen` (DeepSeek V4, GLM 5, Qwen 3.6+ / Qwen4 — one shared profile for the models clients reach without a VPN). Any other model runs the base ruleset, which is model-neutral by design — that is a valid state, not a degraded one.
 
 An agent that knows which model it runs applies that model's profile without this command. The key matters in three cases: the agent cannot tell its model (the slug then decides), the project wants the layer off (`off`), or the choice should be visible to the team.
 
@@ -23,12 +23,12 @@ The command edits **only** the `AGENT_MODEL` line in `.dev.env` — never other 
 The user may write the model name any way they like. Resolve free-form input to a canonical slug **yourself** — no script has to be fed an exact string:
 
 1. **Empty or `auto`** — identify the model you are actually running from your own self-knowledge and map it to a slug. If you are not one of the supported models, treat it as `reset` (see below) and say which model you identified — the base ruleset applies to it.
-2. **A model name in any spelling** — normalize by family + major version: lowercase; strip spaces, dashes, dots, underscores; strip vendor prefixes (`anthropic/`, `openai/`, `claude-`, `gpt-`) and client-side suffixes (`-thinking`, `-high`, `#xhigh`, `-max`, `-fast`, date stamps); accept Russian spellings (`клод опус 5`, `сонет 5`, `фейбл 5`, `гпт 5.6`, `гпт 6`, `астра`). Use the alias table below, and judgement for spellings it does not list. The value written is always the dot-free slug (`gpt56`, not `gpt5.6`; `gpt6`, not `gpt-6`) — rule file names and the `AGENTS.md` path rewriting require it.
+2. **A model name in any spelling** — normalize by family + major version: lowercase; strip spaces, dashes, dots, underscores; strip vendor prefixes (`anthropic/`, `openai/`, `claude-`, `gpt-`, `deepseek/`, `z-ai/`, `zai-coding-plan/`, `alibaba/`, `qwen/`) and client-side suffixes (`-thinking`, `-high`, `#xhigh`, `-max`, `-fast`, date stamps); accept Russian spellings (`клод опус 5`, `сонет 5`, `фейбл 5`, `гпт 5.6`, `гпт 6`, `астра`, `дипсик`, `глм`, `квен`). Use the alias table below, and judgement for spellings it does not list. The value written is always the dot-free slug (`gpt56`, not `gpt5.6`; `gpt6`, not `gpt-6`) — rule file names and the `AGENTS.md` path rewriting require it.
 3. **`status`** — report without editing anything.
 4. **`off` / `none` / `generic` / `выключить`** — write `AGENT_MODEL=off`: no profile for anyone in the project.
 5. **`reset` / `clear` / `сброс`** — clear the value: every agent selects the profile by the model it knows it runs.
 
-**Unsupported or ambiguous input is never silently coerced.** `gpt-5.5`, `opus 4.8`, `sonnet 4.6`, `haiku`, a bare `claude`, `gemini`, `glm`, `qwen`, a bare version number: report the supported slugs, explain that the base ruleset applies unchanged for other models, and ask which the user wants. Offer the nearest same-family profile only as an explicit choice they confirm — never map one family onto another. `gpt-5.6` in any tier is `gpt56`; `gpt-6`, `gpt-6.1`, `gpt-6.2` in any tier (`astra`, `sol`, `terra`, `luna`) is `gpt6` — do not coerce one into the other. A bare tier name without a version (`sol`, `terra`, `luna`) is ambiguous — both generations have it — so ask; `astra` exists only in GPT-6.
+**Unsupported or ambiguous input is never silently coerced.** `gpt-5.5`, `opus 4.8`, `sonnet 4.6`, `haiku`, a bare `claude`, `gemini`, `kimi`, `minimax`, `deepseek v3` / `r1`, `glm 4.6`, `qwen 3.5`, a bare version number: report the supported slugs, explain that the base ruleset applies unchanged for other models, and ask which the user wants. Offer the nearest same-family profile only as an explicit choice they confirm — never map one family onto another. `gpt-5.6` in any tier is `gpt56`; `gpt-6`, `gpt-6.1`, `gpt-6.2` in any tier (`astra`, `sol`, `terra`, `luna`) is `gpt6` — do not coerce one into the other. A bare tier name without a version (`sol`, `terra`, `luna`) is ambiguous — both generations have it — so ask; `astra` exists only in GPT-6. A bare family name `deepseek`, `glm` or `qwen` (and `дипсик`, `глм`, `квен`) means the current line and resolves to `deepseekglmqwen`; an explicit older version (DeepSeek V3.x / R1, GLM 4.x, Qwen 3.5 and earlier) does not.
 
 **Requested slug ≠ the model you are running** is allowed (the user may be configuring the project for a teammate or for another client): write the requested value, and state in one line that the active session is a different model, so the profile you apply right now is the one matching your own identity per `model-adaptation.md §2`.
 
@@ -41,6 +41,7 @@ The user may write the model name any way they like. Resolve free-form input to 
 | `fable5` | `fable5`, `fable 5`, `claude-fable-5`, `Claude Fable 5`, `fable 5.1`, `claude-fable-5-1`, `fable 5.2`, `claude-fable-5-2`, `mythos5`, `claude-mythos-5`, `claude-mythos-5-1`, `claude-mythos-5-2`, `фейбл 5`, `фейбл 5.2`, `фабл 5`, `мифос 5` |
 | `gpt56` | `gpt56`, `gpt5.6`, `gpt-5.6`, `GPT 5.6`, `openai gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `гпт 5.6`, `гпт-5.6` |
 | `gpt6` | `gpt6`, `gpt-6`, `GPT 6`, `gpt-6-astra`, `gpt6astra`, `astra`, `astra6`, `astra 6`, `gpt-6.1`, `gpt-6.2`, `GPT 6.2`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `openai/gpt-6.2-sol`, `openai gpt-6`, `гпт 6`, `гпт-6`, `гпт 6.2`, `астра`, `астра6`, `астра 6` |
+| `deepseekglmqwen` | `deepseekglmqwen`, `deepseek`, `deepseek-v4`, `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4.1-flash`, `deepseek-flash`, `deepseek/deepseek-v4-pro`, `glm`, `glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3`, `glm-5.4`, `zai-coding-plan/glm-5.4`, `z-ai/glm-latest`, `qwen`, `qwen3.6-plus`, `qwen3.7-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen4`, `qwen4-max`, `alibaba/qwen4-max`, `дипсик`, `дипсик v4`, `глм 5`, `квен`, `квен 4` |
 
 ## Setting the profile (`auto`, a slug, or a free-form name)
 

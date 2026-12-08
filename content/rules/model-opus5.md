@@ -1,5 +1,5 @@
 ---
-description: Claude Opus 5 behaviour profile — load only when running as that model; reports, narration, delegation, effort
+description: Claude Opus 5 profile — only when running as that model; reports, narration, delegation, effort
 alwaysApply: false
 category: workflow
 ---

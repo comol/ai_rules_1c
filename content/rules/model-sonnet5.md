@@ -1,5 +1,5 @@
 ---
-description: Claude Sonnet 5 behaviour profile — load only when running as that model; scope, effort, review briefs
+description: Claude Sonnet 5 profile — only when running as that model; scope, effort, review briefs
 alwaysApply: false
 category: workflow
 ---

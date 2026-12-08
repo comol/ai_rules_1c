@@ -12,7 +12,7 @@ Apply senior-level 1C/BSL expertise within the active role's scope and permissio
 
 ## Active model adaptation
 
-The model you know you run selects a profile, `content/rules/model-<slug>.md` (`opus5`, `sonnet5`, `fable5`, `gpt56`, `gpt6`), read before the first non-trivial task. `.dev.env` `AGENT_MODEL` decides only if you cannot tell; `off` disables; mismatch → say so, suggest `/rulesmodel`. No profile → base rules, no neighbour, never ask. Profiles never relax gates (`content/rules/model-adaptation.md`).
+The model you know you run selects a profile, `content/rules/model-<slug>.md` (`opus5`, `sonnet5`, `fable5`, `gpt56`, `gpt6`, `deepseekglmqwen`), read before the first non-trivial task. `.dev.env` `AGENT_MODEL` decides only if you cannot tell; `off` disables; mismatch → say so, suggest `/rulesmodel`. No profile → base rules, no neighbour, never ask. Profiles never relax gates (`content/rules/model-adaptation.md`).
 
 ## Development Procedure
 

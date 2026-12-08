@@ -2851,6 +2851,7 @@ $script:AgentModelProfiles = [ordered]@{
     fable5  = 'Claude Fable 5 / Mythos 5'
     gpt56   = 'GPT-5.6'
     gpt6    = 'GPT-6 (Astra, Sol, Terra, Luna)'
+    deepseekglmqwen = 'DeepSeek V4 / GLM 5 / Qwen 3.6+ (без VPN)'
 }
 
 function Resolve-AgentModelSlug {
@@ -2863,7 +2864,8 @@ function Resolve-AgentModelSlug {
     # Russian spellings first (before punctuation is stripped).
     $s = $s -replace 'клод', 'claude' -replace 'опус', 'opus' -replace 'соннет', 'sonnet' `
             -replace 'сонет', 'sonnet' -replace 'фейбл', 'fable' -replace 'фабл', 'fable' `
-            -replace 'мифос', 'mythos' -replace 'астра', 'astra' -replace 'гпт', 'gpt' -replace 'опенаи', 'openai'
+            -replace 'мифос', 'mythos' -replace 'астра', 'astra' -replace 'гпт', 'gpt' -replace 'опенаи', 'openai' `
+            -replace 'дипсик', 'deepseek' -replace 'глм', 'glm' -replace 'квен', 'qwen'
     # Drop everything that is not a letter or a digit: spaces, dashes, dots,
     # underscores, slashes, '#'. This also collapses provider prefixes and
     # client-side variants into the same string ("anthropic/claude-opus-5#xhigh"
@@ -2881,6 +2883,11 @@ function Resolve-AgentModelSlug {
     if ($s -match 'sonnet5') { return 'sonnet5' }
     if ($s -match 'gpt56') { return 'gpt56' }
     if ($s -match 'gpt6' -or $s -match 'astra') { return 'gpt6' }
+    # One shared profile for DeepSeek V4, GLM 5 and Qwen 3.6+ / Qwen4. A bare
+    # family name means the current line; explicit older versions stay unmapped.
+    if ($s -match 'deepseek' -and $s -notmatch 'deepseek(v[123]|r1)') { return 'deepseekglmqwen' }
+    if ($s -match 'glm' -and $s -notmatch 'glm[1-4]') { return 'deepseekglmqwen' }
+    if ($s -match 'qwen(4|3[6-9](?!b))' -or $s -match 'qwen$' -or $s -match 'qwenlatest') { return 'deepseekglmqwen' }
     return ''
 }
 
@@ -2894,16 +2901,18 @@ function Read-AgentModelChoice {
     Write-Info '    [3] Claude Fable 5 / Mythos 5   (fable5)'
     Write-Info '    [4] GPT-5.6                     (gpt56)'
     Write-Info '    [5] GPT-6 / 6.1 / 6.2           (gpt6: Astra, Sol, Terra, Luna)'
-    Write-Info '    [6] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
-    Write-Info '    [7] ввести название модели самому (в любом написании)'
-    $choice = Read-Required '  Выбор модели головного агента' '6'
+    Write-Info '    [6] DeepSeek / GLM / Qwen       (deepseekglmqwen: модели без VPN)'
+    Write-Info '    [7] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
+    Write-Info '    [8] ввести название модели самому (в любом написании)'
+    $choice = Read-Required '  Выбор модели головного агента' '7'
     switch ($choice) {
         '1' { return 'opus5' }
         '2' { return 'sonnet5' }
         '3' { return 'fable5' }
         '4' { return 'gpt56' }
         '5' { return 'gpt6' }
-        '7' {
+        '6' { return 'deepseekglmqwen' }
+        '8' {
             $raw = Read-Required '  Название модели (Enter — не задавать)' ''
             $slug = Resolve-AgentModelSlug -Raw $raw
             if (-not $slug -and $raw) {
@@ -5966,7 +5975,8 @@ function Write-RulesModelAnnouncement {
     Write-Info "/rulesmodel <модель> в чате AI-клиента (название — в любом написании; /rulesmodel auto — определить"
     Write-Info "текущую модель, /rulesmodel off — выключить профили)."
     Write-Info "Поддерживаемые профили: opus5 (Claude Opus 5), sonnet5 (Claude Sonnet 5), fable5 (Claude Fable 5),"
-    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6, 6.1, 6.2: Astra, Sol, Terra, Luna). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
+    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6, 6.1, 6.2: Astra, Sol, Terra, Luna), deepseekglmqwen (DeepSeek V4, GLM 5, Qwen 3.6+ —"
+    Write-Info "модели без VPN). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
     Write-Info "перерендер и перезапуск клиента не нужны. Профиль настраивает только стиль и инициативу (длина"
     Write-Info "отчётов, нарратив, делегирование, лишние самопроверки) и не ослабляет обязательные проверки."
     if ($current) {
