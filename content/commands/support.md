@@ -1,11 +1,11 @@
 ---
-description: Send a problem report about a 1C MCP server or about the 1c-rules ruleset to the support service (Yandex Cloud Function -> Yandex Database)
+description: Send a problem report about a 1C MCP server or about the 1c-rules ruleset to the support service over HTTPS
 argumentHint: "[mcp|rules] <краткое описание проблемы>"
 ---
 
 # /support — report a problem with MCP or with the rules
 
-The command sends a ticket to the support service: **Yandex Cloud Function → Yandex Database**. A new ticket is created with status **`новый`**; the operator handles it and moves it to **`закрыт`**, attaching an answer when needed. The status of your own tickets — `/supportstatus`.
+The command sends a ticket to the support service (`SUPPORT_API_URL`) **over HTTPS only**. A new ticket is created with status **`новый`**; the operator handles it and moves it to **`закрыт`**, attaching an answer when needed. The status of your own tickets — `/supportstatus`.
 
 The full contract of the channel (preconditions, what may and may not be sent, the rules for model-initiated tickets) — `content/rules/support-feedback.md`. This file is the procedure.
 
@@ -17,15 +17,18 @@ Read `.dev.env` at the project root. A ticket is sent **only** when **both** par
 |---|---|
 | `SUPPORT_KEY` | shared support key; ships with the MCP distribution (`config.env` from `MCP_Distr`) |
 | `SUPPORT_EMAIL` | working e-mail of the ticket author; the operator answers to it |
-| `SUPPORT_API_URL` | service endpoint (Defaulted) |
+| `SUPPORT_API_URL` | service endpoint (Defaulted); `https://` only, `http://` only for a loopback test instance |
 
 Parameters, classes and defaults — `content/rules/dev-standards-env-process.md`; Defaulted keys are never asked for.
+
+The key and the ticket never travel over plain HTTP: a non-loopback `http://` endpoint is a stop, not a reason to send anyway (the guard in Step 5).
 
 If `SUPPORT_KEY` **or** `SUPPORT_EMAIL` is empty — **send nothing**. Answer with one message saying what is missing and where to get it:
 
 > Обращение не отправлено: в `.dev.env` не заполнен `<SUPPORT_KEY|SUPPORT_EMAIL|оба>`.
-> `SUPPORT_KEY` и `SUPPORT_API_URL` лежат в `config.env` дистрибутива MCP (по умолчанию
+> `SUPPORT_KEY` лежит в `config.env` дистрибутива MCP (по умолчанию
 > `C:\Work\MCP_Distr\config.env`, раздел 6), перенос описан в `INSTALL.md` → ШАГ 6.
+> `SUPPORT_API_URL` оставьте пустым — по умолчанию используется HTTPS-адрес сервиса.
 > `SUPPORT_EMAIL` — ваш рабочий e-mail, укажите его сами. Свежий дистрибутив с ключом —
 > личный кабинет https://vibecoding1c.ru/.
 
@@ -133,9 +136,21 @@ Get-Content '.dev.env' | ForEach-Object {
     if ($_ -match '^\s*([A-Z_]+)\s*=(.*)$') { $devEnv[$Matches[1]] = $Matches[2].Trim() }
 }
 $key = $devEnv['SUPPORT_KEY']
-$api = $devEnv['SUPPORT_API_URL']
-if (-not $api) { $api = 'http://104.249.10.238:18082' }
+$api = "$($devEnv['SUPPORT_API_URL'])".TrimEnd('/')
+# Empty or the retired plain-HTTP default (older MCP config.env) -> the HTTPS default
+if (-not $api -or $api -eq 'http://104.249.10.238:18082') { $api = 'https://tickets.104-249-10-238.sslip.io:9444' }
 if (-not $key -or -not $devEnv['SUPPORT_EMAIL']) { throw 'SUPPORT_KEY / SUPPORT_EMAIL are empty in .dev.env' }
+# The key never travels over plain HTTP; http:// is allowed only for a loopback test instance
+$u = $null
+if (-not [Uri]::TryCreate($api, [UriKind]::Absolute, [ref]$u) -or
+    -not ($u.Scheme -eq 'https' -or ($u.Scheme -eq 'http' -and $u.IsLoopback))) {
+    throw 'SUPPORT_API_URL must be https:// (http:// only for localhost); nothing was sent'
+}
+$api = $u.AbsoluteUri.TrimEnd('/')   # send exactly to the address that passed the check
+# Windows PowerShell 5.1 on .NET < 4.7 pins SSL3/TLS 1.0; add TLS 1.2 there, keep SystemDefault (0) as is
+if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
 
 $file = Join-Path $env:TEMP 'support-ticket.json'
 $resp = Invoke-RestMethod -Uri "$api/api/tickets" -Method Post `
@@ -159,6 +174,7 @@ Errors:
 | `400 email_required` | `SUPPORT_EMAIL` is empty or does not look like an address | fix `.dev.env` |
 | `400 field_too_long` | a field limit was exceeded | shorten the text / drop the listing |
 | `400 invalid_kind` / `invalid_channel` | invalid value | `kind` — `mcp`/`rules`/`other`, `channel` — `stable` |
+| `SUPPORT_API_URL must be https://` | `.dev.env` names a non-HTTPS endpoint; nothing left the machine | clear `SUPPORT_API_URL` (the default is HTTPS) or set the `https://` address of your own instance; never retry over `http://` |
 | network unavailable | no internet or the service is down | keep the ready ticket text in the answer to the user so it is not lost, and offer to retry later |
 
 Never print `SUPPORT_KEY` into chat, into a log, or into the ticket text.
