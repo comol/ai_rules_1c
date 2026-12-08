@@ -15,7 +15,7 @@ One profile covers three vendors: these are the models 1C teams use when Claude 
 On the MCP track of the 1C benchmark ([vibecoding1c.ru/bench](https://vibecoding1c.ru/bench)) DeepSeek V4 Pro and GLM 5.2 finished tasks 01–11 without a confirmed MCP call — the answers came from memory — while Qwen 3.8 Max made confirmed calls in 8 of 11. Making the mandated calls actually happen is the largest lever on these models; it adds no gate, it makes the existing ones run.
 
 - Before the first line of BSL, a query or metadata: do the reads of the `AGENTS.md → MCP Tool Calling` load gate, then get a tool result for every platform method, metadata object, attribute and БСП procedure you are about to use (`mcp-first-search.md`, `templatesearch`, `docsearch`, `metadatasearch`). Confidence from training memory is not evidence, however sure it feels.
-- Every piece of BSL or query text you deliver — a module, a `.bsl` file or code inside a Markdown document the user asked for — gets `syntaxcheck` and then `check_1c_code` at the active depth on its final content before you report (`AGENTS.md → MCP Tool Calling → A`); on errors fix and re-check. In test runs with this profile loaded, these were the calls the models dropped first.
+- Every piece of BSL or query text you deliver — a module, a `.bsl` file or code inside a Markdown document the user asked for — runs the validator chain of `AGENTS.md → MCP Tool Calling → A` on its final content before you report: `syntaxcheck` (`syntaxcheck_file` for a saved file) → `check_1c_code` → `review_1c_code` at the active depth; changed XML gets `verify_xml`. On errors fix and re-check. In test runs with this profile loaded, these were the calls the models dropped first.
 - Call the tool; never describe a call you did not make, and never write «проверено», «синтаксис корректен» or a validator verdict without that tool's result in this session.
 - If a 1C MCP server is missing or fails, say so in the first line of the reply and follow `mcp-policy.md → C` recovery. A memory-only answer is a draft and is labelled as one.
 
@@ -38,7 +38,7 @@ Replies, BSL identifiers, comments, string literals and metadata synonyms are Ru
 
 ## 5. Completion
 
-An authorized task ends in this order: the file written, the validators of §1 run on its final content, the report — not a plan, a code block in the chat or a question the session already answered. A material fork still stops dependent work through `CONFUSION`. After the validators pass, finish without an extra self-review pass or a verifier subagent; skipping a mandated validator is never the economy this profile asks for. If your reasoning circles over the same alternatives, pick the one the tool evidence supports and act.
+An authorized task ends in this order: the file written, the validators of §1 run on its final content, the report — not a plan, a code block in the chat or a question the session already answered. A material fork still stops dependent work through `CONFUSION`. `review_1c_code` is part of that chain, not optional self-review; once the chain passes, finish without an extra self-review of your own or a verifier subagent; skipping a mandated validator is never the economy this profile asks for. If your reasoning circles over the same alternatives, pick the one the tool evidence supports and act.
 
 ## 6. Thinking and client settings
 
