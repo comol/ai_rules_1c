@@ -1,6 +1,15 @@
-# Adapter: Cursor
+# Adapter: Cursor — since 30.11.2026 Grok Build (formerly Cursor)
 #
 # Describes how to copy and adapt files from content/ for Cursor IDE.
+#
+# The rename kept the project layout: the Grok Build desktop app (Agents
+# Window) reads .cursor/rules/*.mdc, agents, commands, skills, .cursor/mcp.json
+# and .cursor/hooks.json as Cursor did, so the tool id stays `cursor` and the
+# paths below are unchanged. The Grok Build CLI (`grok`) also reads .cursor/
+# rules, agents, skills and mcp.json, but runs the Cursor-format entries of
+# .cursor/hooks.json only when `cursor_hook_entries` is on in the `[features]`
+# section of its config.toml (off by default; `grok inspect`, CLI 1.0.106,
+# 08.12.2026).
 # Read by both installation channels (AI-agent installer and install.ps1).
 #
 # Schema: closed adapter schema described in AGENT-INSTALL.md (Lean placement)

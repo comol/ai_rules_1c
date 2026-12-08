@@ -145,6 +145,15 @@ try {
     Assert-ForeignHooks 'init'
     Invoke-Installer $Project @('update')
     Assert-ForeignHooks 'update'
+    $codexHooks = Read-Json (Join-Path $Project '.codex/hooks.json')
+    $ownHandlers = @(foreach ($eventProp in $codexHooks.hooks.PSObject.Properties) {
+        foreach ($handler in @($eventProp.Value | ForEach-Object { @($_.hooks) })) {
+            if ([string]$handler.command -match 'agent-guard\.mjs') { [pscustomobject]@{ Event = $eventProp.Name; OnFailure = $handler.onFailure } }
+        }
+    })
+    Assert-True (@($ownHandlers | Where-Object { $_.Event -eq 'PreToolUse' -and $_.OnFailure -eq 'block' }).Count -eq 1) 'Codex guard PreToolUse is not onFailure:block after update'
+    Assert-True (@($ownHandlers | Where-Object { $_.Event -ne 'PreToolUse' -and $null -ne $_.OnFailure }).Count -eq 0) 'Codex onFailure leaked outside the guard PreToolUse'
+    Pass 'Codex guard PreToolUse blocks on hook failure; PostToolUse and Stop keep the default'
 
     $generator = Join-Path $Project 'native-generator.ps1'
     Write-Fixture $generator @'

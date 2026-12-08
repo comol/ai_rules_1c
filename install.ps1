@@ -2699,24 +2699,26 @@ $script:ModelTierKeys = [ordered]@{ coding = 'SUBAGENT_MODEL_CODING'; analysis =
 $script:ModelTierValues = $null
 
 # Recommended model profiles derived from the 1C benchmark
-# (https://onec-llm-bench.lovable.app/). Slugs are Cursor model ids; on other
-# AI clients pick the "custom" option and enter the client's own slug.
+# (https://vibecoding1c.ru/bench, results of 07.12.2026). Slugs are Grok Build
+# (formerly Cursor) model ids as listed by its model picker / `agent models`
+# on 08.12.2026; on other AI clients pick the "custom" option and enter the
+# client's own slug.
 $script:SubagentModelProfiles = [ordered]@{
-    balanced = [ordered]@{ coding = 'gpt-5.6-sol-max';               analysis = 'glm-5.2-max';     light = 'composer-2.5-fast' }
-    economy  = [ordered]@{ coding = 'glm-5.2-max';                   analysis = 'glm-5.2-max';     light = 'composer-2.5-fast' }
-    quality  = [ordered]@{ coding = 'claude-opus-4-8-thinking-high'; analysis = 'gpt-5.6-sol-max'; light = 'cursor-grok-4.5-high-fast' }
+    balanced = [ordered]@{ coding = 'grok-4.7-high';                analysis = 'deepseek-v41-flash-1017-max'; light = 'composer-2.5-fast' }
+    economy  = [ordered]@{ coding = 'deepseek-v41-flash-1017-max';  analysis = 'deepseek-v41-flash-1017-max'; light = 'composer-2.5-fast' }
+    quality  = [ordered]@{ coding = 'claude-opus-5-5-high';         analysis = 'gpt-6.2-astra-high';          light = 'grok-4.7-high-fast' }
 }
 
 function Read-SubagentModelProfile {
     # Interactive picker for subagent model tiers. Offers benchmark-based
-    # profiles (onec-llm-bench.lovable.app) with a recommended default, an
+    # profiles (vibecoding1c.ru/bench) with a recommended default, an
     # "inherit from parent" option, and a per-tier custom entry. Returns an
     # ordered hashtable tier -> model ('' = inherit / AI client default).
     $b = $script:SubagentModelProfiles['balanced']
     $e = $script:SubagentModelProfiles['economy']
     $q = $script:SubagentModelProfiles['quality']
     Write-Info ''
-    Write-Info '  Модели субагентов — рекомендации по бенчу onec-llm-bench.lovable.app (слаги для Cursor):'
+    Write-Info '  Модели субагентов — рекомендации по бенчу https://vibecoding1c.ru/bench (слаги для Grok Build, бывший Cursor):'
     Write-Info "    [1] Сбалансированный (реком.): coding=$($b.coding), analysis=$($b.analysis), light=$($b.light)"
     Write-Info "    [2] Экономия: coding/analysis=$($e.coding), light=$($e.light)"
     Write-Info "    [3] Качество: coding=$($q.coding), analysis=$($q.analysis), light=$($q.light)"
@@ -2800,7 +2802,7 @@ $script:AgentModelProfiles = [ordered]@{
     sonnet5 = 'Claude Sonnet 5'
     fable5  = 'Claude Fable 5 / Mythos 5'
     gpt56   = 'GPT-5.6'
-    gpt6    = 'GPT-6 Astra'
+    gpt6    = 'GPT-6 (Astra, Sol, Terra, Luna)'
 }
 
 function Resolve-AgentModelSlug {
@@ -2843,7 +2845,7 @@ function Read-AgentModelChoice {
     Write-Info '    [2] Claude Sonnet 5             (sonnet5)'
     Write-Info '    [3] Claude Fable 5 / Mythos 5   (fable5)'
     Write-Info '    [4] GPT-5.6                     (gpt56)'
-    Write-Info '    [5] GPT-6 Astra                 (gpt6)'
+    Write-Info '    [5] GPT-6 / 6.1 / 6.2           (gpt6: Astra, Sol, Terra, Luna)'
     Write-Info '    [6] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
     Write-Info '    [7] ввести название модели самому (в любом написании)'
     $choice = Read-Required '  Выбор модели головного агента' '6'
@@ -5630,7 +5632,12 @@ function Add-HookCommandsToConfig {
         return
     }
     foreach ($name in @('PreToolUse', 'PostToolUse', 'Stop')) {
-        $group = [ordered]@{ hooks = @([ordered]@{ type = 'command'; command = $Command; timeout = 30 }) }
+        $handler = [ordered]@{ type = 'command'; command = $Command; timeout = 30 }
+        # Codex 0.173+: when the guard itself fails (crash, timeout, unusable
+        # output) the tool call is blocked instead of let through. Older Codex
+        # ignores the unknown key.
+        if ($Tool -eq 'codex' -and $name -eq 'PreToolUse') { $handler['onFailure'] = 'block' }
+        $group = [ordered]@{ hooks = @($handler) }
         $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $group
     }
 }
@@ -5715,6 +5722,7 @@ function Invoke-HooksPhase {
     }
     $Manifest['hooks'] = $hookState
     if ($selected -contains 'codex') { Write-Info '  Codex: откройте /hooks и доверьте новые команды ai_rules_1c; это обязательная защита самого Codex.' }
+    if ($selected -contains 'cursor') { Write-Info '  Grok Build (бывший Cursor): хуки работают в приложении; CLI grok запускает их, только если в разделе [features] его config.toml включён cursor_hook_entries.' }
 }
 
 function Remove-HookState {
@@ -5930,7 +5938,7 @@ function Write-RulesModelAnnouncement {
     Write-Info "/rulesmodel <модель> в чате AI-клиента (название — в любом написании; /rulesmodel auto — определить"
     Write-Info "текущую модель, /rulesmodel off — выключить профили)."
     Write-Info "Поддерживаемые профили: opus5 (Claude Opus 5), sonnet5 (Claude Sonnet 5), fable5 (Claude Fable 5),"
-    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6 Astra). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
+    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6, 6.1, 6.2: Astra, Sol, Terra, Luna). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
     Write-Info "перерендер и перезапуск клиента не нужны. Профиль настраивает только стиль и инициативу (длина"
     Write-Info "отчётов, нарратив, делегирование, лишние самопроверки) и не ослабляет обязательные проверки."
     if ($current) {

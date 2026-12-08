@@ -1,12 +1,12 @@
 ---
-description: "1C:Enterprise 8.3 and 8.5 versions, XML dump formats 2.13-2.22, and compatibility-mode reasoning (CompatibilityMode, Extension, Interface). Load on version-sensitive work."
+description: "1C:Enterprise 8.3 and 8.5 versions, XML dump formats 2.13-2.22, compatibility modes (CompatibilityMode, Extension, Interface), 8.5.4 extension features. Load on version-sensitive work."
 alwaysApply: false
 category: development
 ---
 
 # Platform Versions (8.3 / 8.5) and Compatibility Modes
 
-Load when a task depends on platform version behavior (`PLATFORM_VERSION`, 8.3.x vs 8.5.x), XML dump format versions (`2.13`–`2.22`), or configuration / extension / interface compatibility modes.
+Load when a task depends on platform version behavior (`PLATFORM_VERSION`, 8.3.x vs 8.5.x), XML dump format versions (`2.13`–`2.22`), or configuration / extension / interface compatibility modes, and before using a capability that platform 8.5.4 added to extensions.
 
 ## XML Dump Format Preservation (8.3.x and 8.5.x)
 
@@ -31,6 +31,22 @@ Never conflate these three properties:
 | `CompatibilityMode` | Configuration runtime behavior, APIs, metadata and persisted behavior | `DontUse` → runtime platform line; `VersionX` → `X` |
 | `ConfigurationExtensionCompatibilityMode` | Extension capabilities and extension-specific behavior | Normalize its own literal; code living in an extension does **not** make this property replace `CompatibilityMode` for general configuration behavior |
 | `InterfaceCompatibilityMode` | Client UI / interface behavior | Interpret the exact enum literal from target-platform documentation; do not apply the `DontUse`/`VersionX` formula |
+
+## Platform 8.5.4 Extension Capabilities
+
+Platform 8.5.4 (build 8.5.4.2072, released 25.11.2026; 1C info release <https://1c.ru/news/info.jsp?id=35185>) added these extension capabilities; earlier versions do not offer them.
+
+| Capability | What 8.5.4 allows |
+|---|---|
+| Extension objects in external reports and data processors | In Designer an external report or data processor can use extension objects: they are available in the query builder, in DCS and in dynamic lists |
+| Common module with both `Глобальный` and `Серверный` | An extension can borrow such a module and create its own with both properties set |
+| Soft application after an error | Three extension properties keep the extension in use when: a controlled-property check fails («Действие при проверке свойств расширением»); a form or template modification fails («Действие при ошибке изменения расширением конфигурации»); a borrowed object is missing from the base configuration («Действие при отсутствии объекта в конфигурации») |
+| Disabling an extension from the command line | An extension can be disabled for one session through a startup command-line parameter |
+
+- **Gate on the runtime.** Use a capability only when the target runtime is 8.5.4 or later (`PLATFORM_VERSION` or the confirmed environment) and the 8.5.4 documentation does not tie it to a newer `ConfigurationExtensionCompatibilityMode` than the extension declares. The release note does not state that boundary, so confirm it (step 3 below) before relying on the capability.
+- **Soft application is a decision, not a fix.** A lenient action hides drift between the base configuration and the extension. Choose it deliberately, record it in the extension's checked-combination entry (`content/rules/extension-workspace.md → Checked compatibility`), and never set it to silence a failed applicability check.
+- **No guessed names.** The release note names neither the command-line parameter nor the XML elements of the new properties. Take the exact parameter from the 8.5.4 documentation, and launch infobases only through the command procedures (`AGENTS.md → Skills and Subagents`). Take the XML element from a real 8.5.4 dump of the same object kind: format `2.22` is outside the range `1c-metadata-manage` has verified (`2.17`–`2.21`). Then run `verify_xml` and a Designer load check (`content/rules/designer-batch-checks.md`).
+- **Evidence while the Help corpus lags.** When `1C-docs-mcp` has no 8.5.4 page for the capability, confirm it through `its_help` → `fetch_its` against the 8.5.4 documentation, or through the release notes (`V8Update.htm` in the 8.5.4 distribution, the 1C info release above). Cite the source on the `Docs:` line. If no source is reachable, keep the capability unverified and record the version gap under **Risks**.
 
 ## Decision Workflow and Stop Rules
 

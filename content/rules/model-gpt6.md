@@ -1,12 +1,12 @@
 ---
-description: GPT-6 Astra behaviour profile — load only when running as that model; completion, prose, delegation
+description: GPT-6.x profile (Astra, Sol, Terra, Luna) — load only when running as one of them; completion, prose, delegation
 alwaysApply: false
 category: workflow
 ---
 
-# Model profile — GPT-6 Astra
+# Model profile — GPT-6 family (Astra, Sol, Terra, Luna)
 
-**Load:** you know you run as GPT-6 Astra, or cannot tell and `AGENT_MODEL=gpt6`; never with `AGENT_MODEL=off`; once per session, before the first non-trivial task. Contract and invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate stays as written.
+**Load:** you know you run as a GPT-6 family model — GPT-6, GPT-6.1 or GPT-6.2 in any tier (Astra, Sol, Terra, Luna; API ids such as `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`) — or cannot tell and `AGENT_MODEL=gpt6`; never with `AGENT_MODEL=off`; once per session, before the first non-trivial task. Contract and invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate stays as written. OpenAI publishes one prompting guide for the GPT-6.2 family, so the deltas below apply to the whole line; GPT-5.6 Sol / Terra / Luna are the previous generation — profile `gpt56`.
 
 The model follows contextual instructions closely: broad skill triggers, rigid recipes and unclear approval boundaries make it load irrelevant guidance, over-verify or stop early.
 
@@ -40,6 +40,6 @@ Run the gates the task path and depth select (`verification-policy.md`; full-cyc
 
 ## 6. Reasoning effort and client levers
 
-- `reasoning.effort` has no `none`: `low` for docs-fix and lookups; `medium` for quick-fix BSL and routine metadata; `high` for full-cycle; `xhigh` / `max` for architecture, cross-subsystem refactors and hard debugging.
+- `reasoning.effort`: `low` for docs-fix and lookups (`none` only where the client offers it — GPT-6 Sol, GPT-6.1 Terra, GPT-6 Luna; Astra and GPT-6.1 / 6.2 Sol have no `none`); `medium` for quick-fix BSL and routine metadata; `high` for full-cycle; `xhigh` / `max` for architecture, cross-subsystem refactors and hard debugging.
 - Fast mode is unavailable with EU data residency — leave it off there.
 - Mid-turn steering, `configuration_update` for effort, async tool calling and pro mode are the user's choices: recommend in one line when clearly useful, then proceed.

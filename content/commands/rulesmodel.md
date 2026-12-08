@@ -8,7 +8,7 @@ argumentHint: "[opus5|sonnet5|fable5|gpt56|gpt6|<any model name>|auto|status|off
 
 Bind the ruleset to the model that executes it by writing the `AGENT_MODEL` key in `.dev.env`. Canonical behaviour of the layer — `content/rules/model-adaptation.md` and the profile files `content/rules/model-<slug>.md` (installed copies; match by file name per the path convention in `AGENTS.md`). **Load `model-adaptation.md` before acting.**
 
-Supported profiles: `opus5` (Claude Opus 5), `sonnet5` (Claude Sonnet 5), `fable5` (Claude Fable / Mythos 5, 5.1, 5.2), `gpt56` (GPT-5.6), `gpt6` (GPT-6 Astra). Any other model runs the base ruleset, which is model-neutral by design — that is a valid state, not a degraded one.
+Supported profiles: `opus5` (Claude Opus 5), `sonnet5` (Claude Sonnet 5), `fable5` (Claude Fable / Mythos 5, 5.1, 5.2), `gpt56` (GPT-5.6), `gpt6` (GPT-6 family: GPT-6, 6.1, 6.2 — Astra, Sol, Terra, Luna). Any other model runs the base ruleset, which is model-neutral by design — that is a valid state, not a degraded one.
 
 An agent that knows which model it runs applies that model's profile without this command. The key matters in three cases: the agent cannot tell its model (the slug then decides), the project wants the layer off (`off`), or the choice should be visible to the team.
 
@@ -28,7 +28,7 @@ The user may write the model name any way they like. Resolve free-form input to 
 4. **`off` / `none` / `generic` / `выключить`** — write `AGENT_MODEL=off`: no profile for anyone in the project.
 5. **`reset` / `clear` / `сброс`** — clear the value: every agent selects the profile by the model it knows it runs.
 
-**Unsupported or ambiguous input is never silently coerced.** `gpt-5.5`, `opus 4.8`, `sonnet 4.6`, `haiku`, a bare `claude`, `gemini`, `glm`, `qwen`, a bare version number: report the supported slugs, explain that the base ruleset applies unchanged for other models, and ask which the user wants. Offer the nearest same-family profile only as an explicit choice they confirm — never map one family onto another. `gpt-5.6` is `gpt56`; `gpt-6` / `gpt-6-astra` is `gpt6` — do not coerce one into the other.
+**Unsupported or ambiguous input is never silently coerced.** `gpt-5.5`, `opus 4.8`, `sonnet 4.6`, `haiku`, a bare `claude`, `gemini`, `glm`, `qwen`, a bare version number: report the supported slugs, explain that the base ruleset applies unchanged for other models, and ask which the user wants. Offer the nearest same-family profile only as an explicit choice they confirm — never map one family onto another. `gpt-5.6` in any tier is `gpt56`; `gpt-6`, `gpt-6.1`, `gpt-6.2` in any tier (`astra`, `sol`, `terra`, `luna`) is `gpt6` — do not coerce one into the other. A bare tier name without a version (`sol`, `terra`, `luna`) is ambiguous — both generations have it — so ask; `astra` exists only in GPT-6.
 
 **Requested slug ≠ the model you are running** is allowed (the user may be configuring the project for a teammate or for another client): write the requested value, and state in one line that the active session is a different model, so the profile you apply right now is the one matching your own identity per `model-adaptation.md §2`.
 
@@ -39,8 +39,8 @@ The user may write the model name any way they like. Resolve free-form input to 
 | `opus5` | `opus5`, `opus 5`, `opus-5`, `claude-opus-5`, `claude opus 5`, `Claude Opus 5.0`, `клод опус 5`, `опус 5` |
 | `sonnet5` | `sonnet5`, `sonnet 5`, `claude-sonnet-5`, `Claude Sonnet 5`, `сонет 5`, `соннет 5` |
 | `fable5` | `fable5`, `fable 5`, `claude-fable-5`, `Claude Fable 5`, `fable 5.1`, `claude-fable-5-1`, `fable 5.2`, `claude-fable-5-2`, `mythos5`, `claude-mythos-5`, `claude-mythos-5-1`, `claude-mythos-5-2`, `фейбл 5`, `фейбл 5.2`, `фабл 5`, `мифос 5` |
-| `gpt56` | `gpt56`, `gpt5.6`, `gpt-5.6`, `GPT 5.6`, `openai gpt-5.6`, `гпт 5.6`, `гпт-5.6` |
-| `gpt6` | `gpt6`, `gpt-6`, `GPT 6`, `gpt-6-astra`, `gpt6astra`, `astra`, `astra6`, `astra 6`, `openai gpt-6`, `гпт 6`, `гпт-6`, `астра`, `астра6`, `астра 6` |
+| `gpt56` | `gpt56`, `gpt5.6`, `gpt-5.6`, `GPT 5.6`, `openai gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `гпт 5.6`, `гпт-5.6` |
+| `gpt6` | `gpt6`, `gpt-6`, `GPT 6`, `gpt-6-astra`, `gpt6astra`, `astra`, `astra6`, `astra 6`, `gpt-6.1`, `gpt-6.2`, `GPT 6.2`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol`, `gpt-6-luna`, `openai/gpt-6.2-sol`, `openai gpt-6`, `гпт 6`, `гпт-6`, `гпт 6.2`, `астра`, `астра6`, `астра 6` |
 
 ## Setting the profile (`auto`, a slug, or a free-form name)
 
