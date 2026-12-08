@@ -14,6 +14,7 @@ and travels with every copy of this skill, including installed ones
 - PowerShell `cfe-patch-method` and `subsystem-edit` scripts only: [`8656a98`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8656a9885c5d7739b69c8016a48664194ffeab5b) (2026-11-30). Use this revision as the next merge base for these two scripts.
 - PowerShell `cfe-borrow`, `meta-edit` and `skd-edit`, plus Python `meta-edit`, only: [`168f10a`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/168f10af75647d7832998384e876196c007643b5) (2026-12-02). Use this revision as the next merge base for these four files.
 - PowerShell `cf-validate`, `cfe-validate`, `epf-validate`, `form-validate`, `interface-validate`, `meta-validate`, `mxl-validate`, `role-validate`, `skd-validate`, `subsystem-validate`, `add-template` and `xdto-validate`, plus Python `meta-validate`, only: [`8b65398`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8b65398b696658ea26d41dcf1cc21eaba75b42d8) (2026-12-05). Use this revision as the next merge base for these thirteen files.
+- Upstream reviewed through [`6083b02`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/6083b0202bdebf5ffb88725451aedf83244c415f) (2026-12-08): no vendored file changed, the merge bases above stay (`docs/CHANGELOG.md` → `db-manage.md` → "Upstream review 2026-12-08").
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
