@@ -1,5 +1,5 @@
 ---
-description: GPT-5.6 behaviour profile — load only when running as that model; context, effort, autonomy boundaries
+description: GPT-5.6 profile — only when running as that model; context, effort, autonomy boundaries
 alwaysApply: false
 category: workflow
 ---

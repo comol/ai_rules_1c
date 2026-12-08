@@ -1,5 +1,5 @@
 ---
-description: Claude Fable / Mythos 5, 5.1, 5.2 behaviour profile — load only when running as that model; effort, finishing work, approvals, delegation, reports
+description: Claude Fable / Mythos 5.x profile — only when running as that model; effort, finishing work, approvals, delegation, reports
 alwaysApply: false
 category: workflow
 ---
