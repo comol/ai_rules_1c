@@ -44,7 +44,7 @@ $key   = $devEnv['SUPPORT_KEY']
 $email = $devEnv['SUPPORT_EMAIL']
 $api   = "$($devEnv['SUPPORT_API_URL'])".TrimEnd('/')
 # Empty or the retired plain-HTTP default (older MCP config.env) -> the HTTPS default
-if (-not $api -or $api -eq 'http://104.249.10.238:18082') { $api = 'https://d5ds85pood7ob80g5fd9.nnekmrav.apigw.yandexcloud.net' }
+if (-not $api -or $api -eq 'http://104.249.10.238:18082') { $api = 'https://tickets.104-249-10-238.sslip.io:9444' }
 if (-not $key -or -not $email) { throw 'SUPPORT_KEY / SUPPORT_EMAIL are empty in .dev.env' }
 # The key never travels over plain HTTP; http:// is allowed only for a loopback test instance
 $u = $null
