@@ -23,7 +23,7 @@ The channel works **only** when the project `.dev.env` has **both** values:
 - `SUPPORT_KEY` — the shared support key from the MCP distribution (`config.env`, section 6);
 - `SUPPORT_EMAIL` — the working e-mail of the ticket author.
 
-`SUPPORT_API_URL` is Defaulted (`dev-standards-env-process.md → Support-channel parameters`).
+`SUPPORT_API_URL` is Defaulted (`dev-standards-env-process.md → Support-channel parameters`). The key and the ticket travel only over HTTPS; a non-loopback `http://` endpoint means nothing is sent.
 
 If either is empty, nothing is sent and no workaround is taken. Say what is missing and where to get it (the distribution's `INSTALL.md` → step 6; a fresh key — the personal cabinet https://vibecoding1c.ru/). Never borrow a key from another project, never ask the user to send the problem "somewhere else", never defer silently.
 

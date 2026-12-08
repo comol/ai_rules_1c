@@ -10,7 +10,7 @@ Shows the tickets sent by `/support` from this `SUPPORT_EMAIL`. There are only t
 
 ## Preconditions
 
-The same as for `/support`: `SUPPORT_KEY` and `SUPPORT_EMAIL` are filled in `.dev.env` (`SUPPORT_API_URL` is Defaulted). Parameters, classes and defaults — `content/rules/dev-standards-env-process.md`; Defaulted keys are never asked for. Empty — do not go to the network; say what is missing and where to get it (`/support` → *Preconditions*).
+The same as for `/support`: `SUPPORT_KEY` and `SUPPORT_EMAIL` are filled in `.dev.env` (`SUPPORT_API_URL` is Defaulted). Parameters, classes and defaults — `content/rules/dev-standards-env-process.md`; Defaulted keys are never asked for. Empty — do not go to the network; say what is missing and where to get it (`/support` → *Preconditions*). The key travels only over HTTPS: the list, the one-ticket and the close requests below run only after the guard in the list script has accepted `$api` (`/support` → *Step 6* for the error).
 
 A client key sees **only its own** tickets: the service filters them by `SUPPORT_EMAIL`. Other people's tickets are not returned for this key — that is not a failure.
 
@@ -42,9 +42,16 @@ Get-Content '.dev.env' | ForEach-Object {
 }
 $key   = $devEnv['SUPPORT_KEY']
 $email = $devEnv['SUPPORT_EMAIL']
-$api   = $devEnv['SUPPORT_API_URL']
-if (-not $api) { $api = 'http://104.249.10.238:18082' }
+$api   = "$($devEnv['SUPPORT_API_URL'])".TrimEnd('/')
+# Empty or the retired plain-HTTP default (older MCP config.env) -> the HTTPS default
+if (-not $api -or $api -eq 'http://104.249.10.238:18082') { $api = 'https://d5ds85pood7ob80g5fd9.nnekmrav.apigw.yandexcloud.net' }
 if (-not $key -or -not $email) { throw 'SUPPORT_KEY / SUPPORT_EMAIL are empty in .dev.env' }
+# The key never travels over plain HTTP; http:// is allowed only for a loopback test instance
+$u = $null
+if (-not [Uri]::TryCreate($api, [UriKind]::Absolute, [ref]$u) -or
+    -not ($u.Scheme -eq 'https' -or ($u.Scheme -eq 'http' -and $u.IsLoopback))) {
+    throw 'SUPPORT_API_URL must be https:// (http:// only for localhost); nothing was sent'
+}
 
 # $status: '' | 'new' | 'closed'
 $status = ''
