@@ -52,6 +52,11 @@ if (-not [Uri]::TryCreate($api, [UriKind]::Absolute, [ref]$u) -or
     -not ($u.Scheme -eq 'https' -or ($u.Scheme -eq 'http' -and $u.IsLoopback))) {
     throw 'SUPPORT_API_URL must be https:// (http:// only for localhost); nothing was sent'
 }
+$api = $u.AbsoluteUri.TrimEnd('/')   # send exactly to the address that passed the check
+# Windows PowerShell 5.1 on .NET < 4.7 pins SSL3/TLS 1.0; add TLS 1.2 there, keep SystemDefault (0) as is
+if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
 
 # $status: '' | 'new' | 'closed'
 $status = ''
