@@ -28,6 +28,33 @@
       "description": "End-to-end skill: meeting audio/video/transcript to structured task breakdown and OpenSpec drafts.",
       "rules": [],
       "skills": ["skills/meeting-to-tasks"]
+    },
+    {
+      "id": "1c-analyst",
+      "title": "Режим аналитика 1С (интервью, процессы, ТЗ, инструкции, приёмка)",
+      "description": "Analyst role contract, /interview /process /tz /manual /acceptance /humanize /export-doc, templates, read-only metadata checks, diagram-design and humanizer-ru (MIT).",
+      "rules": ["rules/analyst-contract.md"],
+      "commands": [
+        "commands/analyst-init.md",
+        "commands/interview.md",
+        "commands/process.md",
+        "commands/tz.md",
+        "commands/manual.md",
+        "commands/acceptance.md",
+        "commands/humanize.md",
+        "commands/export-doc.md"
+      ],
+      "skills": [
+        "skills/1c-analyst-interview",
+        "skills/1c-analyst-process",
+        "skills/1c-analyst-tz",
+        "skills/1c-analyst-manual",
+        "skills/1c-analyst-acceptance",
+        "skills/1c-analyst-export",
+        "skills/1c-analyst-sppr",
+        "skills/humanizer-ru",
+        "skills/diagram-design"
+      ]
     }
   ]
 }

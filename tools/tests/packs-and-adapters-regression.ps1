@@ -130,6 +130,28 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $proj '.gemini/rules-1c/probe.md'))) 'remove gemini left rule'
     Pass 'scoped tool remove for new adapter'
 
+    # 4. A pack with commands (1c-analyst) reaches DSH, Cursor, Claude Code and Codex
+    $analyst = Join-Path $Work 'analyst'
+    [void][IO.Directory]::CreateDirectory($analyst)
+    $null = Invoke-Installer $analyst @('init', '-Tools', 'dsh,cursor,claude-code,codex', '-Packs', '1c-analyst')
+    $expected = @(
+        '.dsh/commands-1c/tz.md', '.cursor/commands/tz.md', '.claude/commands/tz.md', '.agents/skills/tz/SKILL.md',
+        '.dsh/commands-1c/analyst-init.md', '.claude/commands/export-doc.md',
+        '.dsh/rules-1c/analyst-contract.md', '.cursor/rules/analyst-contract.mdc',
+        '.dsh/skills/1c-analyst-tz/templates/tz-1c.md', '.claude/skills/1c-analyst-interview/assets/project-template/CASES.md',
+        '.agents/skills/humanizer-ru/LICENSE', '.cursor/skills/diagram-design/LICENSE'
+    )
+    foreach ($rel in $expected) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $analyst $rel)) "packs 1c-analyst did not place $rel"
+    }
+    $claudeTz = Get-Content -LiteralPath (Join-Path $analyst '.claude/commands/tz.md') -Raw
+    Assert-True ($claudeTz -match '(?m)^argument-hint:') 'pack command skipped the Claude Code frontmatter transform'
+    $null = Invoke-Installer $analyst @('packs', 'remove', '-Packs', '1c-analyst')
+    foreach ($rel in $expected) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $analyst $rel))) "packs remove left $rel"
+    }
+    Pass 'pack commands, rule and skills placed per adapter and removed'
+
     Write-Host "Passed: $script:Passed"
 }
 finally {

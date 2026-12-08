@@ -130,7 +130,7 @@ opencode plugin marketplace install 1c-rules
 - **Yandex Code Assistant** (`yandex`; `.codeassistant/rules-1c/`, `.codeassistant/skills/`)
 - **Прочее (`other`, универсальный fallback)** (`.ai-agent/rules/`, `.ai-agent/agents/`, `.ai-agent/commands/`, `.ai-agent/skills/`, `.ai-agent/mcp.json`) — для любого ИИ-клиента, которого нет в списке выше (Aider, Continue, Cody и т.п.). Ничего не автодетектится — выбирается вручную при установке. На диск пишутся максимально портабельные правила: `AGENTS.md` в корне (де-факто стандарт для современных агентов), а on-demand-правила и описания субагентов — по нейтральным путям под `.ai-agent/` с минимальной frontmatter (`description` + `alwaysApply`).
 
-**Подключаемые доменные пакеты (`content/packs/`):** опциональные наборы для узких задач (`zup-hr` — ЗУП 3.1, `data-exchange` — КД 2.0/3.1 и EnterpriseData, `1c-compatible` — аудит «1С:Совместимо» и словарь терминов, `meeting-to-tasks` — разбор встреч в задачи и OpenSpec). По умолчанию не ставятся; выбираются при установке (`install.ps1 init -Packs zup-hr,data-exchange`) или позже отдельной командой [`/install-packs`](content/commands/install-packs.md) (`install.ps1 packs list|add|remove`).
+**Подключаемые доменные пакеты (`content/packs/`):** опциональные наборы для узких задач (`zup-hr` — ЗУП 3.1, `data-exchange` — КД 2.0/3.1 и EnterpriseData, `1c-compatible` — аудит «1С:Совместимо» и словарь терминов, `meeting-to-tasks` — разбор встреч в задачи и OpenSpec, `1c-analyst` — [режим аналитика 1С](#режим-аналитика-1с)). По умолчанию не ставятся; выбираются при установке (`install.ps1 init -Packs zup-hr,data-exchange`) или позже отдельной командой [`/install-packs`](content/commands/install-packs.md) (`install.ps1 packs list|add|remove`).
 
 Один и тот же исходный набор правил из `content/` раскладывается во все активные инструменты одновременно, поэтому `AGENTS.md`, on-demand правила и описания субагентов остаются согласованными независимо от того, в каком клиенте вы работаете.
 
@@ -606,6 +606,27 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 Агент сохраняет документ по пути, указанному в задаче; если запрошен файл без имени — кладёт `analyst-doc.md` рядом со спецификацией изменения. Уже выполненные проверки отделяют от шагов, которые предстоит пройти принимающему.
 
 **Установка в проект и DSH.** Команда входит в каталог `content/commands/` и раскладывается установщиком при `init` / `update` под каждый активный инструмент. Для **DSH** (`adapters/dsh.yaml`) проверена установка в `.dsh/commands-1c/analyst-doc.md` — в тот же каталог, куда попадают остальные сценарии команд DSH.
+
+## Режим аналитика 1С
+
+Пакет `1c-analyst` нужен аналитику и консультанту 1С, которые пишут документы, а не код. Агент разбирает встречу, описывает процесс, готовит ТЗ, инструкцию и чек-лист приёмки. Каждый объект, реквизит и право он сверяет с реальной конфигурацией, а в тексте отделяет факты от предположений и открытых вопросов. Код BSL и метаданные в этом режиме не правятся: выгрузка 1С для аналитика только для чтения.
+
+| Команда | Что делает |
+|---|---|
+| `/analyst-init` | создаёт папку проекта аналитика: `CASES.md`, `raw/`, `wiki/`, `adr/`, `specs/`, `deliverables/` |
+| `/interview` | разбирает транскрипт, протокол или письма: факты с цитатами, гипотезы, пробелы, вопросы заказчику, риски |
+| `/process` | описывает процесс «как есть» и «как будет», связывает шаги с ролями и объектами 1С, рисует схему Mermaid или HTML/SVG |
+| `/tz` | готовит ЧТЗ, ТЗ или PRD со сверкой метаданных, прав и СКД и 2–3 вариантами решения |
+| `/manual` | пишет инструкцию пользователя или регламент по реальным формам, кнопкам и ролям |
+| `/acceptance` | составляет ручной чек-лист функциональной приёмки |
+| `/humanize` | убирает из русского текста канцелярит и машинные штампы, не трогая факты и термины 1С |
+| `/export-doc` | собирает пакет для заказчика: `.docx`, самодостаточный HTML со схемами или черновик Confluence после подтверждения |
+
+Установка: `install.ps1 packs add -Packs 1c-analyst` или команда [`/install-packs`](content/commands/install-packs.md). Правила роли лежат в `analyst-contract`, навыки — `1c-analyst-*`. Для работы с 1С:СППР есть навык `1c-analyst-sppr` (только чтение, нужен подключённый MCP СППР). Для сверки метаданных нужен граф метаданных или локальная выгрузка XML/EDT.
+
+Удобнее всего работать в [DSH](https://vibecoding1c.ru/harnesses): граф метаданных, память проекта, Jira и Confluence и маскировка персональных данных там уже настроены.
+
+В пакет входят сторонние навыки под MIT: [`diagram-design`](https://github.com/cathrynlavery/diagram-design) (HTML/SVG-схемы) и [`humanizer-ru`](https://github.com/comol/Humanizer_RU) (редактура русского текста). Структура папки проекта и разбор интервью опираются на приёмы [Romandredan/1c-analyst-bootstrap](https://github.com/Romandredan/1c-analyst-bootstrap) и [Romandredan/1c-analyst-workplace](https://github.com/Romandredan/1c-analyst-workplace). Авторство и лицензии — в [`content/packs/1c-analyst/NOTICE.md`](content/packs/1c-analyst/NOTICE.md).
 
 ## Сценарии гейтов: правило утверждает только то, что проверяет
 

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "1c-sppr": {
+      "command": "C:\\Path\\To\\MCP_SPPR\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "mcp_sppr.server"],
+      "cwd": "C:\\Path\\To\\MCP_SPPR",
+      "env": {
+        "SPPR_MCP_ALLOW": "1"
+      }
+    }
+  }
+}

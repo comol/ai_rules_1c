@@ -2337,6 +2337,54 @@ function Resolve-CopyToPath {
 # The skill name a command gets under `commands.mode: skill` (Codex). A command
 # named like a source skill (`caveman`) cannot share that skill's directory,
 # so it is installed as `<name>-command`; every other command keeps its name.
+# Places one command file through the adapter `commands` section. Shared by
+# the core content/commands loop and by optional packs that ship commands, so
+# a pack command gets the same per-tool shape (Codex skill, Claude Code
+# frontmatter, user-scope warning) as a core one.
+function Invoke-PlaceCommandFile {
+    param(
+        [string]$Root,
+        [string]$SourceRoot,
+        [string]$SourcePath,
+        [string]$ContentSource,
+        [string]$CopyTpl,
+        $FmOps,
+        [string]$Mode,
+        [System.Collections.IDictionary]$Manifest,
+        [string]$Tool,
+        [hashtable]$Layouts
+    )
+    $parts = Split-FrontmatterAndBody (Read-TextFile $SourcePath)
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($SourcePath)
+    if ($Mode -eq 'skill') {
+        $skillName = Get-CommandSkillName -SourceRoot $SourceRoot -Name $name
+        $targetRaw = Resolve-CopyToPath $CopyTpl $skillName
+        $skillDir = Split-Path -Parent $targetRaw
+        if (Test-ForeignSkillDir -Root $Root -TargetDir $skillDir -Manifest $Manifest) { return }
+        Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+            -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+            -FrontmatterOps $FmOps -Mode $Mode `
+            -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        if ($parts.Frontmatter -and [string]$parts.Frontmatter['userOnly'] -eq 'True') {
+            # Codex: no implicit invocation of a service command.
+            Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+                -TargetRel ($skillDir.Replace('\', '/') + '/agents/openai.yaml') `
+                -SourceBody "policy:`n  allow_implicit_invocation: false`n" -Mode 'generated' `
+                -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        }
+        return
+    }
+    $targetRaw = Resolve-CopyToPath $CopyTpl $name
+    Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+        -FrontmatterOps $FmOps -Mode $Mode `
+        -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+    # A target starting with ~/ is the user's home: shared across projects.
+    if ($CopyTpl.StartsWith('~/')) {
+        Write-Warn "  command written to user scope: $targetRaw (shared across projects)"
+    }
+}
+
 function Get-CommandSkillName {
     param(
         [string]$SourceRoot,
@@ -2987,41 +3035,9 @@ function Invoke-PlacePhase {
             $fmOps = $adapter.commands.frontmatter
             $mode = if ($adapter.commands.mode) { $adapter.commands.mode } else { 'transform' }
             foreach ($f in Get-ChildItem -File (Join-Path $SourceRoot 'content/commands') -Filter *.md) {
-                $parts = Split-FrontmatterAndBody (Read-TextFile $f.FullName)
-                $name = [System.IO.Path]::GetFileNameWithoutExtension($f.Name)
-                if ($mode -eq 'skill') {
-                    $skillName = Get-CommandSkillName -SourceRoot $SourceRoot -Name $name
-                    $targetRaw = Resolve-CopyToPath $copyTpl $skillName
-                    $skillDir = Split-Path -Parent $targetRaw
-                    if (Test-ForeignSkillDir -Root $Root -TargetDir $skillDir -Manifest $Manifest) { continue }
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    if ($parts.Frontmatter -and [string]$parts.Frontmatter['userOnly'] -eq 'True') {
-                        # Codex: no implicit invocation of a service command.
-                        Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                            -TargetRel ($skillDir.Replace('\', '/') + '/agents/openai.yaml') `
-                            -SourceBody "policy:`n  allow_implicit_invocation: false`n" -Mode 'generated' `
-                            -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    }
-                    continue
-                }
-                $targetRaw = Resolve-CopyToPath $copyTpl $name
-                # If target starts with ~/ (absolute home path), we need to write outside root
-                if ($copyTpl.StartsWith('~/')) {
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                    Write-Warn "  command written to user scope: $targetRaw (shared across projects)"
-                }
-                else {
-                    Invoke-PlaceArtifactFile -Root $Root -SourcePath $f.FullName `
-                        -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                        -FrontmatterOps $fmOps -Mode $mode `
-                        -Manifest $Manifest -ContentSource ("content/commands/" + $f.Name) -OwnerTool $tool -Layouts $layouts
-                }
+                Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $f.FullName `
+                    -ContentSource ("content/commands/" + $f.Name) -CopyTpl $copyTpl -FmOps $fmOps -Mode $mode `
+                    -Manifest $Manifest -Tool $tool -Layouts $layouts
             }
         }
 
@@ -3194,6 +3210,18 @@ function Invoke-PlacePacks {
                         -TargetRel $target -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
                         -FrontmatterOps $fmOps -Mode $mode `
                         -Manifest $Manifest -ContentSource $srcKey -OwnerTool $tool -Layouts $Layouts
+                }
+            }
+
+            if ($pack.commands -and $adapter.commands -and $adapter.commands.copyTo) {
+                $cmdMode = if ($adapter.commands.mode) { $adapter.commands.mode } else { 'transform' }
+                foreach ($relCmd in @($pack.commands)) {
+                    $srcFile = Join-Path $packRoot $relCmd
+                    if (-not (Test-Path -LiteralPath $srcFile)) { continue }
+                    $srcKey = ('content/packs/' + $packId + '/' + ($relCmd -replace '\\', '/'))
+                    Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $srcFile `
+                        -ContentSource $srcKey -CopyTpl $adapter.commands.copyTo -FmOps $adapter.commands.frontmatter `
+                        -Mode $cmdMode -Manifest $Manifest -Tool $tool -Layouts $Layouts
                 }
             }
 

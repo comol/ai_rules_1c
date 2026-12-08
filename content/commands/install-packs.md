@@ -1,5 +1,5 @@
 ---
-description: List, install, update or remove optional 1C domain packs (ZUP 3.1, Data Exchange KD/EnterpriseData, 1C:Compatible audit, meeting-to-tasks)
+description: List, install, update or remove optional 1C domain packs (ZUP 3.1, Data Exchange KD/EnterpriseData, 1C:Compatible audit, meeting-to-tasks, 1C analyst mode)
 argumentHint: "[status | list | add <pack,...|all> | remove <pack,...|all>]"
 userOnly: true
 ---
@@ -16,6 +16,7 @@ Manages optional domain packs shipped under `content/packs/` in the `1c-rules` s
 | `data-exchange` | Обмены 1С (КД 2.0, КД 3.1, EnterpriseData) | `rules/exchange-kd-patterns.md` |
 | `1c-compatible` | Аудит «1С:Совместимо» и словарь терминов 1С | `rules/1c-compatible-audit.md` |
 | `meeting-to-tasks` | Разбор встреч в задачи и OpenSpec | `skills/meeting-to-tasks/SKILL.md` |
+| `1c-analyst` | Режим аналитика 1С (интервью, процессы, ТЗ, инструкции, приёмка) | `rules/analyst-contract.md`, 8 commands (`/analyst-init`, `/interview`, `/process`, `/tz`, `/manual`, `/acceptance`, `/humanize`, `/export-doc`), 9 skills (`1c-analyst-*`, `humanizer-ru`, `diagram-design`) |
 
 ## Steps
 
@@ -41,7 +42,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<source>\install.ps1" p
 
 If running purely through the agent channel (without PowerShell):
 
-- **Add:** for each selected pack in `packs.json`, place each rule into every active tool's `rules.copyTo` (applying its adapter frontmatter transform and canonical path rewriting) and each skill into every active tool's `skills.copyTo` (`mode: verbatim`, rewriting `content/...` references). Record every placed file in `.ai-rules.json` (`files` with `source: "content/packs/<id>/..."` and `owners`) and add `<id>` to `manifest.packs`.
+- **Add:** for each selected pack in `packs.json`, place each rule into every active tool's `rules.copyTo` (applying its adapter frontmatter transform and canonical path rewriting), each command into every active tool's `commands.copyTo` (the same per-tool transform as core commands, including the Codex `mode: skill` form) and each skill into every active tool's `skills.copyTo` (`mode: verbatim`, rewriting `content/...` references). Record every placed file in `.ai-rules.json` (`files` with `source: "content/packs/<id>/..."` and `owners`) and add `<id>` to `manifest.packs`.
 - **Remove:** delete only manifest-tracked files whose `source` starts with `content/packs/<id>/` (preserving any file with `userModified: true` unless forced) and remove `<id>` from `manifest.packs`.
 
 Do **not** modify `AGENTS.md` or `.dev.env` when adding or removing packs — installed packs live in the tool's on-demand rules / skills directories and update automatically on `/updaterules` (`install.ps1 update`).
