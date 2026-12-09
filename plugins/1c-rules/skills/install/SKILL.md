@@ -16,10 +16,11 @@ This plugin does not load `content/rules` from the plugin cache. The PowerShell 
 | Codex | `codex` |
 | OpenCode | `opencode` |
 | Kilo Code / Kilo CLI | `kilocode` |
+| GitHub Copilot CLI | `copilot` |
 
 ## Steps
 
-1. Resolve the **project root** (the 1C repo, never `~/.claude`, `~/.cursor`, `~/.config/kilo`, or the user home).
+1. Resolve the **project root** (the 1C repo, never `~/.claude`, `~/.cursor`, `~/.copilot`, `~/.config/kilo`, or the user home).
 2. If PowerShell is available, run the plugin script from this plugin's `scripts/` directory. On Windows use `powershell.exe`; on macOS or Linux use `pwsh`:
 
 ```powershell

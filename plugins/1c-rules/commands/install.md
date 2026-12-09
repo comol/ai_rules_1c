@@ -6,7 +6,7 @@ description: Install 1c-rules into this project
 Use the PowerShell wrapper when available; otherwise follow the agent-driven channel in `AGENT-INSTALL.md`. Both channels adapt rules for this host.
 
 1. Project root = the current 1C repository. Refuse home / CLI config directories. Note whether `.ai-rules.json` already exists: the optional dump offer below belongs only to a first install.
-2. Tool id: Cursor `cursor`, Claude Code `claude-code`, Codex `codex`, OpenCode `opencode`, Kilo `kilocode`.
+2. Tool id: Cursor `cursor`, Claude Code `claude-code`, Codex `codex`, OpenCode `opencode`, Kilo `kilocode`, GitHub Copilot CLI `copilot`.
 3. On Windows run the following command. On macOS or Linux use `pwsh -NoProfile -File` in place of `powershell.exe -NoProfile -ExecutionPolicy Bypass -File`. If neither executable exists, clone or reuse the source repository and follow its `AGENT-INSTALL.md` agent-driven protocol with `adapters/<tool-id>.yaml`:
 
 ```powershell

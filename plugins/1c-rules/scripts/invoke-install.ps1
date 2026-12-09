@@ -4,7 +4,8 @@
     Marketplace wrapper around install.ps1.
 
 .DESCRIPTION
-    Host plugins (Cursor, Claude Code, OpenCode, Kilo Code) call this script
+    Host plugins (Cursor, Claude Code, OpenCode, Kilo Code, GitHub Copilot
+    CLI) call this script
     instead of copying content/ themselves. Rules stay adapted per host
     because the real installer still runs.
 
@@ -24,7 +25,7 @@ param(
     [ValidateSet('ensure', 'init', 'update', 'doctor')]
     [string]$Action = 'ensure',
 
-    [ValidateSet('auto', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode')]
+    [ValidateSet('auto', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'copilot')]
     [string]$Tool = 'auto',
 
     [string]$ProjectRoot,
@@ -75,7 +76,7 @@ function Test-ForbiddenProjectRoot {
     $cliLeaves = @(
         '.cursor', '.claude', '.codex', '.opencode', '.kilo', '.kilocode',
         '.kimi-code', '.kimi', '.qwen', '.commandcode', '.cline', '.pi',
-        '.agents'
+        '.agents', '.copilot'
     )
     foreach ($leaf in $cliLeaves) {
         if ($userHome) { [void]$exact.Add((Get-NormalizedPath (Join-Path $userHome $leaf))) }
@@ -335,16 +336,18 @@ function Invoke-InstallPlan {
     }
     $installPs1 = Join-Path $sourceRoot 'install.ps1'
 
+    # Hashtable splatting binds by parameter name. An array would pass '-Tools'
+    # as a positional value, and install.ps1 would reject the tool id.
     switch ($Plan.action) {
-        'init'   { $fileArgs = @('init', '-Tools', $Plan.tool, '-ProjectRoot', $Plan.projectRoot, '-Source', $sourceRoot, '-AssumeYes', '-NonInteractive') }
-        'add'    { $fileArgs = @('add', '-Tool', $Plan.tool, '-ProjectRoot', $Plan.projectRoot, '-Source', $sourceRoot, '-AssumeYes', '-NonInteractive') }
-        'update' { $fileArgs = @('update', '-ProjectRoot', $Plan.projectRoot, '-Source', $sourceRoot, '-AssumeYes', '-NonInteractive') }
-        'doctor' { $fileArgs = @('doctor', '-ProjectRoot', $Plan.projectRoot) }
+        'init'   { $installArgs = @{ Command = 'init'; Tools = @([string]$Plan.tool); ProjectRoot = $Plan.projectRoot; Source = $sourceRoot; AssumeYes = $true; NonInteractive = $true } }
+        'add'    { $installArgs = @{ Command = 'add'; Tool = [string]$Plan.tool; ProjectRoot = $Plan.projectRoot; Source = $sourceRoot; AssumeYes = $true; NonInteractive = $true } }
+        'update' { $installArgs = @{ Command = 'update'; ProjectRoot = $Plan.projectRoot; Source = $sourceRoot; AssumeYes = $true; NonInteractive = $true } }
+        'doctor' { $installArgs = @{ Command = 'doctor'; ProjectRoot = $Plan.projectRoot } }
         default  { throw "Unknown plan action: $($Plan.action)" }
     }
 
     Write-Host ("1c-rules bootstrap: {0} tool={1} project={2}" -f $Plan.action, $Plan.tool, $Plan.projectRoot)
-    & $installPs1 @fileArgs
+    & $installPs1 @installArgs
     return $LASTEXITCODE
 }
 

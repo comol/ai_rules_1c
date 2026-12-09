@@ -86,7 +86,7 @@ claude plugin install 1c-rules --marketplace comol/ai_rules_1c
 copilot plugin marketplace add comol/ai_rules_1c && copilot plugin install 1c-rules@1c-rules
 ```
 
-В выводе — `Marketplace "1c-rules" added successfully.` и `Plugin "1c-rules" installed successfully. Installed 2 skills.` Проверка: `copilot plugin list` показывает `1c-rules@1c-rules (v1.0.0)`. Навык `install` плагина пока не принимает Copilot как хост, поэтому правила в 1С-проект ставьте установщиком с `-Tools copilot` (см. «Fallback: PowerShell-установщик» ниже): Copilot CLI читает `.github/copilot-instructions.md`, `.github/agents/` и `.github/skills/`.
+В выводе — `Marketplace "1c-rules" added successfully.` и `Plugin "1c-rules" installed successfully. Installed 2 skills.` Проверка: `copilot plugin list` показывает `1c-rules@1c-rules (v1.0.0)`. Затем в папке 1С-проекта попросите Copilot поставить правила 1С: навык `install` плагина запустит `install.ps1` с `-Tools copilot`. Copilot CLI читает `.github/copilot-instructions.md`, `.github/agents/` и `.github/skills/`.
 
 Закреплённая версия из ZIP с проверкой SHA-256 (свой каталог, например корпоративный): в `.github/plugin/marketplace.json` укажите источник `archive`.
 

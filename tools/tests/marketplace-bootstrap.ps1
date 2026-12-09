@@ -120,6 +120,68 @@ try {
         Assert-Eq $plan.tool 'cursor' 'tool id'
     }
 
+    Run-Case 'copilot host plans init and add' {
+        $proj = Join-Path $work 'copilot-init'
+        New-Item -ItemType Directory -Path $proj | Out-Null
+        Set-Content -LiteralPath (Join-Path $proj 'Configuration.xml') -Value '<MetaDataObject/>' -Encoding ASCII
+        $plan = Read-Plan -Command init -Tool copilot -ProjectRoot $proj
+        Assert-Eq $plan.action 'init' 'copilot init'
+        Assert-Eq $plan.tool 'copilot' 'copilot tool id'
+        Set-Content -LiteralPath (Join-Path $proj '.ai-rules.json') -Value '{"tools":["cursor"]}' -Encoding ASCII
+        $plan = Read-Plan -Command ensure -Tool copilot -ProjectRoot $proj
+        Assert-Eq $plan.action 'add' 'should add copilot'
+        Assert-Eq $plan.tool 'copilot' 'copilot add tool id'
+    }
+
+    Run-Case 'copilot home is skipped' {
+        $fakeHome = Join-Path $work 'fake-home'
+        $copilotHome = Join-Path $fakeHome '.copilot'
+        New-Item -ItemType Directory -Path $copilotHome -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $copilotHome 'Configuration.xml') -Value '<MetaDataObject/>' -Encoding ASCII
+        $savedProfile = $env:USERPROFILE
+        try {
+            $env:USERPROFILE = $fakeHome
+            $plan = Read-Plan -Command init -Tool copilot -ProjectRoot $copilotHome
+        }
+        finally { $env:USERPROFILE = $savedProfile }
+        Assert-Eq $plan.action 'skip' '~/.copilot must skip'
+        Assert-Eq $plan.reason 'forbidden-root' '~/.copilot reason'
+    }
+
+    Run-Case 'install.ps1 receives named tool parameters' {
+        # A stub source tree: the stub install.ps1 has the real positional layout
+        # and records how the wrapper bound its parameters. No GitHub, no repo writes.
+        $stub = Join-Path $work 'stub-source'
+        New-Item -ItemType Directory -Path (Join-Path $stub 'adapters'), (Join-Path $stub 'content') -Force | Out-Null
+        $stubCode = @(
+            'param([Parameter(Position = 0)][string]$Command = ''init'', [Parameter(Position = 1)][string]$Tool,',
+            '      [string[]]$Tools, [string]$Source, [string]$ProjectRoot, [switch]$NonInteractive, [switch]$AssumeYes)',
+            '$bound = [ordered]@{ command = $Command; tool = $Tool; tools = (@($Tools) -join '',''); assumeYes = [bool]$AssumeYes }',
+            '$bound | ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $PSScriptRoot ''bound.json'') -Encoding ASCII',
+            'exit 0'
+        )
+        Set-Content -LiteralPath (Join-Path $stub 'install.ps1') -Value $stubCode -Encoding ASCII
+        $proj = Join-Path $work 'stub-project'
+        New-Item -ItemType Directory -Path $proj | Out-Null
+        Set-Content -LiteralPath (Join-Path $proj 'Configuration.xml') -Value '<MetaDataObject/>' -Encoding ASCII
+        $boundPath = Join-Path $stub 'bound.json'
+
+        $null = & $PowerShellCommand -NoProfile -ExecutionPolicy Bypass -File $Script -Action init -Tool copilot -ProjectRoot $proj -Source $stub
+        if ($LASTEXITCODE -ne 0) { throw "wrapper init exit $LASTEXITCODE" }
+        $bound = (Get-Content -LiteralPath $boundPath -Raw) | ConvertFrom-Json
+        Assert-Eq $bound.command 'init' 'init command'
+        Assert-Eq $bound.tools 'copilot' 'init -Tools'
+        Assert-Eq $bound.assumeYes $true 'init -AssumeYes'
+
+        Remove-Item -LiteralPath $boundPath
+        Set-Content -LiteralPath (Join-Path $proj '.ai-rules.json') -Value '{"tools":["cursor"]}' -Encoding ASCII
+        $null = & $PowerShellCommand -NoProfile -ExecutionPolicy Bypass -File $Script -Action ensure -Tool copilot -ProjectRoot $proj -Source $stub
+        if ($LASTEXITCODE -ne 0) { throw "wrapper add exit $LASTEXITCODE" }
+        $bound = (Get-Content -LiteralPath $boundPath -Raw) | ConvertFrom-Json
+        Assert-Eq $bound.command 'add' 'add command'
+        Assert-Eq $bound.tool 'copilot' 'add -Tool'
+    }
+
     Run-Case 'ensure never chooses update' {
         $proj = Join-Path $work 'no-update'
         New-Item -ItemType Directory -Path $proj | Out-Null
