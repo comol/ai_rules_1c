@@ -14,6 +14,13 @@ system currently behaves. It is owned jointly by humans and AI assistants.
   negative/boundary scenarios. Keep it inside the requirement block so it
   travels with that requirement during sync/archive. Execution results and
   user waivers belong to the change's `tasks.md`, not the current-behaviour spec.
+- Write that criterion as a `**Definition of Done**: …` line, with the colon
+  after the closing `**`. OpenSpec reads `**Field**: …` lines as requirement
+  metadata: they stay in the requirement on archive but do not count toward
+  the 500-character requirement-text limit of `openspec validate --strict`.
+  `**Definition of Done:** …` (colon inside the bold) counts as requirement
+  text. Keep the normative statement itself within 500 characters; examples
+  and edge cases go into scenarios.
 
 ## Minimal spec template
 
@@ -28,7 +35,7 @@ system currently behaves. It is owned jointly by humans and AI assistants.
 ### Requirement: <name>
 <normative statement with MUST / SHALL / MAY>
 
-**Definition of Done:** <verification method and expected result for the scenarios below>
+**Definition of Done**: <verification method and expected result for the scenarios below>
 
 #### Scenario: <name>
 - GIVEN <precondition>
