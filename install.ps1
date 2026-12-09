@@ -43,8 +43,9 @@
     conflicts — those require -NonInteractive to auto-resolve).
 
 .PARAMETER InstallHooks
-    Explicit consent to install the Claude Code, Codex and Cursor completion,
-    dangerous-command and vendor-support hooks. Without this flag, interactive
+    Explicit consent to install the Claude Code, Codex, Cursor, Gemini CLI,
+    Qwen Code and GitHub Copilot CLI completion, dangerous-command and
+    vendor-support hooks. Without this flag, interactive
     init asks once; non-interactive runs leave hooks uninstalled.
 
 .PARAMETER Force
@@ -145,8 +146,12 @@ $script:CodeOwnerAnswer = $null
 $script:CodeOwnerAsked = $false
 $script:SupportKeys = @('SUPPORT_KEY', 'SUPPORT_EMAIL', 'SUPPORT_API_URL')
 $script:SupportedTools = @('dsh', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'kimi', 'qwen', 'command-code', 'cline', 'zcode', 'mimocode', 'pi', 'copilot', 'windsurf', 'roocode', 'gemini', 'kiro', 'yandex', 'other')
-$script:HookTools = @('claude-code', 'codex', 'cursor')
+$script:HookTools = @('claude-code', 'codex', 'cursor', 'gemini', 'qwen', 'copilot')
 $script:CursorHookEvents = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
+# GitHub Copilot CLI: camelCase events without an event name in the payload, so each entry passes --event.
+$script:CopilotHookEvents = @('preToolUse', 'postToolUse', 'agentStop')
+# Hosts with a flat per-event list of handlers instead of Claude-style matcher groups.
+$script:FlatHookTools = @('cursor', 'copilot')
 # OpenCode configs belong to the user, including files tracked by older
 # installers. Never migrate, rewrite or remove any of these paths.
 $script:OpenCodeConfigPaths = @('opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc')
@@ -5582,7 +5587,7 @@ function Get-SourceVersion {
 }
 
 # ============================================================================
-# SECTION 13a: OPT-IN AGENT HOOKS (Claude Code, Codex, Cursor)
+# SECTION 13a: OPT-IN AGENT HOOKS (Claude Code, Codex, Cursor, Gemini CLI, Qwen Code, GitHub Copilot CLI)
 # ============================================================================
 
 function Get-HookConfigRel {
@@ -5591,6 +5596,9 @@ function Get-HookConfigRel {
         'claude-code' { return '.claude/settings.json' }
         'codex' { return '.codex/hooks.json' }
         'cursor' { return '.cursor/hooks.json' }
+        'gemini' { return '.gemini/settings.json' }
+        'qwen' { return '.qwen/settings.json' }
+        'copilot' { return '.github/hooks/ai-rules-1c.json' }
     }
     return ''
 }
@@ -5631,8 +5639,8 @@ function Remove-HookCommandsFromConfig {
     $events = $Config['hooks']
     foreach ($event in @($events.Keys)) {
         $items = @($events[$event])
-        if ($Tool -eq 'cursor') {
-            $kept = @($items | Where-Object { $null -ne $_ -and -not ($_.Contains('command') -and [string]$_.command -in $Commands) })
+        if ($Tool -in $script:FlatHookTools) {
+            $kept = @($items | Where-Object { $null -ne $_ -and -not (($_.Contains('command') -and [string]$_.command -in $Commands) -or ($_.Contains('bash') -and [string]$_.bash -in $Commands)) })
             if ($kept.Count -eq 0) { [void]$events.Remove($event) } else { $events[$event] = $kept }
             continue
         }
@@ -5668,13 +5676,27 @@ function Add-HookCommandsToConfig {
         }
         return
     }
-    foreach ($name in @('PreToolUse', 'PostToolUse', 'Stop')) {
-        $handler = [ordered]@{ type = 'command'; command = $Command; timeout = 30 }
+    if ($Tool -eq 'copilot') {
+        if (-not $Config.Contains('version')) { $Config['version'] = 1 }
+        foreach ($name in $script:CopilotHookEvents) {
+            $entry = [ordered]@{ type = 'command'; bash = "$Command --event $name"; powershell = "$Command --event $name"; timeoutSec = 30 }
+            $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $entry
+        }
+        return
+    }
+    # Gemini CLI: BeforeTool / AfterTool / AfterAgent, timeout in milliseconds.
+    # Qwen Code: Claude-compatible names; its timeout unit is not pinned, so the host default applies.
+    $eventNames = if ($Tool -eq 'gemini') { @('BeforeTool', 'AfterTool', 'AfterAgent') } else { @('PreToolUse', 'PostToolUse', 'Stop') }
+    foreach ($name in $eventNames) {
+        $handler = [ordered]@{ type = 'command'; command = $Command }
+        if ($Tool -eq 'gemini') { $handler['timeout'] = 30000 }
+        elseif ($Tool -ne 'qwen') { $handler['timeout'] = 30 }
         # Codex 0.173+: when the guard itself fails (crash, timeout, unusable
         # output) the tool call is blocked instead of let through. Older Codex
         # ignores the unknown key.
         if ($Tool -eq 'codex' -and $name -eq 'PreToolUse') { $handler['onFailure'] = 'block' }
         $group = [ordered]@{ hooks = @($handler) }
+        if ($Tool -eq 'gemini' -and $name -ne 'AfterAgent') { $group = [ordered]@{ matcher = '.*'; hooks = @($handler) } }
         $events[$name] = @($events[$name] | Where-Object { $null -ne $_ }) + $group
     }
 }
@@ -5686,7 +5708,7 @@ function Read-HookConfig {
         catch { throw "Cannot safely merge hooks into $Path — invalid JSON. The file was not changed." }
     }
     $config = [ordered]@{}
-    if ($Tool -eq 'cursor') { $config['version'] = 1 }
+    if ($Tool -in $script:FlatHookTools) { $config['version'] = 1 }
     return $config
 }
 
@@ -5705,7 +5727,12 @@ function Remove-HookToolRegistration {
         try {
             $config = Read-HookConfig -Path $path -Tool $Tool
             Remove-HookCommandsFromConfig -Config $config -Tool $Tool -Commands @($owned['commands'])
-            Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+            # .github/hooks/ai-rules-1c.json is our own file: drop it once no handler is left.
+            if ($Tool -eq 'copilot' -and (-not $config.Contains('hooks') -or @($config['hooks'].Keys).Count -eq 0)) {
+                Remove-Item -LiteralPath $path -Force
+            } else {
+                Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
+            }
         }
         catch { throw "Hook config $path was not changed; removal stopped: $($_.Exception.Message)" }
     }
@@ -5753,12 +5780,17 @@ function Invoke-HooksPhase {
         Write-TextFile -Path $path -Content ((ConvertTo-Json $config -Depth 30) + "`n")
         $ownedCommands = if ($tool -eq 'cursor') {
             $script:CursorHookEvents | ForEach-Object { "$command --event $_" }
+        } elseif ($tool -eq 'copilot') {
+            $script:CopilotHookEvents | ForEach-Object { "$command --event $_" }
         } else { $command }
         $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($ownedCommands) }
         Write-Info "  Hooks enabled for ${tool}: completion gate, dangerous-command guard, support warning."
     }
     $Manifest['hooks'] = $hookState
     if ($selected -contains 'codex') { Write-Info '  Codex: откройте /hooks и доверьте новые команды ai_rules_1c; это обязательная защита самого Codex.' }
+    if ($selected -contains 'qwen') { Write-Info '  Qwen Code: хуки проекта работают после одобрения или доверия к папке проекта.' }
+    if ($selected -contains 'gemini') { Write-Info '  Gemini CLI: хуки проекта из .gemini/settings.json работают в доверенной папке проекта.' }
+    if ($selected -contains 'copilot') { Write-Info '  GitHub Copilot CLI: хуки читаются из .github/hooks/ai-rules-1c.json; у Copilot нет подтверждения из хука, поэтому команды с подтверждением запрещаются.' }
     if ($selected -contains 'cursor') { Write-Info '  Grok Build (бывший Cursor): хуки работают в приложении; CLI grok запускает их, только если в разделе [features] его config.toml включён cursor_hook_entries.' }
 }
 

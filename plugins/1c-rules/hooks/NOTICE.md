@@ -11,8 +11,9 @@ kenryu42/cc-safety-net.
 - Licence: MIT
 
 Local changes include a data-only shared rule registry, 1C Designer/ibcmd rules,
-infobase-role confirmation, native Claude Code/Codex/Cursor decisions and the
-BSL/XML completion gate.
+infobase-role confirmation, 1C-specific destructive-command rules, native
+Claude Code/Codex/Cursor/Gemini CLI/Qwen Code/GitHub Copilot CLI decisions, the
+OpenCode/Kilo Code plugin guard and the BSL/XML completion gate.
 
 ```
 MIT License

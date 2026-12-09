@@ -362,7 +362,12 @@ try {
             '1cv8.exe DESIGNER /RestoreIB backup.dt',
             'ibcmd infobase config save /EraseData',
             'cat .env',
-            'printenv IB_PASSWORD'
+            'printenv IB_PASSWORD',
+            'git clean -fdx src/cf',
+            'taskkill /F /IM 1cv8.exe',
+            'ibcmd infobase restore --db-path=C:\ib backup.dt',
+            'Remove-Item C:\ib\1Cv8.1CD',
+            'rac infobase --cluster=abc drop --infobase=def'
         )
         $shellEvent = if ($tool -eq 'cursor') { 'beforeShellExecution' } else { 'PreToolUse' }
         $safe = Invoke-Hook $tool $shellEvent "safe-$tool" @{ command = 'git -C repo push -u origin main' } 'Bash'

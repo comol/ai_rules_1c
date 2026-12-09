@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decideSupport, devEnvValue, findDevEnvFile } from './support-guard.mjs';
@@ -8,10 +8,23 @@ import { previewModules } from './edit-delta.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RULES = JSON.parse(readFileSync(join(HERE, 'dangerous-commands.json'), 'utf8'));
-const HOST = process.argv.includes('--host') ? process.argv[process.argv.indexOf('--host') + 1] : 'claude-code';
-const FORCED_EVENT = process.argv.includes('--event') ? process.argv[process.argv.indexOf('--event') + 1] : '';
+const argValue = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] || '' : '');
+const HOST = argValue('--host') || 'claude-code';
+const FORCED_EVENT = argValue('--event');
+// --plugin: started from a marketplace plugin, not from the project's .ai-rules/hooks copy.
+// Such a hook acts only inside a project with installed ai_rules_1c (.ai-rules.json) and
+// stays silent when the installer already registered the project hooks for this host.
+const PLUGIN = process.argv.includes('--plugin');
+// --guard-only: dangerous commands and secret reads only (hosts without post/stop events).
+const GUARD_ONLY = process.argv.includes('--guard-only');
 const PRE_EVENTS = new Set(['pretooluse', 'beforeshellexecution', 'beforereadfile']);
 const POST_EVENTS = new Set(['posttooluse', 'afterfileedit', 'aftermcpexecution']);
+// Host lifecycle names → the shared Claude-style events (Gemini CLI, GitHub Copilot CLI).
+const EVENT_ALIASES = { beforetool: 'pretooluse', aftertool: 'posttooluse', afteragent: 'stop', agentstop: 'stop' };
+// Host tool names → names understood by verification-gate / edit-delta.
+const TOOL_ALIASES = { run_shell_command: 'Bash', replace: 'Edit', create: 'Write' };
+const NATIVE_TOOL_HOSTS = new Set(['claude-code', 'codex', 'cursor']);
+const HOST_LABELS = { codex: 'Codex', gemini: 'Gemini CLI', qwen: 'Qwen Code', copilot: 'GitHub Copilot CLI', opencode: 'OpenCode', kilocode: 'Kilo Code' };
 const INSTALLED_ROOT = basename(dirname(HERE)) === '.ai-rules' ? dirname(dirname(HERE)) : null;
 
 function readStdin() {
@@ -23,10 +36,45 @@ function readStdin() {
   });
 }
 
+// GitHub Copilot CLI sends camelCase fields and serialized tool arguments.
+function normalizeInput(input) {
+  const pairs = [['toolName', 'tool_name'], ['toolArgs', 'tool_input'], ['sessionId', 'session_id'], ['stopHookActive', 'stop_hook_active']];
+  for (const [from, to] of pairs) {
+    if (input[from] !== undefined && input[to] === undefined) input[to] = input[from];
+  }
+  if (typeof input.tool_input === 'string') {
+    try { input.tool_input = JSON.parse(input.tool_input); } catch { /* not serialized MCP arguments */ }
+  }
+  const alias = NATIVE_TOOL_HOSTS.has(HOST) ? null : TOOL_ALIASES[String(input.tool_name || '').toLowerCase()];
+  if (alias) input.tool_name = alias;
+  return input;
+}
+
 function projectDirectory(input) {
   const candidate = input.cwd || input.tool_input?.working_directory || input.workspace_roots?.[0]
     || process.env.CLAUDE_PROJECT_DIR || process.env.CURSOR_PROJECT_DIR || process.cwd();
   return resolve(candidate);
+}
+
+function findUp(startDir, name) {
+  let d = startDir;
+  for (let i = 0; i < 20 && d; i++) {
+    if (existsSync(join(d, name))) return d;
+    const parent = dirname(d);
+    if (parent === d) break;
+    d = parent;
+  }
+  return null;
+}
+
+// Plugin copy: run only in an ai_rules_1c project and never twice next to the installer hooks.
+function pluginActive(projectRoot) {
+  if (!projectRoot) return false;
+  try {
+    const hooks = JSON.parse(readFileSync(join(projectRoot, '.ai-rules.json'), 'utf8').replace(/^\uFEFF/, '')).hooks;
+    if (hooks?.enabled && Array.isArray(hooks.tools) && hooks.tools.includes(HOST)) return false;
+  } catch { /* unreadable manifest: keep guarding */ }
+  return true;
 }
 
 function commandText(input) {
@@ -63,6 +111,8 @@ function deny(reason) {
   if (HOST === 'cursor') {
     return { permission: 'deny', user_message: reason, agent_message: reason };
   }
+  if (HOST === 'gemini') return { decision: 'deny', reason };
+  if (HOST === 'copilot') return { permissionDecision: 'deny', permissionDecisionReason: reason };
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -76,7 +126,10 @@ function ask(reason) {
   if (HOST === 'cursor') {
     return { permission: 'ask', user_message: reason, agent_message: reason };
   }
-  if (HOST === 'codex') return deny(`${reason} Codex не поддерживает подтверждение из PreToolUse: пользователь может выполнить проверенную команду самостоятельно.`);
+  if (HOST !== 'claude-code') {
+    const label = HOST_LABELS[HOST] || HOST;
+    return deny(`${reason} ${label} не поддерживает подтверждение из PreToolUse: пользователь может выполнить проверенную команду самостоятельно.`);
+  }
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -89,6 +142,11 @@ function ask(reason) {
 function message(text) {
   if (HOST === 'cursor') return { permission: 'allow', user_message: text, agent_message: text };
   return { systemMessage: text };
+}
+
+function isDenied(output) {
+  return output?.permission === 'deny' || output?.decision === 'deny' || output?.permissionDecision === 'deny'
+    || Boolean(output?.hookSpecificOutput?.permissionDecision);
 }
 
 function commandDecision(input, cwd, envFile) {
@@ -127,35 +185,45 @@ function supportDecision(paths, cwd, envFile) {
   return null;
 }
 
+// Gemini CLI names its hook-specific events BeforeTool / AfterTool.
+function adaptOutput(output) {
+  if (HOST !== 'gemini' || !output?.hookSpecificOutput) return output;
+  const names = { PreToolUse: 'BeforeTool', PostToolUse: 'AfterTool' };
+  const eventName = output.hookSpecificOutput.hookEventName;
+  return { ...output, hookSpecificOutput: { ...output.hookSpecificOutput, hookEventName: names[eventName] || eventName } };
+}
+
 const raw = await readStdin();
 let input = {};
 try { input = raw.trim() ? JSON.parse(raw.replace(/^\uFEFF/, '')) : {}; } catch { input = {}; }
-const event = (FORCED_EVENT || input.hook_event_name || '').toLowerCase();
-if (typeof input.tool_input === 'string') {
-  try { input.tool_input = JSON.parse(input.tool_input); } catch { /* not serialized MCP arguments */ }
-}
+input = normalizeInput(input);
+const rawEvent = (FORCED_EVENT || input.hook_event_name || '').toLowerCase();
+const event = EVENT_ALIASES[rawEvent] || rawEvent;
 const cwd = projectDirectory(input);
-const root = INSTALLED_ROOT || input.workspace_roots?.[0] || cwd;
-const envFile = findDevEnvFile(root);
+const pluginRoot = PLUGIN ? findUp(input.workspace_roots?.[0] ? resolve(input.workspace_roots[0]) : cwd, '.ai-rules.json') : null;
+const active = !PLUGIN || pluginActive(pluginRoot);
+const root = INSTALLED_ROOT || pluginRoot || input.workspace_roots?.[0] || cwd;
+const envFile = active ? findDevEnvFile(root) : null;
+// The plugin support-guard.sh already covers raw edits when SUPPORT_GUARD_HOOK=on.
+const supportByScript = PLUGIN && HOST === 'claude-code' && devEnvValue(envFile, 'SUPPORT_GUARD_HOOK').toLowerCase() === 'on';
 let output = null;
 try {
-  if (PRE_EVENTS.has(event)) {
+  if (!active) {
+    output = null;
+  } else if (PRE_EVENTS.has(event)) {
     output = commandDecision(input, cwd, envFile);
-    if (!output && event === 'pretooluse') {
+    if (!output && event === 'pretooluse' && !GUARD_ONLY) {
       const editDir = resolve(cwd, input.tool_input?.workdir || input.tool_input?.working_directory || '.');
       for (const module of previewModules(input, editDir)) {
         const denied = checkCode(module).filter(f => f.severity === 'deny');
         if (denied.length) { output = deny(formatFindings(denied)); break; }
       }
-      output ??= supportDecision(editTargets(input, event), editDir, envFile);
-      if (!output?.hookSpecificOutput?.permissionDecision && output?.permission !== 'deny') {
-        verificationGate(input, event, HOST, root, envFile);
-      }
+      if (!supportByScript) output ??= supportDecision(editTargets(input, event), editDir, envFile);
+      if (!isDenied(output)) verificationGate(input, event, HOST, root, envFile);
     } else if (!output && event === 'beforeshellexecution') {
       verificationGate(input, event, HOST, root, envFile);
     }
-    if (HOST === 'cursor' && !output) output = { permission: 'allow' };
-  } else if (POST_EVENTS.has(event) || event === 'stop') {
+  } else if (!GUARD_ONLY && (POST_EVENTS.has(event) || event === 'stop')) {
     output = verificationGate(input, event, HOST, root, envFile);
   }
 } catch (error) {
@@ -173,4 +241,6 @@ try {
     { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } };
   else output = message(text);
 }
+if (HOST === 'cursor' && PRE_EVENTS.has(event) && !output) output = { permission: 'allow' };
+output = adaptOutput(output);
 if (output || HOST === 'cursor' || HOST === 'codex') process.stdout.write(`${JSON.stringify(output || {})}\n`);

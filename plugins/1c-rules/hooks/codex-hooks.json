@@ -1,0 +1,38 @@
+{
+  "description": "Codex plugin hooks of 1c-rules: 1C safety hooks (agent-guard) — dangerous 1C commands, secret reads and the BSL/XML completion gate. Active only in a project with installed ai_rules_1c; silent when the project registered its own hooks.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/agent-guard.mjs\" --host codex --plugin",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/agent-guard.mjs\" --host codex --plugin",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/agent-guard.mjs\" --host codex --plugin",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

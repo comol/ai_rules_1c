@@ -10,6 +10,52 @@
       {
         "command": "./scripts/invoke-install.sh ensure cursor"
       }
+    ],
+    "preToolUse": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event preToolUse",
+        "timeout": 30,
+        "failClosed": true
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event beforeShellExecution",
+        "timeout": 30,
+        "failClosed": true
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event beforeReadFile",
+        "timeout": 30,
+        "failClosed": true
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event postToolUse",
+        "timeout": 30
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event afterFileEdit",
+        "timeout": 30
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event afterMCPExecution",
+        "timeout": 30
+      }
+    ],
+    "stop": [
+      {
+        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event stop",
+        "timeout": 30,
+        "loop_limit": 10
+      }
     ]
   }
 }

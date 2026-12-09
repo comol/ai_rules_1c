@@ -326,13 +326,25 @@ try {
             throw 'Codex marketplace source does not contain .codex-plugin/plugin.json'
         }
         $codexManifest = (Get-Content -LiteralPath (Join-Path $codexPlugin '.codex-plugin\plugin.json') -Raw) | ConvertFrom-Json
-        # Codex reads the default hooks/hooks.json (written for Claude Code) unless the
-        # manifest carries an inline hooks object. An empty list is read as "no manifest
-        # hooks" and falls back to that file, so only an empty object disables it.
+        # Codex reads the default hooks/hooks.json (written for Claude Code, with the
+        # SessionStart ensure) unless the manifest names its own hooks. Codex 0.175+
+        # gets a dedicated file with the 1C safety hooks only (COM-5064).
         $codexHooks = $codexManifest.PSObject.Properties['hooks']
-        if (-not $codexHooks -or $codexHooks.Value -isnot [System.Management.Automation.PSCustomObject] -or
-            @($codexHooks.Value.PSObject.Properties).Count -ne 0) {
-            throw 'Codex must explicitly disable the Claude Code SessionStart hook with "hooks": {}'
+        if (-not $codexHooks -or $codexHooks.Value -isnot [string] -or $codexHooks.Value -notmatch '^\./hooks/[^/]+\.json$' -or
+            $codexHooks.Value -eq './hooks/hooks.json') {
+            throw 'Codex must reference its own hooks file ("hooks": "./hooks/codex-hooks.json"), not the Claude Code hooks.json'
+        }
+        $codexHooksPath = Join-Path $codexPlugin ($codexHooks.Value.TrimStart('.', '/') -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $codexHooksPath)) { throw "Codex hooks file is missing: $codexHooksPath" }
+        $codexHooksText = Get-Content -LiteralPath $codexHooksPath -Raw
+        $codexHooksJson = $codexHooksText | ConvertFrom-Json
+        if ($codexHooksJson.hooks.PSObject.Properties['SessionStart'] -or $codexHooksText -match 'invoke-install') {
+            throw 'Codex plugin hooks must not run the installer (SessionStart ensure is for Claude Code only)'
+        }
+        foreach ($ev in @('PreToolUse', 'PostToolUse', 'Stop')) {
+            if (-not (@($codexHooksJson.hooks.$ev.hooks.command) -match 'agent-guard\.mjs" --host codex --plugin')) {
+                throw "Codex plugin hooks lack the 1C safety hook for $ev"
+            }
         }
     }
 

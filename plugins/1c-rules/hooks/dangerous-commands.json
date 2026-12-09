@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Shared destructive-command policy for ai_rules_1c agent hooks and DSH. Patterns are case-insensitive JavaScript regular expressions.",
+  "description": "Shared destructive-command policy for ai_rules_1c agent hooks and DSH: 1C infobase, dump, repository and platform-process rules plus git/secret safety. Patterns are case-insensitive JavaScript regular expressions (flags iu).",
   "rules": [
     {
       "id": "git-reset-hard",
@@ -38,10 +38,65 @@
       "reason": "Значение пароля ИБ или хранилища нельзя выводить в терминал и контекст агента."
     },
     {
+      "id": "git-clean-force",
+      "pattern": "\\bgit(?:\\.exe)?[\"']?(?:[ \\t]+(?:-[cC]|--git-dir|--work-tree)[ \\t]+(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s;|&\"']+)|[ \\t]+--[^\\s;|&]+)*[ \\t]+clean\\b(?![^\\r\\n;|&]*[ \\t](?:-[a-z]*n[a-z]*|--dry-run)(?=[\\s;|&]|$))[^\\r\\n;|&]*?[ \\t]+(?:-[a-z]*f[a-z]*|--force)(?=[\\s;|&]|$)",
+      "reason": "git clean -f безвозвратно удаляет неотслеживаемые файлы — в выгрузке 1С это новые объекты и модули, ещё не добавленные в git."
+    },
+    {
+      "id": "git-discard-tree",
+      "pattern": "\\bgit(?:\\.exe)?[\"']?(?:[ \\t]+(?:-[cC]|--git-dir|--work-tree)[ \\t]+(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s;|&\"']+)|[ \\t]+--[^\\s;|&]+)*[ \\t]+(?:checkout|restore)\\b(?![^\\r\\n;|&]*--staged)[^\\r\\n;|&]*?[ \\t]+(?:--[ \\t]+)?[\"']?(?:\\.|:\\/|\\*)[\"']?(?=[\\s;|&]|$)",
+      "reason": "git checkout/restore по всему дереву безвозвратно отбрасывает незакоммиченные правки выгрузки конфигурации."
+    },
+    {
+      "id": "repository-unbind",
+      "pattern": "\\/ConfigurationRepositoryUnbindCfg(?=[\\s\"']|$)",
+      "reason": "Отвязка конфигурации от хранилища 1С запрещена правилами: она обходит захват объектов (REPOSITORY_PATH)."
+    },
+    {
+      "id": "repository-force-unlock",
+      "pattern": "\\/ConfigurationRepositoryUnLock\\b[^\\r\\n;|&]*[ \\t]-force(?=[\\s\"']|$)",
+      "reason": "Принудительное снятие захвата в хранилище 1С отменяет захваты других разработчиков."
+    },
+    {
+      "id": "disable-vendor-support",
+      "pattern": "\\/ManageCfgSupport\\b[^\\r\\n;|&]*[ \\t]-disableSupport(?=[\\s\"']|$)",
+      "reason": "Снятие конфигурации с поддержки поставщика необратимо и прекращает обновления; используйте расширение."
+    },
+    {
+      "id": "ibcmd-destroy-infobase",
+      "pattern": "\\bibcmd(?:\\.exe)?[\"']?[^\\r\\n;|&]*\\binfobase\\b[^\\r\\n;|&]*[ \\t](?:restore|clear|drop|delete)(?=[\\s;|&]|$)",
+      "reason": "ibcmd infobase restore/clear/drop заменяет или уничтожает данные ИБ; восстановление снимка — только через db-ops."
+    },
+    {
+      "id": "rac-drop-infobase",
+      "pattern": "\\brac(?:\\.exe)?[\"']?[ \\t][^\\r\\n;|&]*\\binfobase\\b[^\\r\\n;|&]*[ \\t]drop(?=[\\s;|&]|$)",
+      "reason": "Удаление информационной базы из кластера через rac необратимо (вместе с --drop-database удаляет и базу СУБД)."
+    },
+    {
+      "id": "delete-1c-artifacts",
+      "pattern": "(?:\\b(?:rm|del|erase|unlink)\\b|Remove-Item\\b|\\[(?:System\\.)?IO\\.File\\]::Delete)[^\\r\\n;|&]*\\.(?:1cd|cf|cfe|cfu|dt)(?=[\"'\\s;|&)]|$)",
+      "reason": "Удаление файла базы (.1CD), выгрузки .dt или файлов конфигурации .cf/.cfe/.cfu необратимо; удалите файл сами, если он точно не нужен."
+    },
+    {
+      "id": "overwrite-1c-artifacts",
+      "pattern": "(?:>>?[ \\t]*|\\b(?:Set-Content|Add-Content|Out-File|Clear-Content)\\b[^\\r\\n;|&]*?[ \\t])[\"']?[^\\s;|&\"'<>]*\\.(?:1cd|cf|cfe|cfu|dt)(?=[\"'\\s;|&)]|$)|\\b(?:cp|mv|copy|move|xcopy|Copy-Item|Move-Item)\\b[^\\r\\n;|&]*\\.1cd[\"']?[ \\t]*(?=[;|&]|$)",
+      "reason": "Перезапись файла базы (.1CD), выгрузки .dt или .cf/.cfe/.cfu текстом или копированием поверх уничтожает их содержимое."
+    },
+    {
+      "id": "mass-delete-sources",
+      "pattern": "(?:\\b(?:rm|del|erase)\\b|Remove-Item\\b)[^\\r\\n;|&]*?(?:[\\s\"'\\/\\\\])\\*(?:\\.(?:\\*|xml|bsl|mdo|os))?[\"']?(?=[\\s;|&]|$)|\\brm\\b[^\\r\\n;|&]*[ \\t](?:-[a-z]*r[a-z]*|--recursive)(?=[\\s;|&]|$)|\\b(?:rmdir|rd)\\b[^\\r\\n;|&]*[ \\t]\\/s\\b|\\bfind\\b[^\\r\\n;|&]*[ \\t](?:-delete\\b|-exec[ \\t]+rm\\b)|(?:Get-ChildItem|\\bgci\\b|\\bls\\b|\\bdir\\b)[^\\r\\n;&|]*(?:-Recurse\\b|\\.bsl\\b|\\.xml\\b|\\.mdo\\b)[^\\r\\n;&]*\\|[^\\r\\n;&]*(?:Remove-Item|\\bri\\b|\\bdel\\b|\\brm\\b)",
+      "reason": "Массовое удаление по маске или рекурсивно может стереть выгрузку конфигурации (EXPORT_PATH) и другие исходники 1С."
+    },
+    {
+      "id": "kill-1c-by-name",
+      "pattern": "\\btaskkill\\b[^\\r\\n;|&]*\\/IM[ \\t]+[\"']?(?:1cv8[cs]?|rphost|rmngr|ragent|ras|ibsrv)(?:\\.exe)?\\b|\\b(?:Stop-Process|spps|kill)\\b[^\\r\\n;|&]*-Name[ \\t]+[\"']?(?:1cv8[cs]?|rphost|rmngr|ragent|ras|ibsrv)\\b|(?:Get-Process|\\bgps\\b|\\bps\\b)[^\\r\\n;&|]*\\b(?:1cv8[cs]?|rphost|rmngr|ragent|ras|ibsrv)\\b[^\\r\\n;&]*\\|[^\\r\\n;&]*(?:Stop-Process|\\bspps\\b|\\bkill\\b)|\\b(?:pkill|killall)\\b[^\\r\\n;|&]*\\b(?:1cv8[cs]?|rphost|rmngr|ragent|ras|ibsrv)\\b",
+      "reason": "Остановка процессов 1С по имени завершает чужие сеансы Конфигуратора, клиентов и сервера; останавливайте только PID, запущенный этой командой."
+    },
+    {
       "id": "non-test-infobase",
-      "pattern": "(?:\\b1cv8(?:\\.exe)?\\b[^\\r\\n;|&]*\\b(?:DESIGNER|ENTERPRISE)\\b|\\bibcmd(?:\\.exe)?\\b[^\\r\\n;|&]*\\binfobase\\b)",
+      "pattern": "(?:\\b1cv8[cs]?(?:\\.exe)?\\b[^\\r\\n;|&]*\\b(?:DESIGNER|ENTERPRISE)\\b|\\bibcmd(?:\\.exe)?\\b[^\\r\\n;|&]*\\b(?:infobase|session)\\b|\\brac(?:\\.exe)?[\"']?[ \\t][^\\r\\n;|&]*\\b(?:infobase|session)\\b[^\\r\\n;|&]*[ \\t](?:update|terminate)(?=[\\s;|&]|$))",
       "whenNonTestInfobase": true,
-      "reason": "Работа с не тестовой ИБ требует отдельного подтверждения пользователя; INFOBASE_ROLE=prod изменять запрещено."
+      "reason": "Прямой вызов платформы (1cv8, ibcmd, rac) для не тестовой ИБ требует подтверждения пользователя: обычный путь — db-ops/web-ops и команды правил; INFOBASE_ROLE=prod изменять запрещено."
     }
   ]
 }
