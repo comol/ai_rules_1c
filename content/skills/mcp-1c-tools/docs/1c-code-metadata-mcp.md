@@ -58,7 +58,9 @@ An ordinary form (обычная форма) of a Designer export is `Forms/<И�
 - `error` **with `reason`** — the XML was **not checked**, neither a pass nor an XML defect: `xsd_pending` → retry once after `stats()` shows indexing done; `xsd_disabled`, `schema_not_generated` → no schema on this server; `external_object_not_supported` → an external data processor / report: check its forms with `object_type="Форма"`, the descriptor with `epf-validate`.
 - `error` without `reason` — read `errors` (an XML parse error is a defect).
 
-Schemas are inferred from the indexed export and the extensions the server indexes. An `invalid` naming only extension elements (`ObjectBelonging`, `BaseForm`, `ExtendedConfigurationObject`) for an extension this server does not index is a schema gap, not an XML defect: do not edit the XML; validate it with `cfe-validate`.
+**Input.** `xml_content` with `object_type` checks any file. `xml_path` / `xsd_path` read only files under the server's `CODE_PATH` (the main configuration export); any other path — an extension XML from `EXTENSION_PATHS` (`/app/extensions`), a temporary file, another project — is rejected (`Expected a .xml file under CODE_PATH`, `Requested .xml file not found under CODE_PATH`). Send such a file as `xml_content` with `object_type`; for an extension the final check is loading it into the infobase or `cfe-validate`. Never copy a file into `CODE_PATH` to check it by path: it enters the scheduled reindex and can land in a commit of the export.
+
+**Schema coverage** is a separate fact, independent of the input path: images since 26.11.2026 infer one schema per type from `CODE_PATH` and every extension the server indexes (`EXTENSION_PATHS`); older images — from `CODE_PATH` only. An `invalid` naming only extension elements (`ObjectBelonging`, `BaseForm`, `ExtendedConfigurationObject`) for an extension outside those schemas is a schema gap, not an XML defect: do not edit the XML; validate it with `cfe-validate`.
 
 ## Configuration artifacts
 
