@@ -19,12 +19,12 @@
     },
     {
       "id": "restore-infobase",
-      "pattern": "/RestoreIB(?:\\s|$)",
+      "pattern": "[\\/-]RestoreIB(?=[\\s\"']|$)",
       "reason": "/RestoreIB заменяет содержимое информационной базы снимком."
     },
     {
       "id": "erase-data",
-      "pattern": "/EraseData(?:\\s|$)",
+      "pattern": "[\\/-]EraseData(?=[\\s\"']|$)",
       "reason": "/EraseData удаляет данные информационной базы."
     },
     {
@@ -49,17 +49,17 @@
     },
     {
       "id": "repository-unbind",
-      "pattern": "\\/ConfigurationRepositoryUnbindCfg(?=[\\s\"']|$)",
+      "pattern": "[\\/-]ConfigurationRepositoryUnbindCfg(?=[\\s\"']|$)",
       "reason": "Отвязка конфигурации от хранилища 1С запрещена правилами: она обходит захват объектов (REPOSITORY_PATH)."
     },
     {
       "id": "repository-force-unlock",
-      "pattern": "\\/ConfigurationRepositoryUnLock\\b[^\\r\\n;|&]*[ \\t]-force(?=[\\s\"']|$)",
+      "pattern": "[\\/-]ConfigurationRepositoryUnLock\\b[^\\r\\n;|&]*[ \\t][\\/-]force(?=[\\s\"']|$)",
       "reason": "Принудительное снятие захвата в хранилище 1С отменяет захваты других разработчиков."
     },
     {
       "id": "disable-vendor-support",
-      "pattern": "\\/ManageCfgSupport\\b[^\\r\\n;|&]*[ \\t]-disableSupport(?=[\\s\"']|$)",
+      "pattern": "[\\/-]ManageCfgSupport\\b[^\\r\\n;|&]*[ \\t][\\/-]disableSupport(?=[\\s\"']|$)",
       "reason": "Снятие конфигурации с поддержки поставщика необратимо и прекращает обновления; используйте расширение."
     },
     {

@@ -34,7 +34,14 @@ $Dangerous = @(
     "& 'C:\Program Files\1cv8\8.3.25\bin\ibcmd.exe' infobase restore --db-path=C:\ib backup.dt",
     'Remove-Item C:\ib\1Cv8.1CD',
     '1cv8.exe DESIGNER /F C:\ib /ConfigurationRepositoryUnbindCfg -force',
-    'rac infobase --cluster=abc drop --infobase=def --drop-database'
+    'rac infobase --cluster=abc drop --infobase=def --drop-database',
+    '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnbindCfg',
+    '1cv8.exe DESIGNER /F C:\ib /ConfigurationRepositoryUnLock /force',
+    '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnLock -force',
+    '1cv8.exe DESIGNER /F C:\ib /ManageCfgSupport /DisableSupport',
+    '1cv8.exe DESIGNER /F C:\ib -ManageCfgSupport -disableSupport',
+    '1cv8.exe DESIGNER /F C:\ib -RestoreIB backup.dt',
+    '1cv8.exe DESIGNER /F C:\ib -EraseData'
 )
 $Ordinary = 'git status'
 

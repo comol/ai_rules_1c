@@ -367,7 +367,14 @@ try {
             'taskkill /F /IM 1cv8.exe',
             'ibcmd infobase restore --db-path=C:\ib backup.dt',
             'Remove-Item C:\ib\1Cv8.1CD',
-            'rac infobase --cluster=abc drop --infobase=def'
+            'rac infobase --cluster=abc drop --infobase=def',
+            '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnbindCfg',
+            '1cv8.exe DESIGNER /F C:\ib /ConfigurationRepositoryUnLock /force',
+            '1cv8.exe DESIGNER /F C:\ib -ConfigurationRepositoryUnLock -force',
+            '1cv8.exe DESIGNER /F C:\ib /ManageCfgSupport /DisableSupport',
+            '1cv8.exe DESIGNER /F C:\ib -ManageCfgSupport -disableSupport',
+            '1cv8.exe DESIGNER /F C:\ib -RestoreIB backup.dt',
+            '1cv8.exe DESIGNER /F C:\ib -EraseData'
         )
         $shellEvent = if ($tool -eq 'cursor') { 'beforeShellExecution' } else { 'PreToolUse' }
         $safe = Invoke-Hook $tool $shellEvent "safe-$tool" @{ command = 'git -C repo push -u origin main' } 'Bash'
