@@ -8,6 +8,7 @@ Thin marketplace wrapper. It does **not** ship `content/rules` as plugin rules. 
 - Matching slash commands
 - Claude Code / Cursor hooks and the OpenCode plugin that run `ensure` on a 1C project when PowerShell is installed (init or `add` the host tool; never auto-update)
 - Codex install/update skills; Codex does not run the Claude Code `SessionStart` hook
+- 1C safety hooks (`hooks/agent-guard.mjs --plugin` with the shared `hooks/dangerous-commands.json`): dangerous-command and secret guard, vendor-support warning and the BSL/XML check before "done" in Claude Code (`hooks/hooks.json`), Codex 0.175+ (`hooks/codex-hooks.json`; the user trusts them in `/hooks`) and Cursor / Grok Build (`hooks/cursor-hooks.json`); OpenCode and Kilo CLI get the command and secret guard only (`tool.execute.before` in `plugin.mjs`, `--guard-only`: no stop event, so no completion gate). They act only in a project with `.ai-rules.json` and stay silent when the installer already registered the project hooks for the same host. Gemini CLI, Qwen Code and GitHub Copilot CLI get the same hooks only through `install.ps1 -InstallHooks`
 - `plugin.mjs` for OpenCode and Kilo CLI
 - Claude Code only: the experimental, opt-in support-guard hook (below)
 
