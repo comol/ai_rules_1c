@@ -4,8 +4,9 @@
     Targeted tests for the marketplace wrapper around install.ps1.
 
 .DESCRIPTION
-    Pure-ASCII. Calls invoke-install.ps1 -DryRun only - it must not write
-    into the repo or clone GitHub.
+    Pure-ASCII. Calls invoke-install.ps1 -DryRun, and once without it
+    against a stub install.ps1 in a temp folder - it must not write into
+    the repo or clone GitHub.
 #>
 [CmdletBinding()]
 param(
