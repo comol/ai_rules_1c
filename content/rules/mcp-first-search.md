@@ -10,8 +10,6 @@ For any 1C **project-source search** (code, metadata, usages, call chains, struc
 
 **What counts as search.** Any attempt to *locate* code, metadata, or files without an exact path or qualified name, including initial "getting oriented" sweeps (globbing, listing directories, sequential module reads), falls under the hard rule below unless it is a text question. Reading a specific file **already located via MCP** for editing or full context is normal work and needs no justification.
 
-This file owns project-source search and fallback for parents and subagents.
-
 **Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`) and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
 
 **Explicit project on scoped calls.** For extensions or a multi-project graph, map current roots to `list_graph_projects`' returned base `project_id`, state it once and pass it on every supported project-data call (retries, comparisons, cursors included). Never omit scope or substitute list order, display name, `EXTENSION_NAME` or legacy `project_name`. Extensions are layers of one base `project_id`, never separate projects; follow each server's live schema (`content/rules/multi-contour-search.md`, `content/rules/extension-workspace.md`). Resolve ambiguity from descriptors before asking; local work with known scope continues.
@@ -66,12 +64,12 @@ Full-file `Read` is **normal work** — no MCP attempt, no justification note �
 
 Select the contour and verify route coverage first. The table names tool roles; use the mapped server/scope, skipping an uncovered graph for the contour's code index or scoped native fallback. A shared server's scope selectors come from its live contract (`content/rules/multi-contour-search.md`).
 
-| Need | First call (MCP) | If empty — next |
+| Need | First call | If empty — next |
 |---|---|---|
 | Find BSL code by behaviour / description | `search_code` (`semantic`, `detail_level=L1`) | `search_code` (`hybrid`) → `codesearch` |
-| Text: identifier, literal, regex | `rg -n -i "<regex>" <roots>` | Empty over all roots = absent |
+| Text: identifier, literal, regex | `rg -n -i "<regex>" <roots>` | Empty over all roots = absent; no local roots → `search_code` (`fulltext`) |
 | Text counts, file lists | `rg -c` / `rg --count-matches` / `rg -l` | — |
-| Declaration (first hit is enough); routine list of a known module | declaration pattern (*Route by question*) | `search_function` / `get_module_structure` |
+| Declaration (first hit is enough); routine list of a known module | declaration pattern (*Route by question*) | — |
 | Changed files | `git diff --name-status <ref>` | — |
 | Find a routine body by name | `search_function(name, exact=true)` | Refine name / `module_path` once when useful, then scoped `Grep` |
 | Understand a metadata object | `get_object_dossier(object_name=...)` | `get_metadata_details(object_name=...)` |

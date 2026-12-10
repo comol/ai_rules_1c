@@ -58,7 +58,7 @@ EDT's authority is its **in-memory model**, not the files in `src/`. `resync_to_
 
 ## Search and navigation
 
-`content/rules/mcp-first-search.md` is unchanged: the 1C project-index servers (`1c-graph-metadata-mcp`, `1c-code-metadata-mcp`) stay the first pick for code / metadata / usage / impact search, and native discovery tools stay the justified last resort.
+`content/rules/mcp-first-search.md` applies unchanged: text and counts go to `rg` on disk; for analysis (code / metadata / usage / impact) the 1C project-index servers (`1c-graph-metadata-mcp`, `1c-code-metadata-mcp`) stay the first pick and native discovery the justified last resort.
 
 EDT-MCP is the better source when the question is about the **live workspace** rather than the indexed snapshot:
 
@@ -70,7 +70,7 @@ EDT-MCP is the better source when the question is about the **live workspace** r
 | Definition / symbol / completion at a caret in an open module | EDT-MCP (`go_to_definition`, `get_symbol_info`, `get_content_assist`) |
 | The index is stale against fresh EDT-side edits, or the bundle is not exposed | EDT-MCP (`read_module_source`, `read_method_source`, `search_in_code`) |
 
-`search_in_code` is literal / regex and **not** ru/en dialect aware — a query written in one BSL language variant will miss the other. Use it as a last-resort textual sweep, not as a replacement for the indexed search.
+`search_in_code` is literal / regex and **not** ru/en dialect aware — a query written in one BSL language variant will miss the other. It ranks with `rg`: use it for text questions when the live workspace is ahead of the disk, never as a replacement for indexed analysis.
 
 ## Validation
 

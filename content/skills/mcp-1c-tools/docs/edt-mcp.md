@@ -49,7 +49,7 @@ EDT-MCP does **not** replace the 1C MCP bundle. The bundle owns indexed and exte
 | Applying configuration changes to an infobase from the IDE, launching, debugging, profiling | `edt-mcp` |
 | Running BSL / a query against a live infobase without EDT | `1c-data-mcp` |
 
-`search_in_code` is a literal / regex textual sweep and is **not** ru/en dialect aware — it misses the other BSL language variant. It does not satisfy the MCP-first search chain (`content/rules/mcp-first-search.md`); use the indexed servers for search and this tool for targeted textual confirmation.
+`search_in_code` is a literal / regex textual sweep and is **not** ru/en dialect aware — it misses the other BSL language variant. It ranks with `rg` (`content/rules/mcp-first-search.md → Route by question`): fit for text questions on the live workspace, never a substitute for indexed analysis.
 
 ## Safety and discipline
 
