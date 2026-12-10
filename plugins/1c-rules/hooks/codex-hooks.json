@@ -1,5 +1,5 @@
 {
-  "description": "Codex plugin hooks of 1c-rules: 1C safety hooks (agent-guard) — dangerous 1C commands, secret reads and the BSL/XML completion gate. Active only in a project with installed ai_rules_1c; silent when the project registered its own hooks.",
+  "description": "Codex plugin hooks of 1c-rules: 1C safety hooks (agent-guard) — the BSL/XML completion gate and, only with .dev.env DANGEROUS_COMMANDS_HOOK=on, the dangerous 1C command guard. Active only in a project with installed ai_rules_1c; silent when the project registered its own hooks.",
   "hooks": {
     "PreToolUse": [
       {

@@ -174,7 +174,7 @@ opencode plugin marketplace install 1c-rules
 
 Хук — команда, которую агент сам запускает до и после своих действий. В `1c-rules` эту работу делает один скрипт `agent-guard` (нужен Node.js 18+):
 
-- перед командой или чтением файла он останавливает опасные для 1С действия (список ниже) и чтение секретов, а при правке объекта на поддержке поставщика предупреждает (`SUPPORT_GUARD` в `.dev.env`: `warn` по умолчанию, `deny` или `off`);
+- перед командой он останавливает опасные для 1С действия (список ниже), если эта защита включена настройкой, а при правке объекта на поддержке поставщика предупреждает (`SUPPORT_GUARD` в `.dev.env`: `warn` по умолчанию, `deny` или `off`);
 - после правки `.bsl` и `.xml` запоминает изменённые файлы;
 - когда агент собирается закончить, требует успешную проверку синтаксиса или XML для текущего содержимого этих файлов. Продолжить работу он попросит не больше `FIX_MAX_RETRIES` раз (по умолчанию 3), после этого агент сообщает, что файлы не проверены.
 
@@ -183,13 +183,13 @@ opencode plugin marketplace install 1c-rules
 | Агент | Что защищают хуки | Где включаются |
 |---|---|---|
 | DSH | свой `agent-guard` сборки, общий реестр опасных команд | в сборке |
-| Claude Code | опасные команды, секреты, проверка перед «готово» | плагин `1c-rules` (`hooks/hooks.json`) или `install.ps1 -InstallHooks` → `.claude/settings.json` |
+| Claude Code | проверка перед «готово»; опасные команды — если защита включена | плагин `1c-rules` (`hooks/hooks.json`) или `install.ps1 -InstallHooks` → `.claude/settings.json` |
 | Codex 0.175+ | то же | плагин (`hooks/codex-hooks.json`) или `-InstallHooks` → `.codex/hooks.json`; новые хуки нужно доверить в `/hooks` |
 | Grok Build, бывший Cursor | то же | плагин (`hooks/cursor-hooks.json`) или `-InstallHooks` → `.cursor/hooks.json`; CLI `grok` запускает их только с `cursor_hook_entries` в разделе `[features]` своего `config.toml` |
 | Gemini CLI | то же | `-InstallHooks` → `.gemini/settings.json`; работают в доверенной папке проекта |
 | Qwen Code | то же | `-InstallHooks` → `.qwen/settings.json`; работают после одобрения хуков или доверия к папке проекта |
 | GitHub Copilot CLI | то же | `-InstallHooks` → `.github/hooks/ai-rules-1c.json` |
-| OpenCode, Kilo Code | только опасные команды и секреты: события остановки нет, поэтому проверки перед «готово» нет | плагин `1c-rules` (`tool.execute.before` в `plugin.mjs`) |
+| OpenCode, Kilo Code | только опасные команды, если защита включена: события остановки нет, поэтому проверки перед «готово» нет | плагин `1c-rules` (`tool.execute.before` в `plugin.mjs`) |
 | Kimi Code CLI | не подключено: хуки задаются только в пользовательском `~/.kimi-code/config.toml` | — |
 | Kiro, Cline, Windsurf (Devin Desktop) | не подключено: механизм хуков есть, но формат или работа в Windows не подтверждены | — |
 | Roo Code, Command Code, ZCode, MiMo Code, Pi, Yandex Code Assistant | нет: механизма хуков нет или он не подтверждён | — |
@@ -200,21 +200,31 @@ opencode plugin marketplace install 1c-rules
 & C:\path\to\ai_rules_1c\install.ps1 init -Tools claude-code,gemini,copilot -InstallHooks
 ```
 
+**Защита от опасных команд по умолчанию выключена.** Без неё хуки только проверяют BSL/XML перед «готово» и предупреждают об объектах на поддержке. Включить защиту можно двумя способами:
+
+- флаг установщика `-DangerousCommandsHook`: он записывает `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env` и ставит хуки, как `-InstallHooks`;
+- строка `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env`, добавленная вручную. Так защита включается и в хуках плагина.
+
+Если значение пустое или ключа нет, защита выключена. Обновление правил её не включает: у тех, кто ставил хуки раньше, после обновления защита выключится, пока её не включат этой настройкой.
+
+```powershell
+& C:\path\to\ai_rules_1c\install.ps1 update -DangerousCommandsHook
+```
+
 Хуки плагина действуют только в проекте с установленными правилами, то есть там, где есть `.ai-rules.json`. Если установщик уже подключил хуки проекта для того же агента, хуки плагина молчат, и проверка не срабатывает дважды.
 
 **Опасные команды** (полный список с причинами — [`plugins/1c-rules/hooks/dangerous-commands.json`](plugins/1c-rules/hooks/dangerous-commands.json)).
 
-Запрещены всегда:
+Когда защита включена, запрещены:
 
 - удаление или перезапись файлов `.1CD`, `.cf`, `.cfe`, `.cfu`, `.dt`, в том числе перенаправлением вывода и копированием поверх;
 - `/RestoreIB`, `/EraseData`, `ibcmd infobase restore|clear|drop`, удаление базы из кластера через `rac infobase drop`;
 - отвязка от хранилища (`/ConfigurationRepositoryUnbindCfg`), принудительное снятие захватов (`/ConfigurationRepositoryUnLock -force`), снятие с поддержки (`/ManageCfgSupport -disableSupport`);
 - рекурсивное и массовое удаление: `rm -rf`, `Remove-Item -Recurse`, `del /s`, `rmdir /s`, удаление по маске (`*`, `*.bsl`, `*.xml`) — так легко стереть выгрузку конфигурации;
 - остановка процессов 1С по имени (`1cv8`, `rphost`, `rmngr`, `ragent`, `ras`, `ibsrv`): она завершает чужие сеансы, останавливать можно только процесс с известным PID, запущенный той же командой;
-- `git reset --hard`, `git push --force`, `git clean -f`, `git checkout .` и `git restore .`;
-- чтение `.env` и `.dev.env`, вывод `IB_PASSWORD` и `REPOSITORY_PASSWORD`.
+- `git reset --hard`, `git push --force`, `git clean -f`, `git checkout .` и `git restore .`.
 
-Требуют подтверждения, если база не тестовая: прямой запуск `1cv8` в режиме `DESIGNER` или `ENTERPRISE`, `ibcmd infobase` и `ibcmd session`, изменение базы и завершение сеансов через `rac`. Обычный путь для таких операций — команды правил и `db-ops`/`web-ops`. С `INFOBASE_ROLE=test` в `.dev.env` подтверждение не нужно, с `INFOBASE_ROLE=prod` эти команды запрещены. Спросить пользователя из хука умеют только Claude Code и Grok Build. Остальные агенты такую команду запрещают и объясняют причину; проверенную команду пользователь может выполнить сам.
+Там же требуют подтверждения, если база не тестовая: прямой запуск `1cv8` в режиме `DESIGNER` или `ENTERPRISE`, `ibcmd infobase` и `ibcmd session`, изменение базы и завершение сеансов через `rac`. Обычный путь для таких операций — команды правил и `db-ops`/`web-ops`. С `INFOBASE_ROLE=test` в `.dev.env` подтверждение не нужно, с `INFOBASE_ROLE=prod` эти команды запрещены. Спросить пользователя из хука умеют только Claude Code и Grok Build. Остальные агенты такую команду запрещают и объясняют причину; проверенную команду пользователь может выполнить сам.
 
 ## Как попросить агента поставить правила
 

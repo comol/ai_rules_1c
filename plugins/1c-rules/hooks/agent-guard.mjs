@@ -15,7 +15,7 @@ const FORCED_EVENT = argValue('--event');
 // Such a hook acts only inside a project with installed ai_rules_1c (.ai-rules.json) and
 // stays silent when the installer already registered the project hooks for this host.
 const PLUGIN = process.argv.includes('--plugin');
-// --guard-only: dangerous commands and secret reads only (hosts without post/stop events).
+// --guard-only: dangerous commands only (hosts without post/stop events).
 const GUARD_ONLY = process.argv.includes('--guard-only');
 const PRE_EVENTS = new Set(['pretooluse', 'beforeshellexecution', 'beforereadfile']);
 const POST_EVENTS = new Set(['posttooluse', 'afterfileedit', 'aftermcpexecution']);
@@ -81,30 +81,8 @@ function commandText(input) {
   return String(input.command ?? input.tool_input?.command ?? input.tool_input?.cmd ?? input.tool_input?.input ?? '');
 }
 
-function collectPaths(value, out = [], depth = 0) {
-  if (!value || depth > 6) return out;
-  if (Array.isArray(value)) {
-    for (const item of value) collectPaths(item, out, depth + 1);
-    return out;
-  }
-  if (typeof value !== 'object') return out;
-  for (const [key, item] of Object.entries(value)) {
-    if (['file_path', 'filePath', 'path', 'filename', 'modulePath', 'xmlPath'].includes(key) && typeof item === 'string') {
-      out.push(item);
-    } else if (item && typeof item === 'object') {
-      collectPaths(item, out, depth + 1);
-    }
-  }
-  return out;
-}
-
 function absolutePath(pathValue, cwd) {
   return isAbsolute(pathValue) ? resolve(pathValue) : resolve(cwd, pathValue);
-}
-
-function isSecretPath(pathValue) {
-  const name = basename(pathValue).toLowerCase();
-  return name === '.env' || name === '.dev.env' || (/^\.(?:dev\.)?env\./.test(name) && !name.endsWith('.example'));
 }
 
 function deny(reason) {
@@ -149,11 +127,11 @@ function isDenied(output) {
     || Boolean(output?.hookSpecificOutput?.permissionDecision);
 }
 
+// The dangerous-command guard is opt-in: it acts only with .dev.env DANGEROUS_COMMANDS_HOOK=on
+// (installer flag -DangerousCommandsHook); empty or missing = off.
 function commandDecision(input, cwd, envFile) {
+  if (devEnvValue(envFile, 'DANGEROUS_COMMANDS_HOOK').toLowerCase() !== 'on') return null;
   const command = commandText(input);
-  for (const pathValue of collectPaths(input.tool_input).concat(collectPaths(input.file_path ? { file_path: input.file_path } : {}))) {
-    if (isSecretPath(pathValue)) return deny(`[1c-safety] Чтение или изменение ${basename(pathValue)} запрещено: файл может содержать секреты.`);
-  }
   if (!command) return null;
   const role = devEnvValue(envFile, 'INFOBASE_ROLE').toLowerCase();
   const confirmed = process.env.ONEC_IB_CONFIRMED === 'yes';

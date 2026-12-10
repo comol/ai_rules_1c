@@ -20,7 +20,7 @@ Return a compact status table with these statuses:
 | **FAIL** | The ruleset or current task environment is not ready. |
 | **SKIP** | Check is not applicable to this repository or current tool. |
 
-After the table, list only actionable fixes. Do not include secret values from `.dev.env`.
+After the table, list only actionable fixes. Secret values from `.dev.env` appear only as set / not set.
 
 ## Check 1. Current agent and rules loading
 
@@ -87,7 +87,7 @@ and report its output: every `ERRORS` line → **FAIL**, every `WARNINGS` line �
 7. **Optional UI tooling (non-blocking).** When `UI_TESTING=auto` or the user is about to run web UI tests: if `agent-browser` is not on `PATH` and no `agent-browser` MCP entry is in the active client config — report **WARN** and suggest `/install-agent-browser` (token-efficient default per `ui-testing-tools.md`). Absence of `agent-desktop` is not a WARN (desktop automation is optional for native windows).
 8. **EDT flag (non-blocking).** Report `USE_EDT` as `true` / `false` / `unknown` (missing or invalid). When `true`: check that `edt-workflow.md` exists in the rules directory (missing = **FAIL**, the install is incomplete — run `/updaterules`), and report whether EDT-MCP tools are exposed in this session (not exposed = **WARN** with the fix `/install-edt-mcp`; a closed EDT is a valid reason, not a broken install). Also report a **WARN** when `USE_EDT=true` but the working tree looks like a Designer XML dump only, or when it holds an EDT project (`.project` with `DT-INF/` or `src/Configuration/Configuration.mdo`, at the root or in a subdirectory) while `USE_EDT` is `false` / `unknown` — the flag and the tree disagree, and the fix is one line in `.dev.env`. When `USE_EDT=false` and no EDT workspace is present, say nothing about EDT.
 9. **Support channel (non-blocking).** Report whether `SUPPORT_KEY` and `SUPPORT_EMAIL` are set — never their values. Both set = **OK**. Both empty = **OK** ("канал поддержки не настроен"), not a WARN: the channel is optional and blocks no development task. Exactly one of the two set = **WARN**, because `/support` needs both — the fix is one line in `.dev.env` (`SUPPORT_KEY` — раздел 6 `config.env` дистрибутива MCP, `SUPPORT_EMAIL` — рабочий e-mail пользователя). `SUPPORT_API_URL` is **OK** in any form: empty = the default `http://104.249.10.238:18082`; a set value (for example the HTTPS entry `https://tickets.104-249-10-238.sslip.io:9444`) is used as is.
-10. Never print `IB_PASSWORD`, `SUPPORT_KEY`, tokens, license keys, or full connection strings. Report only whether they are set.
+10. `IB_PASSWORD`, `SUPPORT_KEY`, tokens, license keys and full connection strings appear in the report as set / not set.
 
 Pass criterion: `.dev.env` exists, has the critical operational fields needed for load/dump/deploy/test commands, and does not require guessing.
 

@@ -26,7 +26,7 @@ function runEnsure(projectRoot, tool) {
   })
 }
 
-// 1C safety guard (dangerous 1C commands, secret reads) through the shared agent-guard.
+// 1C dangerous-command guard through the shared agent-guard (opt-in: .dev.env DANGEROUS_COMMANDS_HOOK=on).
 // It acts only in a project with installed ai_rules_1c; resolves to the deny reason or "".
 function runGuard(projectRoot, tool, payload) {
   return new Promise((resolve) => {

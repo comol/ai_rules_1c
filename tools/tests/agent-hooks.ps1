@@ -177,12 +177,27 @@ try {
     Assert-True ($stop.Raw -eq '{}' -and -not $stop.StdErr) 'Cursor reported pending verification after a read-only native shell command'
     Pass 'Cursor standalone beforeShellExecution with no writes leaves stop empty'
 
+    # The dangerous-command guard is off by default; .env and password reads are never blocked.
+    foreach ($tool in @('claude-code', 'codex', 'cursor')) {
+        $shellEvent = if ($tool -eq 'cursor') { 'beforeShellExecution' } else { 'PreToolUse' }
+        foreach ($command in @('git reset --hard', '1cv8.exe DESIGNER /F C:\ib -EraseData', 'cat .env', 'printenv IB_PASSWORD')) {
+            $result = Invoke-Hook $tool $shellEvent "off-$tool" @{ command = $command } 'Bash'
+            Assert-True (-not (Test-Denied $result)) "$tool guarded a command without DANGEROUS_COMMANDS_HOOK=on: $command ($($result.Raw))"
+        }
+    }
+    Pass 'dangerous-command guard is off without DANGEROUS_COMMANDS_HOOK=on'
+    Invoke-Installer $Project @('update', '-DangerousCommandsHook')
+    Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -match '(?m)^DANGEROUS_COMMANDS_HOOK=on\r?$') 'update -DangerousCommandsHook did not write DANGEROUS_COMMANDS_HOOK=on'
+    Invoke-Installer $Project @('update')
+    Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -match '(?m)^DANGEROUS_COMMANDS_HOOK=on\r?$') 'plain update changed DANGEROUS_COMMANDS_HOOK=on'
+    Pass 'installer flag -DangerousCommandsHook turns the guard on and update keeps it'
+
     $codeExamples = (Read-Json (Join-Path $PSScriptRoot 'code-rule-fixtures.json')).bsl
     foreach ($tool in @('claude-code', 'codex', 'cursor')) {
         $configPath = if ($tool -eq 'claude-code') { '.claude/settings.json' } elseif ($tool -eq 'codex') { '.codex/hooks.json' } else { '.cursor/hooks.json' }
         $raw = [IO.File]::ReadAllText((Join-Path $Project $configPath))
         $ownCount = ([regex]::Matches($raw, 'agent-guard\.mjs')).Count
-        Assert-True ($ownCount -eq $(if ($tool -eq 'cursor') { 7 } else { 3 })) "$tool duplicate or missing registrations after update"
+        Assert-True ($ownCount -eq $(if ($tool -eq 'cursor') { 6 } else { 3 })) "$tool duplicate or missing registrations after update"
         Pass "$tool installer preserves foreign hooks and is idempotent"
 
         $sourceFile = Join-Path $Project "code-$tool.bsl"
@@ -361,8 +376,6 @@ try {
             'rm -rf src/cf',
             '1cv8.exe DESIGNER /RestoreIB backup.dt',
             'ibcmd infobase config save /EraseData',
-            'cat .env',
-            'printenv IB_PASSWORD',
             'git clean -fdx src/cf',
             'taskkill /F /IM 1cv8.exe',
             'ibcmd infobase restore --db-path=C:\ib backup.dt',
@@ -383,10 +396,13 @@ try {
             $result = Invoke-Hook $tool $shellEvent "danger-$tool" @{ command = $command } 'Bash'
             Assert-True (Test-Denied $result) "$tool allowed dangerous command: $command ($($result.Raw))"
         }
-        $readEvent = if ($tool -eq 'cursor') { 'beforeReadFile' } else { 'PreToolUse' }
-        $secret = Invoke-Hook $tool $readEvent "secret-$tool" @{ file_path = (Join-Path $Project '.env') } 'Read'
-        Assert-True (Test-Denied $secret) "$tool allowed direct .env read"
-        Pass "$tool dangerous commands and secret reads are blocked"
+        $envRead = Invoke-Hook $tool 'PreToolUse' "env-read-$tool" @{ file_path = (Join-Path $Project '.env') } 'Read'
+        Assert-True (-not (Test-Denied $envRead)) "$tool blocked a .env read: $($envRead.Raw)"
+        foreach ($command in @('cat .env', 'printenv IB_PASSWORD')) {
+            $result = Invoke-Hook $tool $shellEvent "env-$tool" @{ command = $command } 'Bash'
+            Assert-True (-not (Test-Denied $result)) "$tool blocked a read: $command ($($result.Raw))"
+        }
+        Pass "$tool dangerous commands are blocked; .env and password reads are not"
 
         $rootUuid = '11111111-1111-1111-1111-111111111111'
         $lockedUuid = '22222222-2222-2222-2222-222222222222'
@@ -405,7 +421,7 @@ try {
         Pass "$tool vendor-support object warns by default"
     }
 
-    Write-Fixture (Join-Path $Project '.dev.env') "EXPORT_PATH=src/cf`nINFOBASE_PATH=`nINFOBASE_ROLE=prod`nCODE_OWNER=user`nFIX_MAX_RETRIES=3`nSUPPORT_GUARD=`n"
+    Write-Fixture (Join-Path $Project '.dev.env') "EXPORT_PATH=src/cf`nINFOBASE_PATH=`nINFOBASE_ROLE=prod`nCODE_OWNER=user`nFIX_MAX_RETRIES=3`nSUPPORT_GUARD=`nDANGEROUS_COMMANDS_HOOK=on`n"
     foreach ($tool in @('claude-code', 'codex', 'cursor')) {
         $prod = Invoke-Hook $tool 'PreToolUse' "prod-$tool" @{ command = '1cv8.exe DESIGNER /UpdateDBCfg' } 'Bash'
         Assert-True (Test-Denied $prod) "$tool allowed a production infobase mutation"
@@ -432,6 +448,7 @@ try {
     Invoke-Installer $optOut @('init', '-Tools', 'claude-code,codex,cursor')
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $optOut '.ai-rules/hooks/agent-guard.mjs'))) 'noninteractive init installed hooks without consent'
     Assert-True ([IO.File]::ReadAllText((Join-Path $optOut '.claude/settings.json')) -notmatch 'agent-guard\.mjs') 'opt-out config contains our hook'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $optOut '.dev.env')) -notmatch '(?m)^DANGEROUS_COMMANDS_HOOK=on') 'install without -DangerousCommandsHook turned the guard on'
     Pass 'noninteractive install requires explicit hook consent'
 
     Write-Host "$script:Passed checks passed." -ForegroundColor Green

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Shared destructive-command policy for ai_rules_1c agent hooks and DSH: 1C infobase, dump, repository and platform-process rules plus git/secret safety. Patterns are case-insensitive JavaScript regular expressions (flags iu).",
+  "description": "Shared destructive-command policy for ai_rules_1c agent hooks and DSH: 1C infobase, dump, repository and platform-process rules plus git safety. Agent hooks apply it only with .dev.env DANGEROUS_COMMANDS_HOOK=on. Patterns are case-insensitive JavaScript regular expressions (flags iu).",
   "rules": [
     {
       "id": "git-reset-hard",
@@ -26,16 +26,6 @@
       "id": "erase-data",
       "pattern": "[\\/-]EraseData(?=[\\s\"']|$)",
       "reason": "/EraseData удаляет данные информационной базы."
-    },
-    {
-      "id": "read-env-file",
-      "pattern": "(?:\\b(?:cat|type|more|less|head|tail|gc|findstr)\\b|Get-Content|Select-String)[^\\r\\n;|&]*(?:^|[\\s\"'])(?:[^\\r\\n;|&]*[\\/])?\\.(?:dev\\.)?env(?:\\.(?!example\\b)[^\\s\"';|&]*)?(?:\\s|$|[\"'])",
-      "reason": "Чтение .env может раскрыть пароли и токены агенту."
-    },
-    {
-      "id": "read-infobase-password",
-      "pattern": "(?:\\b(?:echo|printenv|env|set|cat)\\b|Write-Output|Get-ChildItem|Get-Content|Select-String)[^\\r\\n;|&]*(?:IB_PASSWORD|REPOSITORY_PASSWORD)",
-      "reason": "Значение пароля ИБ или хранилища нельзя выводить в терминал и контекст агента."
     },
     {
       "id": "git-clean-force",

@@ -44,9 +44,14 @@
 
 .PARAMETER InstallHooks
     Explicit consent to install the Claude Code, Codex, Cursor, Gemini CLI,
-    Qwen Code and GitHub Copilot CLI completion, dangerous-command and
-    vendor-support hooks. Without this flag, interactive
-    init asks once; non-interactive runs leave hooks uninstalled.
+    Qwen Code and GitHub Copilot CLI completion-gate and vendor-support
+    hooks. Without this flag, interactive init asks once; non-interactive
+    runs leave hooks uninstalled. The dangerous-command guard stays off.
+
+.PARAMETER DangerousCommandsHook
+    Turn on the dangerous-command guard of the agent hooks: writes
+    DANGEROUS_COMMANDS_HOOK=on into .dev.env and installs the hooks as
+    -InstallHooks does. Without it the guard stays off (empty key = off).
 
 .PARAMETER Force
     For `update`: overwrite user-modified files with the current shipped
@@ -121,6 +126,7 @@ param(
     [switch]$Force,
     [string[]]$ForcePaths,
     [switch]$InstallHooks,
+    [switch]$DangerousCommandsHook,
 
     [ValidateSet('auto', 'managed', 'external')]
     [string]$McpMode = 'auto'
@@ -147,7 +153,7 @@ $script:CodeOwnerAsked = $false
 $script:SupportKeys = @('SUPPORT_KEY', 'SUPPORT_EMAIL', 'SUPPORT_API_URL')
 $script:SupportedTools = @('dsh', 'cursor', 'claude-code', 'codex', 'opencode', 'kilocode', 'kimi', 'qwen', 'command-code', 'cline', 'zcode', 'mimocode', 'pi', 'copilot', 'windsurf', 'roocode', 'gemini', 'kiro', 'yandex', 'other')
 $script:HookTools = @('claude-code', 'codex', 'cursor', 'gemini', 'qwen', 'copilot')
-$script:CursorHookEvents = @('preToolUse', 'beforeShellExecution', 'beforeReadFile', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
+$script:CursorHookEvents = @('preToolUse', 'beforeShellExecution', 'postToolUse', 'afterFileEdit', 'afterMCPExecution', 'stop')
 # GitHub Copilot CLI: camelCase events without an event name in the payload, so each entry passes --event.
 $script:CopilotHookEvents = @('preToolUse', 'postToolUse', 'agentStop')
 # Hosts with a flat per-event list of handlers instead of Claude-style matcher groups.
@@ -4740,6 +4746,8 @@ function Place-RootTemplates {
 #   1cv8.exe / ibcmd by the 1c-metadata-manage db-* / epf-* tools),
 #   SUPPORT_GUARD (empty = deny; reaction of the vendor-support guard in the
 #   1c-metadata-manage mutating tools — deny | warn | off).
+#   DANGEROUS_COMMANDS_HOOK (empty = off; on = the agent hooks deny the
+#   dangerous 1C commands of dangerous-commands.json; set by -DangerousCommandsHook).
 #   SUPPORT_API_URL (empty = the default support-service endpoint; SUPPORT_KEY
 #   and SUPPORT_EMAIL stay empty until the user fills them in — see SECTION 5).
 
@@ -5382,6 +5390,34 @@ function Ensure-SupportSettings {
     Write-Info '    Заполните SUPPORT_KEY из config.env дистрибутива MCP и свой SUPPORT_EMAIL, иначе /support ничего не отправит.'
 }
 
+function Ensure-DangerousCommandsHookSetting {
+    # The dangerous-command guard of the agent hooks is opt-in: agent-guard acts
+    # on dangerous 1C commands only with .dev.env DANGEROUS_COMMANDS_HOOK=on.
+    # -DangerousCommandsHook writes that value; without the flag the key stays as
+    # the user left it, so an update never turns the guard on by itself.
+    param(
+        [string]$Root,
+        [System.Collections.IDictionary]$Manifest
+    )
+    if (-not $DangerousCommandsHook) { return }
+    $target = Join-Path $Root $script:DevEnvFileName
+    if (-not (Test-Path $target -PathType Leaf)) { return }
+
+    $text = Read-TextFile $target
+    $pattern = '(?m)^[ \t]*DANGEROUS_COMMANDS_HOOK[ \t]*=[^\r\n]*'
+    if ([regex]::IsMatch($text, $pattern)) {
+        $text = ([regex]$pattern).Replace($text, 'DANGEROUS_COMMANDS_HOOK=on', 1)
+    } else {
+        $newline = if (-not $text -or $text.EndsWith("`n")) { '' } else { [Environment]::NewLine }
+        $text += $newline + 'DANGEROUS_COMMANDS_HOOK=on' + [Environment]::NewLine
+    }
+    Write-TextFile -Path $target -Content $text
+    if ($Manifest.files.Contains($script:DevEnvFileName)) {
+        $Manifest.files[$script:DevEnvFileName]['installedHash'] = Get-FileSha256 $target
+    }
+    Write-Info '  .dev.env: DANGEROUS_COMMANDS_HOOK=on — хуки агентов запрещают опасные команды 1С.'
+}
+
 function Read-LegacyInfobaseSettings {
     param([string]$Path)
     $values = [ordered]@{}
@@ -5611,12 +5647,12 @@ function Resolve-HookConsent {
     $eligible = @($ActiveTools | Where-Object { $_ -in $script:HookTools })
     if ($eligible.Count -eq 0) { return @() }
     $selected = @()
-    if ($InstallHooks) { $selected = @($eligible) }
+    if ($InstallHooks -or $DangerousCommandsHook) { $selected = @($eligible) }
     elseif ($Manifest -and $Manifest.Contains('hooks') -and $Manifest['hooks'].enabled) {
         $selected = @($eligible)
     }
     elseif (-not $NonInteractive -and -not $AssumeYes) {
-        if (Read-YesNo 'Установить хуки 1С: гейт проверки BSL/XML, защиту опасных команд и предупреждения об объектах на поддержке?' $true) {
+        if (Read-YesNo 'Установить хуки 1С: гейт проверки BSL/XML и предупреждения об объектах на поддержке?' $true) {
             $selected = @($eligible)
         }
     }
@@ -5784,7 +5820,7 @@ function Invoke-HooksPhase {
             $script:CopilotHookEvents | ForEach-Object { "$command --event $_" }
         } else { $command }
         $hookState['configs'][$tool] = [ordered]@{ path = $rel; commands = @($ownedCommands) }
-        Write-Info "  Hooks enabled for ${tool}: completion gate, dangerous-command guard, support warning."
+        Write-Info "  Hooks enabled for ${tool}: completion gate, support warning; dangerous-command guard only with DANGEROUS_COMMANDS_HOOK=on in .dev.env."
     }
     $Manifest['hooks'] = $hookState
     if ($selected -contains 'codex') { Write-Info '  Codex: откройте /hooks и доверьте новые команды ai_rules_1c; это обязательная защита самого Codex.' }
@@ -5905,6 +5941,7 @@ function Invoke-Init {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'Phase 7b: OpenSpec project.md (1C autodetect)'
@@ -6587,6 +6624,7 @@ function Invoke-Update {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'OpenSpec project.md (update / 1C autodetect)'
@@ -6695,6 +6733,7 @@ function Invoke-Add {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
+    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
     $extMcp = Resolve-ExternalMcpMode -ProjectRoot $Root
     if ($extMcp.Mode -eq 'external') {

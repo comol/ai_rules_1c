@@ -175,7 +175,7 @@ $PluginEvents = @{ 'claude-code' = 'PreToolUse'; 'codex' = 'PreToolUse'; 'cursor
 
 try {
     New-SourceFixture
-    Write-Fixture (Join-Path $Project '.dev.env') "EXPORT_PATH=src/cf`nINFOBASE_PATH=`nINFOBASE_ROLE=test`nCODE_OWNER=user`nFIX_MAX_RETRIES=3`nSUPPORT_GUARD=`n"
+    Write-Fixture (Join-Path $Project '.dev.env') "EXPORT_PATH=src/cf`nINFOBASE_PATH=`nINFOBASE_ROLE=test`nCODE_OWNER=user`nFIX_MAX_RETRIES=3`nSUPPORT_GUARD=`nDANGEROUS_COMMANDS_HOOK=on`n"
     Write-Fixture (Join-Path $Project '.gemini/settings.json') '{"theme":"foreign","hooks":{"BeforeTool":[{"matcher":"write_file","hooks":[{"type":"command","command":"node foreign-gemini.js"}]}]}}'
     Invoke-Installer $Project @('init', '-Tools', 'gemini,qwen,copilot', '-InstallHooks')
     $manifest = Read-Json (Join-Path $Project '.ai-rules.json')
@@ -245,6 +245,17 @@ try {
     Assert-True (-not $dup.Raw) "plugin hook ran next to the project registration: $($dup.Raw)"
     Write-Fixture $manifestPath $saved
     Pass 'plugin hook stays silent when the project registered its own hooks'
+
+    # Off by default: without DANGEROUS_COMMANDS_HOOK=on the plugin guard lets the command through.
+    $envPath = Join-Path $Project '.dev.env'
+    $savedEnv = [IO.File]::ReadAllText($envPath)
+    Write-Fixture $envPath ($savedEnv -replace '(?m)^DANGEROUS_COMMANDS_HOOK=on\r?\n', '')
+    foreach ($host_ in @('claude-code', 'codex', 'cursor')) {
+        $off = Invoke-HookCommand (Get-PluginCommand $host_ $PluginEvents[$host_]) $PluginDir (New-ShellPayload $host_ $PluginEvents[$host_] $Dangerous[0] $Project "off-$host_")
+        Assert-True (-not (Test-Denied $off)) "$host_ plugin guarded a command without DANGEROUS_COMMANDS_HOOK=on: $($off.Raw)"
+    }
+    Write-Fixture $envPath $savedEnv
+    Pass 'plugin dangerous-command guard is off without DANGEROUS_COMMANDS_HOOK=on'
 
     # OpenCode / Kilo Code: tool.execute.before of plugin.mjs throws on a dangerous 1C command.
     $probe = Join-Path $Work 'opencode-probe.mjs'

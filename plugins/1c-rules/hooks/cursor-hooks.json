@@ -25,13 +25,6 @@
         "failClosed": true
       }
     ],
-    "beforeReadFile": [
-      {
-        "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event beforeReadFile",
-        "timeout": 30,
-        "failClosed": true
-      }
-    ],
     "postToolUse": [
       {
         "command": "node ./hooks/agent-guard.mjs --host cursor --plugin --event postToolUse",
