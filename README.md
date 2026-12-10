@@ -194,7 +194,7 @@ opencode plugin marketplace install 1c-rules
 | Kiro, Cline, Windsurf (Devin Desktop) | не подключено: механизм хуков есть, но формат или работа в Windows не подтверждены | — |
 | Roo Code, Command Code, ZCode, MiMo Code, Pi, Yandex Code Assistant | нет: механизма хуков нет или он не подтверждён | — |
 
-Установщик ставит хуки только с явного согласия: флаг `-InstallHooks` или ответ «да» на его вопрос. Запуск с `-NonInteractive` без флага хуки не ставит. Пример:
+Установщик ставит хуки только с явного согласия: флаг `-InstallHooks` или `-DangerousCommandsHook` либо ответ «да» на его вопрос. Запуск с `-NonInteractive` без этих флагов хуки не ставит. Пример:
 
 ```powershell
 & C:\path\to\ai_rules_1c\install.ps1 init -Tools claude-code,gemini,copilot -InstallHooks
@@ -205,7 +205,7 @@ opencode plugin marketplace install 1c-rules
 - флаг установщика `-DangerousCommandsHook`: он записывает `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env` и ставит хуки, как `-InstallHooks`;
 - строка `DANGEROUS_COMMANDS_HOOK=on` в `.dev.env`, добавленная вручную. Так защита включается и в хуках плагина.
 
-Если значение пустое или ключа нет, защита выключена. Обновление правил её не включает: у тех, кто ставил хуки раньше, после обновления защита выключится, пока её не включат этой настройкой.
+Защиту включает только значение `on`: если значение пустое, другое или ключа нет, защита выключена. Обновление правил её не включает: у тех, кто ставил хуки раньше, после обновления защита выключится, пока её не включат этой настройкой.
 
 ```powershell
 & C:\path\to\ai_rules_1c\install.ps1 update -DangerousCommandsHook
