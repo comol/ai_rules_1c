@@ -1,16 +1,16 @@
 ---
-description: "Searching 1C project source — code, metadata, usages, files; project-index MCP versus Grep, Glob and Read. Load before any code, metadata, usage or file search in a 1C project."
+description: "Searching 1C project source — code, metadata, usages, files; analysis via project-index MCP, text via rg. Load before any code, metadata, usage or file search in a 1C project."
 alwaysApply: false
 category: tooling
 ---
 
 # MCP-first search discipline
 
-For any 1C **project-source search** (code, metadata, usages, call chains, structure, forms, layouts, **and locating source files**) — MCP project-index tools come **first**. Native discovery (`Grep` / `rg`, `Glob`, directory listing, semantic codebase search, sequential module `Read`-scanning) is the **last resort**, gated by an explicit justification note.
+For any 1C **project-source search** (code, metadata, usages, call chains, structure, forms, layouts, **and locating source files**) classify the question first (*Route by question*): text goes to `rg`; for analysis MCP project-index tools come **first** and native discovery is the **last resort**, gated by a justification note (*Hard rule*).
 
-**What counts as search.** Any attempt to *locate* code, metadata, or files without an exact path or qualified name, including initial "getting oriented" sweeps (globbing, listing directories, sequential module reads), falls under the hard rule below. Reading a specific file **already located via MCP** for editing or full context is normal work and needs no justification.
+**What counts as search.** Any attempt to *locate* code, metadata, or files without an exact path or qualified name, including initial "getting oriented" sweeps (globbing, listing directories, sequential module reads), falls under the hard rule below unless it is a text question. Reading a specific file **already located via MCP** for editing or full context is normal work and needs no justification.
 
-This file owns project-source search and fallback; `mcp-policy.md → A.4`, the `mcp-1c-tools` router, operation skills and subagent prompts point here. It applies to parents and subagents.
+This file owns project-source search and fallback for parents and subagents.
 
 **Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`) and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
 
@@ -18,12 +18,18 @@ This file owns project-source search and fallback; `mcp-policy.md → A.4`, the 
 
 ---
 
+## Route by question: analysis → MCP, text → `rg`
+
+**Analysis** needs 1C semantics the text lacks: a call told apart from its declaration, a comment or a namesake; an extension interceptor (`&Вместо` …) bound to its base target; object structure merged with an adopted copy; typed usages, movements, impact; a routine's exact bounds; search by description — the hard rule below. **Text** — the text rows of the *Quick first-pick table* — goes to `rg` (or a ripgrep-based host `Grep`) first, with no MCP attempt or note. Declarations: `rg -n -i "^\s*(Асинх\s+|Async\s+)?(Процедура|Функция|Procedure|Function)\s+<Имя>\b" <roots>`; without `<Имя>\b`, on one file, it lists the routines. A count that must mean calls or usages, or hits that must be told apart, merged or bound, are analysis.
+
+**Roots:** pass the base and **every** extension root explicitly (one call may list several; from the contour catalog or `.dev.env`) and attribute hits by root; a base-only run drops callers and handlers living in extensions.
+
+---
+
 ## Hard rule
 
-1. **Before any native discovery call on project source** (`Grep` / `rg`, `Glob` / file search, directory listing, semantic codebase search, `Read`-scanning, full-module `Read` for the sake of one routine — see *Full-file `Read` — fragment first* below), you MUST first exhaust the eligible project-index path for that contour. Only a content query counts: `list_graph_projects`, schema or status lookups and memory `recall` are not the index attempt.
-   1. `1c-graph-metadata-mcp` — `search_code`, `search_metadata`, `search_metadata_by_description`, `get_object_dossier`, `trace_impact`, `trace_call_chain`, `find_objects_using_object`, `find_usages_of_object`, `business_search` as applicable.
-   2. `1c-code-metadata-mcp` — `codesearch`, `metadatasearch`, `search_function`, `search_forms`, `get_module_structure`, `get_metadata_details`, `get_method_call_hierarchy`, `graph_dependencies`, `bsl_scope_members`, `inspect_form_layout`.
-   3. Current Code search tools (`codesearch`, `metadatasearch`, `search_function`, `helpsearch`, `search_forms`) have **no `grep` input** — file scanning is an internal fallback (`search_layer: "grep"`). Never pass a guessed switch or repeat unchanged calls; use an explicit mode only if an older server's live schema exposes it.
+1. **Before any native discovery call for an analysis question** (`Grep` / `rg`, `Glob` / file search, directory listing, semantic codebase search, `Read`-scanning, full-module `Read` for one routine — *Full-file `Read` — fragment first*), first exhaust the eligible project-index path for that contour: `1c-graph-metadata-mcp`, then `1c-code-metadata-mcp`, entry tool per need in the *Quick first-pick table*. Only a content query counts: `list_graph_projects`, schema or status lookups and memory `recall` are not the index attempt.
+   1. Current Code search tools (`codesearch`, `metadatasearch`, `search_function`, `helpsearch`, `search_forms`) have **no `grep` input** — file scanning is an internal fallback (`search_layer: "grep"`). Never pass a guessed switch or repeat unchanged calls; use an explicit mode only if an older server's live schema exposes it.
 2. **Only then `Grep` / `Glob` or another native discovery tool** — with a 1–2 sentence note in the response naming what MCP attempts missed. Silent fallback is a defect. **"Exhaust" is bounded:** one tuned call per angle + at most one useful reformulation; after a miss, native fallback is the right move, not blind chaining (`mcp-policy.md → A.4`).
 3. **Tune once before switching lanes.** Reformulate only if wording/filters can help, using documented arguments from the operation skill (`1c-code-search`, `1c-meta-info`, `1c-impact`, `1c-form-inspect`). **A lane closed by the server stays closed** (disabled capability, missing index): follow `content/rules/mcp-policy.md → C. Server answers → actions` in one step without probing sibling tools.
 4. **No-change repeats are forbidden** (`mcp-policy.md → C.1`): re-run only when parameters or project state changed.
@@ -38,7 +44,7 @@ If nothing suitable exists, state the knowledge gap instead of inventing APIs.
 
 **Read-only metadata questions:** honor an explicitly requested server; otherwise use the priority above. Retrieve only what answers the question: names/synonyms for object identification, bounded structure pages for a field list. Do not expand an identification hit into a full dossier unless its structure or evidence is needed. Code paging, payload shape and completeness checks are documented in `content/skills/mcp-1c-tools/docs/1c-code-metadata-mcp.md → Reading large metadata objects`.
 
-**Routed project standards** live in `1C-docs-mcp`'s `1c-standards` collection: use `standards`, never `docsearch` / `docinfo`. This rule lookup is outside the project-source chain; follow `content/rules/help-corpus-retrieval.md`. Reading rule files on disk is ordinary work, not search.
+Routed project standards are outside this chain (table row below); reading rule files on disk is ordinary work, not search.
 
 ---
 
@@ -63,8 +69,11 @@ Select the contour and verify route coverage first. The table names tool roles; 
 | Need | First call (MCP) | If empty — next |
 |---|---|---|
 | Find BSL code by behaviour / description | `search_code` (`semantic`, `detail_level=L1`) | `search_code` (`hybrid`) → `codesearch` |
-| Find BSL code by exact identifier / literal | `search_code` (`fulltext`) | `codesearch(query=...)` → scoped `Grep` after a bounded miss |
-| Find a routine by name | `search_function(name, exact=true)` | Refine name / `module_path` once when useful, then scoped `Grep`; no `grep` input |
+| Text: identifier, literal, regex | `rg -n -i "<regex>" <roots>` | Empty over all roots = absent |
+| Text counts, file lists | `rg -c` / `rg --count-matches` / `rg -l` | — |
+| Declaration (first hit is enough); routine list of a known module | declaration pattern (*Route by question*) | `search_function` / `get_module_structure` |
+| Changed files | `git diff --name-status <ref>` | — |
+| Find a routine body by name | `search_function(name, exact=true)` | Refine name / `module_path` once when useful, then scoped `Grep` |
 | Understand a metadata object | `get_object_dossier(object_name=...)` | `get_metadata_details(object_name=...)` |
 | Columns of tabular parts (реквизиты табличных частей) | `get_object_dossier(object_name=..., sections=["structure"])`; use indexed columns when present | On `tabular_part_columns_not_indexed`, go directly to `get_metadata_details(object_name=..., sections="tabular_parts")` (or `tabular_part="<name>"`); no further Graph attempts for missing columns |
 | Metadata search by name / structure | `search_metadata` (JSON template) | `metadatasearch` (`names_only=true`) |
@@ -82,8 +91,6 @@ Select the contour and verify route coverage first. The table names tool roles; 
 | On-disk XML shape of a form / role / DCS / MXL | `formatspec(name=…)` or `formatspec(query=…)` | `get_xsd_schema` |
 | Does the platform ship a mechanism for X (СЛАУ, crypto, data analysis, bus, bots, …)? | `docsearch(capability description)` → `docinfo` per found name (`mcp-policy.md → A.7`) | `ssl_search` for a БСП-level solution |
 | ITS standards | `its_help(query)` → `fetch_its(id)` for **every** relevant doc | — |
-
-Native discovery tools (`Grep`, `Glob` / file search, directory listing, bulk `Read`) are absent from this table on purpose — they are not a first pick for any of these needs.
 
 ---
 
@@ -106,10 +113,7 @@ This rule is a **bounded priority, not a prohibition** — the agent must always
 - no project-index MCP server exposed in the current session has **verified coverage of the selected contour** — the chain for that contour collapses; search its own files and state the missing route once, in one line;
 - an MCP result **looks wrong or stale** (contradicts known facts, predates fresh local edits) — verifying or overriding it against the disk state via `Grep` / `Read` is legitimate; after local edits the disk is the authority, not the index;
 - the target is **outside the MCP index**: non-BSL / non-metadata files (`.md` documentation, `.json` / `.yaml` configs, slash-command sources, rule files, `openspec/` artifacts, deployment logs), text fixtures, sample payloads, generated reports under `handoffs/` / `dist/` / build output;
-- a file you have already read in this session and are scanning for a literal string locally;
-- reading a file whose path came from an MCP result (edit target, full context of a found fragment) — see also *Full-file `Read` — fragment first* above.
-
-After a **bounded MCP miss** (tuned call + documented retry), fall back immediately with the one-line "what was tried" note; no further MCP calls are owed.
+- a **text question** (*Route by question*) — `rg` is the first pick, not a fallback.
 
 In all remaining 1C project-source cases — follow the hard rule above.
 
@@ -117,8 +121,4 @@ In all remaining 1C project-source cases — follow the hard rule above.
 
 ## Response gate
 
-Before delivering a result that involved any native discovery tool (`Grep` / `Glob` / file search / `Read`-scanning) on project source, include a short line in the response, e.g.:
-
-> *Tried `codesearch(query="...")` (empty), `search_function(name="...", exact=true)` (no match); fell back to `Grep` for the literal `<...>`.*
-
-One or two sentences. No bullet list of every parameter tried.
+When a native tool stood in for the index on an analysis question, say in one or two sentences what was tried, e.g. *`trace_call_chain` empty, `get_method_call_hierarchy` no match; fell back to `rg`, declarations dropped by hand.* A text question answered by `rg` needs no note.
