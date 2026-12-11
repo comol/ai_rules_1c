@@ -48,15 +48,15 @@ Routed project standards are outside this chain (table row below); reading rule 
 
 ## Full-file `Read` — fragment first
 
-`Read` of a whole BSL module to *find or understand one routine* is the same fallback as `Grep`. When the need is a fragment — retrieve at fragment level first: `get_module_structure(module_path)` for the layout, `search_code` (`detail_level="L0"`) or `search_function` for the full body of a specific routine, `bsl_scope_members` for available members of a context.
+An order, not a ban. For a routine in a large BSL module or a metadata object's `.xml`, locate it through an eligible project index first, then `Read` only the range still needed: `search_function` / `search_code` (`detail_level="L0"`) return a routine body, `get_module_structure(module_path)` the layout, `metadatasearch` / `get_object_dossier` / `get_metadata_details` attributes and paths, `bsl_scope_members` context members. No eligible index or an empty answer → ordinary reading.
 
 Full-file `Read` is **normal work** — no MCP attempt, no justification note — when:
 
-- the file is your **direct edit target** (reading before editing is mandatory, not a fallback);
-- the file is small (a few screens) — slicing it via MCP costs more than reading it;
-- you (or the user) **just edited** the file — the MCP index may lag behind the disk; the disk state is the authority;
-- whole-module context genuinely is the task (module-wide review, refactor, region restructuring);
-- the fragment returned by MCP is truncated or insufficient and full context is needed to proceed.
+- the file is your **direct edit target** (reading before editing is mandatory);
+- the file is small (a few screens) — slicing costs more than reading;
+- you (or the user) **just edited** the file — the index may lag; the disk is the authority;
+- whole-module context is the task (module-wide review, refactor, region restructuring);
+- the MCP fragment is truncated or insufficient.
 
 ---
 
