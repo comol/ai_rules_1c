@@ -1,12 +1,12 @@
 ---
-description: GPT-6.x profile (Astra, Sol, Terra, Luna) — load only when running as one of them; completion, prose, delegation
+description: GPT-6, 6.1 and 6.2 only (gpt6)
 alwaysApply: false
 category: workflow
 ---
 
-# Model profile — GPT-6 family (Astra, Sol, Terra, Luna)
+# Model profile — GPT-6, 6.1 and 6.2
 
-**Load:** you know you run as a GPT-6 family model — GPT-6, GPT-6.1 or GPT-6.2 in any tier (Astra, Sol, Terra, Luna; API ids such as `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`) — or cannot tell and `AGENT_MODEL=gpt6`; never with `AGENT_MODEL=off`; once per session, before the first non-trivial task. Contract and invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate stays as written. OpenAI publishes one prompting guide for the GPT-6.2 family, so the deltas below apply to the whole line; GPT-5.6 Sol / Terra / Luna are the previous generation — profile `gpt56`.
+**Load** only for GPT-6, GPT-6.1 or GPT-6.2 (Astra, Sol, Terra, Luna) or an unidentified parent with `AGENT_MODEL=gpt6`. `off` wins. Follow `content/rules/model-adaptation.md` for conflicts.
 
 The model follows contextual instructions closely: broad skill triggers, rigid recipes and unclear approval boundaries make it load irrelevant guidance, over-verify or stop early.
 

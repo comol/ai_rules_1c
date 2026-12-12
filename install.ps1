@@ -34,6 +34,11 @@
     (key derived from the URL hash) and reused on subsequent runs. Requires
     'git' on PATH when a URL is supplied.
 
+.PARAMETER AgentModel
+    Optional profile for a new .dev.env on init, including -NonInteractive.
+    Use gpt-6.3-astra (gpt63), another supported name or off. Default: empty.
+    Existing project settings and the client's model are unchanged.
+
 .PARAMETER NonInteractive
     Do not prompt. Use defaults: accept detected tools, skip collisions,
     keep user-modified files on conflict.
@@ -105,7 +110,7 @@
 
 .NOTES
     Target: Windows PowerShell 5.1+ (compatible with PowerShell 7+).
-    Protocol version: 1.0. See AGENT-INSTALL.md for the specification.
+    Protocol version: 1.1. See AGENT-INSTALL.md for the specification.
 #>
 
 [CmdletBinding()]
@@ -129,7 +134,9 @@ param(
     [switch]$DangerousCommandsHook,
 
     [ValidateSet('auto', 'managed', 'external')]
-    [string]$McpMode = 'auto'
+    [string]$McpMode = 'auto',
+
+    [string]$AgentModel
 )
 
 # ============================================================================
@@ -2672,14 +2679,12 @@ function Invoke-PlaceSkill {
         New-Item -ItemType Directory -Force -Path $absTarget | Out-Null
     }
 
-    # 1) Copy / refresh every source file unless the user owns it. Python
-    #    bytecode is not content: a source tree whose tools were run carries
-    #    git-ignored __pycache__ directories, and a copy tracked by an earlier
-    #    install is pruned in step 2 as no longer shipped.
+    # Local dependencies and bytecode are not part of a skill. Match within
+    # the skill so a checkout under a package directory still works.
     $sourceRels = @{}
-    foreach ($sf in Get-ChildItem -Recurse -File -Path $srcFull |
-            Where-Object { $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.Extension -ne '.pyc' }) {
+    foreach ($sf in Get-ChildItem -Recurse -File -Path $srcFull) {
         $relWithin = Get-InstallerRelativePath -BasePath $srcFull -ChildPath $sf.FullName
+        if ($relWithin -match '(^|/)(__pycache__|node_modules)/' -or $sf.Extension -eq '.pyc') { continue }
         $sourceRels[$relWithin] = $true
         $key = "$targetRelBase/$relWithin"
         if ($Manifest.files.Contains($key)) {
@@ -2838,36 +2843,24 @@ function Resolve-ModelTiers {
 #
 # Not to be confused with SUBAGENT_MODEL_* above: those pick the models the
 # SUBAGENTS run on and are stamped into agent files at placement time.
-# AGENT_MODEL names the model the parent agent itself runs on, so the ruleset
-# can adapt to that model's documented behaviour (content/rules/model-*.md,
-# router content/rules/model-adaptation.md). It is a DEFAULTED parameter read
-# by the agent at task time — every profile ships as an ordinary on-demand
-# rule, so switching the value needs no re-render and no client restart. The
-# installer only records the user's choice on first init; the /rulesmodel
-# slash command owns the key afterwards.
-#
-# Users write model names however they like, so the free-form input is
-# normalised here (the LLM channel does the same by judgement, see
-# content/commands/rulesmodel.md). Matching is by family + major version:
-# case-insensitive, punctuation- and prefix-insensitive, Russian spellings
-# accepted. A name that is not one of the supported models resolves to
-# an empty value — the base ruleset is model-neutral and complete without a
-# profile, so "no match" is a valid outcome, never an error.
+# AGENT_MODEL is a fallback when the parent cannot identify its model.
+# All profiles ship as on-demand rules. Only a new .dev.env gets a choice.
+# Keep aliases in sync with content/commands/rulesmodel.md.
 
 $script:AgentModelKey = 'AGENT_MODEL'
-$script:AgentModelValue = $null
 $script:AgentModelProfiles = [ordered]@{
     opus5   = 'Claude Opus 5'
     sonnet5 = 'Claude Sonnet 5'
     fable5  = 'Claude Fable 5 / Mythos 5'
     gpt56   = 'GPT-5.6'
-    gpt6    = 'GPT-6 (Astra, Sol, Terra, Luna)'
+    gpt6    = 'GPT-6 / 6.1 / 6.2 (Astra, Sol, Terra, Luna)'
+    gpt63   = 'GPT-6.3 Astra'
     deepseekglmqwen = 'DeepSeek V4 / GLM 5 / Qwen 3.6+ (без VPN)'
 }
 
 function Resolve-AgentModelSlug {
     # Normalises a free-form model name to a profile slug from
-    # $script:AgentModelProfiles. Returns '' when nothing matches.
+    # $script:AgentModelProfiles, 'off' or '' for an unknown name.
     param([string]$Raw)
 
     if ([string]::IsNullOrWhiteSpace($Raw)) { return '' }
@@ -2877,28 +2870,28 @@ function Resolve-AgentModelSlug {
             -replace 'сонет', 'sonnet' -replace 'фейбл', 'fable' -replace 'фабл', 'fable' `
             -replace 'мифос', 'mythos' -replace 'астра', 'astra' -replace 'гпт', 'gpt' -replace 'опенаи', 'openai' `
             -replace 'дипсик', 'deepseek' -replace 'глм', 'glm' -replace 'квен', 'qwen'
-    # Drop everything that is not a letter or a digit: spaces, dashes, dots,
-    # underscores, slashes, '#'. This also collapses provider prefixes and
-    # client-side variants into the same string ("anthropic/claude-opus-5#xhigh"
-    # -> "anthropicclaudeopus5xhigh").
-    $s = $s -replace '[^a-z0-9]', ''
-    if (-not $s) { return '' }
+    if ($s -eq 'off') { return 'off' }
+    # Remove known decorations only. Preserve the minor version and tier:
+    # a future id containing 'gpt6' or 'astra' is not a supported model.
+    $s = $s -replace '^.*[\\/]','' -replace '^(openai|anthropic)[ _-]*',''
+    $s = $s -replace '([ #_-](thinking|low|medium|high|xhigh|max|fast|\d{4}-\d{2}-\d{2}))+$',''
+    # Keep version boundaries: gpt63 is a slug, gpt-6.3 is a model, gpt-63 is neither.
+    $s = $s -replace '\s+|[._‐‑–]', '-'
 
-    # Already a canonical slug (or the dotted gpt5.6 spelling collapsed to it).
     foreach ($slug in @($script:AgentModelProfiles.Keys)) {
         if ($s -eq $slug) { return $slug }
     }
-    # Family + major version. Order matters: mythos is checked with fable.
-    if ($s -match 'fable5' -or $s -match 'mythos5' -or $s -match 'fable' -or $s -match 'mythos') { return 'fable5' }
-    if ($s -match 'opus5') { return 'opus5' }
-    if ($s -match 'sonnet5') { return 'sonnet5' }
-    if ($s -match 'gpt56') { return 'gpt56' }
-    if ($s -match 'gpt6' -or $s -match 'astra') { return 'gpt6' }
-    # One shared profile for DeepSeek V4, GLM 5 and Qwen 3.6+ / Qwen4. A bare
-    # family name means the current line; explicit older versions stay unmapped.
-    if ($s -match 'deepseek' -and $s -notmatch 'deepseek(v?[123]|r1|coder)') { return 'deepseekglmqwen' }
-    if ($s -match 'glm' -and $s -notmatch 'glm[1-4]') { return 'deepseekglmqwen' }
-    if ($s -match 'qwen(4(?!b)|3[6-9](?!b))' -or $s -match 'qwen$' -or $s -match 'qwenlatest') { return 'deepseekglmqwen' }
+    if ($s -match '^(gpt-?6-3(-?astra)?|astra-?6-3)$') { return 'gpt63' }
+    if ($s -match '^(gpt-?6(-[12])?(-?(astra|sol|terra|luna))?|astra-?6(-[12])?)$') { return 'gpt6' }
+    if ($s -match '^gpt-?5-6(-?(sol|terra|luna))?$') { return 'gpt56' }
+    if ($s -match '^(claude-?)?(fable|mythos)(-?5(-[012])?)?$') { return 'fable5' }
+    if ($s -match '^(claude-?)?opus-?5(-0)?$') { return 'opus5' }
+    if ($s -match '^(claude-?)?sonnet-?5(-0)?$') { return 'sonnet5' }
+    # Bare families select the shared profile. Match explicit versions in full,
+    # including the V4.1 Flash snapshot used in the subagent presets.
+    if ($s -match '^deepseek(-?(v?4(-?(pro|flash))?|v?4-1-?flash|v41-flash-1017|flash))?$') { return 'deepseekglmqwen' }
+    if ($s -match '^glm(-?(5(-[1-4])?(-?flash)?|latest))?$') { return 'deepseekglmqwen' }
+    if ($s -match '^qwen(-?((3-[6-8]|4)(-?(max|plus|flash))?|4-35b-a3b|latest))?$') { return 'deepseekglmqwen' }
     return ''
 }
 
@@ -2906,7 +2899,7 @@ function Read-AgentModelChoice {
     # Interactive picker for AGENT_MODEL. Returns a slug or '' (no profile).
     if ($NonInteractive) { return '' }
     Write-Info ''
-    Write-Info '  Модель головного агента — под неё будут адаптированы правила (профиль поведения):'
+    Write-Info '  Профиль правил на случай, если агент не определит свою модель (модель клиента не меняется):'
     Write-Info '    [1] Claude Opus 5               (opus5)'
     Write-Info '    [2] Claude Sonnet 5             (sonnet5)'
     Write-Info '    [3] Claude Fable 5 / Mythos 5   (fable5)'
@@ -2914,7 +2907,8 @@ function Read-AgentModelChoice {
     Write-Info '    [5] GPT-6 / 6.1 / 6.2           (gpt6: Astra, Sol, Terra, Luna)'
     Write-Info '    [6] DeepSeek / GLM / Qwen       (deepseekglmqwen: модели без VPN)'
     Write-Info '    [7] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
-    Write-Info '    [8] ввести название модели самому (в любом написании)'
+    Write-Info '    [8] ввести название модели или off (выключить профили)'
+    Write-Info '    [9] GPT-6.3 Astra               (gpt63)'
     $choice = Read-Required '  Выбор модели головного агента' '7'
     switch ($choice) {
         '1' { return 'opus5' }
@@ -2923,38 +2917,19 @@ function Read-AgentModelChoice {
         '4' { return 'gpt56' }
         '5' { return 'gpt6' }
         '6' { return 'deepseekglmqwen' }
-        '8' {
-            $raw = Read-Required '  Название модели (Enter — не задавать)' ''
-            $slug = Resolve-AgentModelSlug -Raw $raw
-            if (-not $slug -and $raw) {
-                Write-Warn "  модель '$raw' не распознана — значение не записано, агент сам применит профиль своей модели, если он есть (сменить позже: /rulesmodel)"
-            }
-            return $slug
-        }
+        '9' { return 'gpt63' }
+        '8' { return Resolve-RequestedAgentModel -Raw (Read-Required '  Название модели или off (Enter — не задавать)' '') }
         default { return '' }
     }
 }
 
-function Resolve-AgentModel {
-    # Returns the AGENT_MODEL slug for this run. Cached so the interactive
-    # prompt fires once. An existing .dev.env always wins — user values are
-    # never re-asked and never rewritten by the installer.
-    param([string]$Root)
-
-    if ($null -ne $script:AgentModelValue) { return $script:AgentModelValue }
-    $val = ''
-    $envPath = Join-Path $Root $script:DevEnvFileName
-    if (Test-Path $envPath) {
-        $keys = Read-DevEnvKeys -Path $envPath
-        if ($keys.Contains($script:AgentModelKey)) {
-            $val = Resolve-AgentModelSlug -Raw ([string]$keys[$script:AgentModelKey])
-        }
+function Resolve-RequestedAgentModel {
+    param([string]$Raw)
+    $slug = Resolve-AgentModelSlug -Raw $Raw
+    if (-not $slug -and $Raw) {
+        Write-Warn "  модель '$Raw' не распознана — AGENT_MODEL останется пустым (сменить позже: /rulesmodel)"
     }
-    elseif (-not $NonInteractive) {
-        $val = Read-AgentModelChoice
-    }
-    $script:AgentModelValue = $val
-    return $val
+    return $slug
 }
 
 function Resolve-AgentModelTier {
@@ -5133,11 +5108,13 @@ function Place-DevEnv {
     $codeOwner = Resolve-CodeOwnerAnswer
     $text = Set-DevEnvValue -Text $text -Key $script:CodeOwnerKey -Value $codeOwner
 
-    # Persist the parent agent's model profile (AGENT_MODEL). Asked once here,
-    # only while the file is being created — an existing .dev.env is never
-    # touched, and an empty value is fully valid (the agent then selects the
-    # profile by the model it knows it runs).
-    $agentModel = Resolve-AgentModel -Root $Root
+    # Existing .dev.env files returned above. A silent init without a choice
+    # leaves selection to the agent that knows the model it actually runs.
+    $agentModel = if ($script:Command -eq 'init' -and $script:AgentModel) {
+        Resolve-RequestedAgentModel -Raw $script:AgentModel
+    } else {
+        Read-AgentModelChoice
+    }
     if ($agentModel) { $text = Set-DevEnvValue -Text $text -Key $script:AgentModelKey -Value $agentModel }
 
     # Persist subagent model tiers. The values were either asked once during
@@ -5172,7 +5149,10 @@ function Place-DevEnv {
         Write-Warn "    Найдены и проект EDT ($($edtDefault.EdtPath)), и выгрузка Конфигуратора: решите, какая из них основная (edt-workflow.md)."
     }
     Write-Info "    CODE_OWNER = $codeOwner"
-    if ($agentModel) {
+    if ($agentModel -eq 'off') {
+        Write-Info '    AGENT_MODEL=off — профили выключены.'
+    }
+    elseif ($agentModel) {
         Write-Info ("    AGENT_MODEL = $agentModel (" + [string]$script:AgentModelProfiles[$agentModel] + ") — профиль правил model-$agentModel.md")
     }
     else {
@@ -6027,32 +6007,30 @@ function Write-RulesModelAnnouncement {
     param([string]$Root)
 
     $current = ''
-    $disabled = $false
+    $rawModel = ''
     if ($Root) {
         $envPath = Join-Path $Root $script:DevEnvFileName
         if (Test-Path $envPath) {
             $keys = Read-DevEnvKeys -Path $envPath
             if ($keys.Contains($script:AgentModelKey)) {
                 $rawModel = [string]$keys[$script:AgentModelKey]
-                $disabled = ($rawModel.Trim() -eq 'off')
                 $current = Resolve-AgentModelSlug -Raw $rawModel
             }
         }
     }
     Write-Info ""
-    Write-Info "Адаптация правил под модель: агент сам применяет профиль своей модели, если он есть. Задать явно —"
-    Write-Info "/rulesmodel <модель> в чате AI-клиента (название — в любом написании; /rulesmodel auto — определить"
-    Write-Info "текущую модель, /rulesmodel off — выключить профили)."
-    Write-Info "Поддерживаемые профили: opus5 (Claude Opus 5), sonnet5 (Claude Sonnet 5), fable5 (Claude Fable 5),"
-    Write-Info "gpt56 (GPT-5.6), gpt6 (GPT-6, 6.1, 6.2: Astra, Sol, Terra, Luna), deepseekglmqwen (DeepSeek V4, GLM 5, Qwen 3.6+ —"
-    Write-Info "модели без VPN). Команда пишет AGENT_MODEL в .dev.env — действует на весь проект, включая новые чаты;"
-    Write-Info "перерендер и перезапуск клиента не нужны. Профиль настраивает только стиль и инициативу (длина"
-    Write-Info "отчётов, нарратив, делегирование, лишние самопроверки) и не ослабляет обязательные проверки."
-    if ($current) {
+    Write-Info 'Профиль правил определяется по текущей модели. Если она неизвестна, действует AGENT_MODEL из .dev.env.'
+    Write-Info 'Команда /rulesmodel <модель> задаёт это значение, /rulesmodel auto определяет модель, /rulesmodel off выключает профили.'
+    Write-Info ('Профили: ' + (($script:AgentModelProfiles.Keys | ForEach-Object { "$_ (" + $script:AgentModelProfiles[$_] + ')' }) -join ', '))
+    Write-Info 'Модель клиента, размер окна, тариф и обязательные проверки не меняются.'
+    if ($current -eq 'off') {
+        Write-Info "Сейчас: AGENT_MODEL=off — профили выключены, действует базовый (модель-нейтральный) свод правил. Включить — /rulesmodel reset."
+    }
+    elseif ($current) {
         Write-Info ("Сейчас: AGENT_MODEL=$current (" + [string]$script:AgentModelProfiles[$current] + "). Выключить — /rulesmodel off.")
     }
-    elseif ($disabled) {
-        Write-Info "Сейчас: AGENT_MODEL=off — профили выключены, действует базовый (модель-нейтральный) свод правил. Включить — /rulesmodel reset."
+    elseif ($rawModel) {
+        Write-Warn 'AGENT_MODEL не распознан, значение сохранено. Проверить профиль — /rulesmodel status.'
     }
     else {
         Write-Info "Сейчас: AGENT_MODEL не задан — агент сам применяет профиль своей модели, если он есть."

@@ -78,6 +78,10 @@ jobs:
         shell: powershell
         run: .\tools\tests\code-owner-setting.ps1
 
+      - name: Agent model profiles
+        shell: powershell
+        run: .\tools\tests\agent-model-setting.ps1
+
       - name: DSH recommendation
         shell: powershell
         run: .\tools\tests\dsh-recommendation.ps1

@@ -61,6 +61,8 @@ try {
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/SKILL.md') "---`nname: probe`ndescription: Fixture`n---`n# Skill`n$refs"
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/docs/detail.md') "# Detail`n$refs"
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/scripts/probe.ps1') "# $refs`nWrite-Output 'verbatim'"
+    Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/node_modules/lib/local.js') 'local dependency'
+    Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/scripts/__pycache__/probe.pyc') 'local bytecode'
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/stale.txt') 'prune this managed file'
     [IO.File]::WriteAllBytes((Join-Path $SourceRoot 'content/skills/probe/payload.bin'), [byte[]](0..255))
     Write-Fixture (Join-Path $SourceRoot 'openspec/specs/nested/spec.md') '# Scaffold'
@@ -115,6 +117,9 @@ try {
     foreach ($rel in @('AGENTS.md', '.cursor/rules/probe.mdc', '.cursor/agents/probe.md', '.cursor/commands/probe.md',
         '.cursor/skills/probe/SKILL.md', '.cursor/skills/probe/docs/detail.md')) {
         Assert-Links (Join-Path $project $rel) '.cursor/rules' 'mdc' '.cursor/agents' '.cursor/commands' '.cursor/skills'
+    }
+    foreach ($rel in @('node_modules', 'scripts/__pycache__')) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $project ".cursor/skills/probe/$rel"))) "Installed local files: $rel"
     }
     foreach ($rel in @('scripts/probe.ps1', 'payload.bin')) {
         Assert-True ((Get-FileHash -LiteralPath (Join-Path $SourceRoot "content/skills/probe/$rel")).Hash -eq

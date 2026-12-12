@@ -1,20 +1,18 @@
 ---
-description: Model-profile contract — selection, limits, prompting baseline. Load for /rulesmodel, a profile-vs-rule conflict or a profile edit; not at session start.
+description: Profile selection and limits for /rulesmodel, mismatches and profile edits
 alwaysApply: false
 category: workflow
 ---
 
 # Active model adaptation
 
-**When to load this file:** when you need the routing / precedence contract of the model layer — the user runs `/rulesmodel`, a profile and a base rule appear to conflict, a profile is being edited, or `AGENT_MODEL` in `.dev.env` names a model other than the one you are running. **Not at session start:** for ordinary work the profile file (`content/rules/model-<slug>.md`) is self-sufficient; this file is the router, not the content.
+Load for `/rulesmodel`, a profile edit, mismatch or conflict. Ordinary tasks need only the selected profile.
 
 ## 1. What this layer is
 
-The base ruleset (`AGENTS.md` + every on-demand rule) is written **model-neutral**: it states what must be verified, which tools are mandatory, and what the delivery report must contain — none of which depends on which LLM is executing it. Vendors, however, document behaviours that differ **per model**: default verbosity, how eagerly the model narrates, plans, delegates, re-verifies its own work, or takes unrequested action, and which effort / thinking settings that model actually respects.
+Profiles tune initiative and communication for a specific model. Verification, tools and delivery requirements are shared.
 
-A **model profile** is a thin delta that tunes those documented behaviours to the running model. It exists so the same ruleset produces the same outcome on Claude Opus 5, Claude Sonnet 5, Claude Fable 5, GPT-5.6, the GPT-6 family and the DeepSeek / GLM / Qwen lines without the base rules being rewritten for a particular vendor's quirks.
-
-Sources of the deltas: the Anthropic prompting best-practices set (`platform.claude.com/docs/en/build-with-claude/prompt-engineering/…`, including the per-model pages for Opus 5 / Sonnet 5 / Fable 5 / Fable 5.2), the Anthropic context-engineering guide for the Claude 5 generation (`claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models`, July 2026 — lean context, judgement over hard style constraints, described interfaces over worked examples, progressive disclosure, code-form references), the OpenAI latest-model guide (`developers.openai.com/api/docs/guides/latest-model` → *Prompting best practices*), [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra), and for the shared DeepSeek / GLM / Qwen profile the vendor API guides (`api-docs.deepseek.com`, `docs.z.ai`, `alibabacloud.com/help/en/model-studio`) plus the per-model results of the 1C benchmark (`vibecoding1c.ru/bench`). Only the **model-specific** parts of those guides are allowed into profiles; everything a guide states for all models belongs to §5 below and is always in force.
+Sources of the deltas: the Anthropic prompting best-practices set (`platform.claude.com/docs/en/build-with-claude/prompt-engineering/…`, including the per-model pages for Opus 5 / Sonnet 5 / Fable 5 / Fable 5.2), the Anthropic context-engineering guide for the Claude 5 generation (`claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models`, July 2026 — lean context, judgement over hard style constraints, described interfaces over worked examples, progressive disclosure, code-form references), the OpenAI prompting guides for [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices) and [GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices), [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra), and for the shared DeepSeek / GLM / Qwen profile the vendor API guides (`api-docs.deepseek.com`, `docs.z.ai`, `alibabacloud.com/help/en/model-studio`) plus the per-model results of the 1C benchmark (`vibecoding1c.ru/bench`). Only the **model-specific** parts of those guides are allowed into profiles; everything a guide states for all models belongs to §5 below and is always in force.
 
 ## 2. Selecting the profile
 
@@ -26,21 +24,19 @@ The profile follows **the model you know you are running**. `AGENT_MODEL` in `.d
 | Claude Sonnet 5 | `sonnet5` | `content/rules/model-sonnet5.md` |
 | Claude Fable 5, 5.1, 5.2 (and Claude Mythos of the same versions) | `fable5` | `content/rules/model-fable5.md` |
 | GPT-5.6 | `gpt56` | `content/rules/model-gpt56.md` |
-| GPT-6 family: GPT-6, 6.1, 6.2 — Astra, Sol, Terra, Luna | `gpt6` | `content/rules/model-gpt6.md` |
+| GPT-6.3 Astra (`gpt-6.3-astra`) | `gpt63` | `content/rules/model-gpt63.md` |
+| GPT-6, GPT-6.1, GPT-6.2 (Astra, Sol, Terra, Luna) | `gpt6` | `content/rules/model-gpt6.md` |
 | DeepSeek V4 (V4, V4 Pro, V4.1 Flash), GLM 5 (5.1–5.4), Qwen 3.6–3.8 and Qwen4 — one shared profile | `deepseekglmqwen` | `content/rules/model-deepseekglmqwen.md` |
 | any other model | — | *no profile — the base ruleset applies as written* |
 
-- **Self-knowledge first.** If you know you are running a model that has a profile, apply **that** profile whatever `AGENT_MODEL` holds — empty, missing, unrecognised or the slug of another model. `AGENT_MODEL` is a project setting and may have been written for a different client: when it names another model, state the mismatch in one line and recommend `/rulesmodel` — do not silently rewrite `.dev.env` mid-task.
-- **`AGENT_MODEL` decides only when you cannot tell what you are running:** a slug from the table selects that profile; an empty, missing or unrecognised value means no model layer.
-- **`AGENT_MODEL=off` switches the layer off for the project** — no profile is applied even when you know your model. `/rulesmodel off` writes it; `/rulesmodel reset` clears the key again.
-- **Never ask** for the value at task time, never guess it, never treat its absence as a defect — the base ruleset is complete without a profile. The canonical editor is the `/rulesmodel` command (`content/commands/rulesmodel.md`).
-- **Load once per session**, before the first non-trivial task, together with the rest of the always-on layer. A profile is small (≈1–2k tokens); do not re-read it per task and do not load more than one.
-- **No family guessing.** A model without its own profile (Claude Opus 4.8 / 4.6, Sonnet 4.6, GPT-5.5 and earlier, DeepSeek V3.x / R1, GLM 4.x, Qwen 3.5 and earlier, and every other vendor's model — Kimi, MiniMax, Grok, Gemini, GigaChat, …) runs the base ruleset. GPT-5.6 (`gpt56`, including its Sol / Terra / Luna tiers) and the GPT-6 family (`gpt6`) are different profiles — do not apply one to the other. Applying a neighbouring profile "because it is close" is wrong — profiles encode deltas that are only correct for the named model. The user may still opt in explicitly through `/rulesmodel <slug>`; then honour the choice and say which profile is active.
-- **Subagents select their own profile.** `AGENT_MODEL` describes the model the **parent** runs on; `SUBAGENT_MODEL_CODING` / `_ANALYSIS` / `_LIGHT` are the concrete models the **installer** stamps into subagent files per tier (`content/rules/subagents.md → Model-tier routing`, edited by `/economymode models`). Changing one never changes the other. A subagent applies a profile only from its own knowledge of the model it runs (unless `AGENT_MODEL=off` disables the layer project-wide) and never takes a slug from `AGENT_MODEL`; the parent does not translate profiles for it (`content/rules/subagent-core.md`).
+1. `AGENT_MODEL=off` disables the layer for every agent, including subagents.
+2. If you know your model, use its row, including the base-only row. A different configured slug is a fallback for another session. Mention the mismatch and suggest `/rulesmodel` without rewriting `.dev.env`.
+3. Only a parent unable to identify its model uses the configured profile. Empty, missing or unrecognised values give that parent the base rules. Subagents rely on their own identity (`content/rules/subagent-core.md`). `SUBAGENT_MODEL_*` controls placement independently.
+4. Read at most one profile before the first non-trivial task. Never ask at task time or borrow a neighbouring profile. Re-evaluate after an explicit configuration or model change. Stop applying the old profile before switching.
 
 ## 3. Accepted spellings (normalisation)
 
-Free-form input (`/rulesmodel` or a manual `.dev.env` edit) resolves to a slug from §2 by **family + major version**, case-insensitive, ignoring spaces, dashes, dots, underscores, vendor prefixes, client-side effort suffixes and language (`anthropic/claude-opus-5#xhigh` → `opus5`). Ambiguous or unsupported input (`gpt-5.5`, `opus 4.8`, `haiku`, a bare `claude` or `5`, …) resolves to **nothing** — no slug is written, never a silently coerced neighbour. The value written is always the dot-free slug of §2 (`gpt56`, `gpt6`) — rule file names and the `AGENTS.md` path rewriting require it. Alias table — `content/commands/rulesmodel.md → Accepted spellings`.
+Match the full model and version, including the GPT minor and tier where specified. For manual values and `/rulesmodel` use `content/commands/rulesmodel.md → Accepted spellings`. Store the dot-free slug. Unsupported or ambiguous input has no match.
 
 ## 4. Precedence — what a profile may and may not change
 
@@ -60,7 +56,7 @@ A profile tunes **how much the agent does on its own initiative** and **how it c
 **A profile MUST NOT** touch any of these, and any reading of a profile that seems to do so is a misreading:
 
 - the hard gates **and the reads they mandate** — the load gate of `AGENTS.md → MCP Tool Calling` (`mcp-policy.md`, the router, the operation skill), `coding-standards.md` and `project-memory.md` before 1C work, `1c-metadata-manage` for metadata mutations and infobase-operation tooling (`AGENTS.md → Skills and Subagents`), MCP-first search (`content/rules/mcp-first-search.md`), the platform-capability check and `templatesearch` / `recall` obligations (`AGENTS.md → MCP Tool Calling → A`), and the memory gates (`AGENTS.md → Project memory`). "Lean context" in a profile trims optional reading, never a mandated one;
-- the validator chain and its budget (`syntaxcheck → check_1c_code → review_1c_code`, `mcp-policy.md → B.1`) or the gates in `content/rules/verification-gates.md`. **Mandated validator calls are tool evidence, not self-verification** — a profile that damps "over-verification" damps only the extra passes the agent invents for itself;
+- the validator chain and its budget (`syntaxcheck_file → check_1c_code → review_1c_code`, `mcp-policy.md → B.1`) or the gates in `content/rules/verification-gates.md`. **Mandated validator calls are tool evidence, not self-verification** — a profile that damps "over-verification" damps only the extra passes the agent invents for itself;
 - triage (`content/rules/verification-policy.md`), the `CONFUSION` obligation on material forks, the completeness / no-placeholders principle, the source-language policy, or the conditional evidence one-liners of `content/rules/verification-delivery.md`;
 - the requirement to confirm destructive or hard-to-reverse actions.
 

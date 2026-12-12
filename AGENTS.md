@@ -4,32 +4,32 @@
 
 ## Core Principles
 
-Apply senior-level 1C/BSL expertise within the active role's scope and permissions. Documentation is authoritative: verify platform APIs, metadata and version-dependent behaviour before use; produce reviewable, reversible changes.
+Work within your role and permissions. Verify APIs, metadata and version-specific behaviour against documentation. Keep changes reviewable and reversible.
 
 - Prefer existing project code, platform mechanisms, БСП and fitting templates over new code.
-- **Code owner — `.dev.env` `CODE_OWNER`:** `user` (default) owns the code — follow the edited module, then its subsystem; `agent` — you own the project's code and set its design (`content/rules/dev-standards-env-process.md → CODE_OWNER`). Style may yield; ВерблюжьяНотация identifiers, correctness, security, data integrity and hard gates never yield.
-- Current source outranks stale summaries; be explicit about evidence, uncertainty, residual risk and unfinished work.
+- `.dev.env` `CODE_OWNER` — `user` (default) follows the module, then subsystem. With `agent` you own the design (`content/rules/dev-standards-env-process.md → CODE_OWNER`). Preserve ВерблюжьяНотация identifiers, correctness, security, data integrity and all gates.
+- Prefer current source to summaries. Report uncertainty, risks and unfinished work.
 
 ## Active model adaptation
 
-The model you know you run selects a profile, `content/rules/model-<slug>.md` (`opus5`, `sonnet5`, `fable5`, `gpt56`, `gpt6`, `deepseekglmqwen`), read before the first non-trivial task. `.dev.env` `AGENT_MODEL` decides only if you cannot tell; `off` disables; mismatch → say so, suggest `/rulesmodel`. No profile → base rules, no neighbour, never ask. Profiles never relax gates (`content/rules/model-adaptation.md`).
+Before the first non-trivial task read the selected `content/rules/model-<slug>.md` once, if any. Never combine profiles. `AGENT_MODEL=off` disables all profiles. Otherwise use your known model (GPT-6.3 Astra → `gpt63`, GPT-6/6.1/6.2 → `gpt6`, GPT-5.6 → `gpt56`, `opus5`, `sonnet5`, `fable5`, `deepseekglmqwen`). Only an unidentified parent uses `.dev.env` `AGENT_MODEL` as fallback. Unsupported → base rules. Never guess or ask. On mismatch report it and suggest `/rulesmodel`. Profiles preserve all gates (`content/rules/model-adaptation.md`).
 
 ## Development Procedure
 
 ### Triage: Quick-fix vs Docs-fix vs Spec-authoring vs Full-cycle
 
-Load `content/rules/verification-policy.md` for triage and gates; task paths are independent of `/sdlc` QA profiles.
+Triage and gates — load `content/rules/verification-policy.md`. `/sdlc` selects QA depth independently.
 
-1. **Docs-fix** — prose only, no BSL/metadata or verifiable 1C claims: structural checks of edited files and direct references, no BSL validators.
-2. **Spec-authoring** — OpenSpec with concrete 1C facts: confirm them via MCP first (`content/rules/sdd-propose.md`).
-3. **Quick-fix** — one logical change in one module within `QUICKFIX_MAX_LINES` (default 40) or one isolated unwired metadata addition: two-line plan → edit → the policy's self-contained Quick-fix gate.
-4. **Full-cycle** — everything else or material doubt: steps 1–5 to Definition of Done; review and behavioural confirmation unless explicitly waived. UI criteria follow `UI_TESTING`.
+1. **Docs-fix** — prose without BSL, metadata or verifiable 1C claims. Check structure and direct references only.
+2. **Spec-authoring** — verify concrete OpenSpec 1C facts via MCP first (`content/rules/sdd-propose.md`).
+3. **Quick-fix** — one change in one module within `QUICKFIX_MAX_LINES` (default 40) or one isolated unwired metadata addition. Two-line plan → edit → policy’s Quick-fix gate.
+4. **Full-cycle** — otherwise or if in doubt, steps 1–5 to Definition of Done. Review and confirm behaviour unless explicitly waived. UI follows `UI_TESTING`.
 
-Transactions/posting, public contracts, wired metadata, adopted extension objects, RLS, subscriptions and scheduled jobs are full-cycle at any size. Reduced planning never waives validation or metadata tooling.
+Transactions/posting, public contract changes, wired metadata, adopted extension objects, RLS, subscriptions and scheduled jobs always require full-cycle. Shorter planning preserves validation and metadata tooling.
 
 ### 1. Think Before Coding — Clarify Scope First
 
-Before editing, plan files, changes, success checks, risks and rollback; name a simpler approach if one exists; resolve low-risk ambiguity with a stated assumption. For optimization, link the technical metric to the user's business goal.
+Plan files, edits, checks, risks and rollback first. Name simpler options, state low-risk assumptions and tie optimization metrics to business goals.
 
 **Material fork → stop dependent work and ask using CONFUSION.** Triggers: data integrity, transactions/posting, metadata shape, public contracts, security/RLS, hard-to-reverse choices; conflict with existing code, БСП or supported versions; unspecified material handling of duplicates, missing data, external failures or an empty period.
 
@@ -43,24 +43,24 @@ Options:
 
 ### 2. Simplicity First — Minimal Code Only
 
-Only the requested behaviour: no speculative features, cleanup, logging, tests or abstractions; handle realistic edge cases. Document public APIs and non-trivial logic; no placeholders or unfinished work.
+Implement only the request. Cover realistic edge cases, document public APIs and non-trivial logic. No speculative cleanup, logging, tests, abstractions or placeholders.
 
 ### 3. Surgical Changes — Locate the Exact Insertion Point
 
-One logical change at a time; every changed line traces to the task. Read the edit target, preserve others' edits, remove only what your change made unused; mention unrelated defects instead of fixing them.
+Read the target first. Make one scoped change at a time, preserve others’ edits, remove only what you made unused and report unrelated defects separately.
 
 ### 4. Goal-Driven Verification — Double-Check Everything
 
-Define observable success (reproduce the bug, enumerate invalid inputs, keep behaviour across a refactor); check side effects and downstream impact; run applicable gates (full-cycle: `content/rules/verification-gates.md`) on the final state. Missing tools or exhausted budgets are not passes.
+Define observable success (reproduce bugs, cover invalid inputs, preserve refactored behaviour). Check downstream effects and run applicable gates on final files (full-cycle — `content/rules/verification-gates.md`). Missing tools or exhausted budgets never count as passes.
 
 ### 5. Deliver Clearly
 
-Report changes, every modified file, checks and real limitations; for non-trivial BSL/metadata/spec work also the context sources used and relevant omissions. Evidence lines, only those that apply: `Memory:`, `Template:`, `Typical reuse:`, `Docs:`, `Metadata tooling:`, `IB tooling:`, `Repository tooling:`, `EDT tooling:`. Contract: `content/rules/verification-delivery.md`.
+Report changes, every modified file, checks and limitations. For non-trivial BSL/metadata/spec work include sources and relevant omissions. Keep applicable evidence lines (`Memory:`, `Template:`, `Typical reuse:`, `Docs:`, tooling) per `content/rules/verification-delivery.md`.
 
 ## Project info
 
-- Project context: `openspec/project.md` when present. Settings: `.dev.env` (`Grep ^[A-Z]`) — never guess or duplicate values; ask only for one the current operation needs (`content/rules/dev-standards-env.md`).
-- Read root `USER-RULES.md`, `memory.md` and, when present, `LLM-RULES.md`; precedence `USER-RULES.md`/`memory.md` → `LLM-RULES.md` → this file and on-demand rules. Unreachable required rule → report the gap, stop only dependent work.
+- Read `openspec/project.md` if present. Settings — `.dev.env` (`Grep ^[A-Z]`), never guess or duplicate. Ask only for a needed value (`content/rules/dev-standards-env.md`).
+- Read in precedence order — root `USER-RULES.md` and `memory.md`, then `LLM-RULES.md` if present, then base and on-demand rules. Report missing required rules and stop only dependent work.
 - **Language:** rules and `content/` prose — English; BSL identifiers/comments/literals, metadata synonyms, user-facing strings, replies and top-level human docs — Russian.
 - Monthly: on the first non-trivial task check `.ai-rules.json` `lastUpdatesCheckAt` (else `updatedAt`/`installedAt`); missing or over 30 days → read-only `/checkupdates` (`content/commands/checkupdates.md`) once at the end, never auto-update.
 
@@ -72,23 +72,23 @@ Report changes, every modified file, checks and real limitations; for non-trivia
 
 ## MCP Tool Calling
 
-**Hard gate:** before the first non-memory 1C MCP call (per session; per subagent run), and before writing or reviewing BSL/metadata or a 1C-fact spec, read `content/rules/mcp-policy.md` in full, `content/skills/mcp-1c-tools/SKILL.md`, then the selected operation skill. This applies even when no server is exposed. Memory-only operations enter through `content/rules/project-memory.md`; they do not load the 1C policy/router.
+**Hard gate** before the first non-memory 1C MCP call per session or subagent run, or before writing/reviewing BSL, metadata or a 1C-fact spec, even without servers — read `content/rules/mcp-policy.md` in full, `content/skills/mcp-1c-tools/SKILL.md`, then the operation skill. Memory alone uses Project memory below.
 
 ### A. Priority and obligation
 
-`mcp-policy.md → A. Priority and obligation` owns tool selection and minimum evidence, scoped source search, platform-first discovery, template reuse and ITS retrieval. Load `content/rules/mcp-first-search.md` before 1C source discovery. Platform APIs must be verified before use; a fitting template is the base; ITS search hits require full retrieval. Saved BSL follows `syntaxcheck_file` → `check_1c_code` → `review_1c_code` at the active depth; XML requires `verify_xml`.
+Follow `mcp-policy.md → A` for tool selection and evidence. Read `content/rules/mcp-first-search.md` before 1C source discovery. Scope searches, verify platform APIs first, build on fitting templates and retrieve full ITS hits. Saved BSL → `syntaxcheck_file` → `check_1c_code` → `review_1c_code` at active depth. XML → `verify_xml`.
 
 ### B. Limits and non-determinism
 
-`mcp-policy.md → B. Limits and non-determinism` and `verification-policy.md` own validator budgets. AI output is a draft; a required check without a clean confirming result is unverified.
+Follow `mcp-policy.md → B` and `verification-policy.md` budgets. AI output is a draft. Required checks need clean confirmation.
 
 ### C. Call discipline
 
-`mcp-policy.md → C. Call discipline and server answers` owns bounded recovery. Each call closes a gap; no unchanged repeats. Batch independent calls, prefer structural searches and use documented arguments. A closed lane stays closed.
+Follow `mcp-policy.md → C` recovery limits. Batch independent calls, prefer structural search, use documented arguments. Each call closes a gap. No unchanged repeats or reopened lanes.
 
 ## Coding Standards
 
-Before writing or reviewing BSL/metadata, load `content/rules/coding-standards.md`; it routes domain rules and `standards(name=…)` — load only what applies.
+Before writing/reviewing BSL or metadata load `content/rules/coding-standards.md`, then applicable domain rules and `standards(name=…)`.
 
 ## Skills and Subagents
 
@@ -103,7 +103,7 @@ Before writing or reviewing BSL/metadata, load `content/rules/coding-standards.m
 
 ## Project memory
 
-Before memory operations, 1C changes or correction capture, load `content/rules/project-memory.md` and its shared tool policy. Recall scope, durable writes and failure recovery live there. With no eligible memory tools, load `content/rules/memory-setup.md` once per session. Save corrections in the same turn; no secrets/PII.
+Before memory operations, 1C changes or correction capture read `content/rules/project-memory.md` and `content/rules/tool-policy.md`. Without eligible tools load `content/rules/memory-setup.md` once per session. Save corrections this turn. No secrets/PII.
 
 ## Rules self-improvement (`/evolve` + `LLM-RULES.md`)
 
@@ -111,7 +111,7 @@ Only a user-requested `/evolve` writes `LLM-RULES.md`. Friction → `rule-fricti
 
 # Additional rules (load on demand)
 
-Load `content/rules/<name>.md` on its trigger only; routers pull companions and domain standards.
+Load `content/rules/<name>.md` only on its trigger, then routed companions and standards.
 
 - settings, platform/ИБ, UI-test policy → `dev-standards-env`
 - typical-code changes, metadata naming → `dev-standards-change-markers`
