@@ -1,4 +1,4 @@
-﻿# db-load-git v1.39 — Load Git changes into 1C database
+﻿# db-load-git v1.45 — Load Git changes into 1C database
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -405,6 +405,7 @@ $script:V8OwnedKeys = @(
     '/UseTemplate', '/AddToList', '/Execute', '/C', '/URL', '/UC',
     '/DumpIB', '/RestoreIB', '/DumpCfg', '/LoadCfg',
     '/DumpConfigToFiles', '/LoadConfigFromFiles', '/UpdateDBCfg',
+    '-Extension', '-AllExtensions',
     '/DumpExternalDataProcessorOrReportToFiles', '/LoadExternalDataProcessorOrReportFromFiles'
 )
 # Пакетные команды платформы. В одной командной строке DESIGNER выполняет ТОЛЬКО ПОСЛЕДНЮЮ,
@@ -421,7 +422,7 @@ $script:V8BatchKeys = @(
 $script:IbcmdOwnedKeys = @(
     '--db-path', '--data', '--out', '--file', '--load', '--restore',
     '--import', '--export', '--apply', '--force', '--create-database',
-    '--user', '--password'
+    '--user', '--password', '--extension'
 )
 $script:V8SecretKeys = @('/P', '/UC', '/WSP', '/AWSP', '/ConfigurationRepositoryP')
 $script:IbcmdSecretKeys = @('--password', '--token', '--db-pwd')
@@ -1063,7 +1064,7 @@ function Invoke-ApplyCheck {
     }
 }
 
-# Проверить и напечатать. $true, если платформа расширение не применит — вызывающий решает,
+# Проверить и напечатать. $true, если платформа сообщила о проблемах применимости — вызывающий решает,
 # поднимать ли код возврата (строгий режим).
 function Invoke-ApplyCheckReport {
     param([string]$Exe, [string[]]$ConnArgs, [string]$Extension, [string[]]$ExtraArgs)
@@ -1073,7 +1074,7 @@ function Invoke-ApplyCheckReport {
         return $false
     }
     if ($ac.ExitCode -ne 0 -or $ac.Lines.Count -gt 0 -or $ac.DumpError) {
-        Write-Host "[warning] the extension is loaded, but the platform will not apply it:" -ForegroundColor Yellow
+        Write-Host "[warning] applicability check reports problems; the extension may not be applied or may be applied partially:" -ForegroundColor Yellow
         foreach ($l in $ac.Lines) { Write-Host "  $l" -ForegroundColor Yellow }
         if ($ac.DumpError -and $ac.Lines.Count -eq 0) { Write-Host "  $($ac.DumpError)" -ForegroundColor Yellow }
         return $true
@@ -1100,6 +1101,50 @@ function Get-ApplyCheckEnabled {
 }
 
 
+function Invoke-UpdateRun {
+    # Отдельный /UpdateDBCfg: своя область расширения, свой /Out, свой /DumpResult.
+    param(
+        [string]$Extension,
+        [string[]]$ConnArgs,
+        [string[]]$ExtraArgs,
+        [string]$TempDir
+    )
+    $a = @("DESIGNER") + $ConnArgs + @("/UpdateDBCfg")
+    if ($Extension) { $a += "-Extension", "`"$Extension`"" }
+    $outFile = Join-Path $TempDir ("update_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $resultFile = Join-Path $TempDir ("result_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $a += "/DumpResult", "`"$resultFile`""
+    $a += "/Out", "`"$outFile`"", "/DisableStartupDialogs"
+    $a += @($ExtraArgs | ForEach-Object { ConvertTo-QuotedIfNeeded $_ })
+    Write-Host "Running: 1cv8.exe $(Protect-Secrets ((Format-ArgsForDisplay $a '1cv8') -join ' ') @($Password, $UserName, $__repo.Password))"
+    $res = Invoke-PlatformProcess $V8Path $a -PreQuoted
+    if ($res.ExitCode -eq 0) {
+        $dumpError = Get-DumpResultError $resultFile
+        if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red; $res.ExitCode = 1 }
+    }
+    $log = $null
+    if (Test-Path -LiteralPath $outFile) {
+        $log = Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue
+        if ($log) {
+            Write-Host "--- Update log ---"
+            Write-Host $log
+            Write-Host "--- End ---"
+        }
+    }
+    Write-PlatformOutput $res.Output
+    if ($res.ExitCode -eq 0 -and $log) {
+        $failures = @(Find-SilentRejections $log)
+        foreach ($line in ($log -split "`r?`n")) {
+            if ($line -match 'Ошибка (при )?обновлени[яи] конфигурации базы данных') { $failures += $line.Trim() }
+        }
+        if ($failures.Count -gt 0) {
+            foreach ($f in $failures) { Write-Host "[error] $f" -ForegroundColor Red }
+            return 1
+        }
+    }
+    return $res.ExitCode
+}
+
 $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1cv8" }
     if ($InfoBaseServer) { $InfoBaseServer = $InfoBaseServer.Trim().Trim('"', "'").Trim() }
     if ($InfoBaseRef)    { $InfoBaseRef    = $InfoBaseRef.Trim().Trim('"', "'").Trim() }
@@ -1119,7 +1164,7 @@ $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1c
 }
 
 # --- Resolve additional arguments for the selected engine ---
-$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password' }
+$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password'; '-Extension' = '-Extension <name>'; '-AllExtensions' = '-AllExtensions'; '--extension' = '-Extension <name>' }
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 # --- Validate config dir ---
@@ -1134,11 +1179,10 @@ if ($Source -eq "Commit" -and -not $CommitRange) {
     exit 1
 }
 
-# --- -AllExtensions: загрузка частями идёт по одному расширению ---
-# Конфигуратор сочетание -AllExtensions с -listFile отвергает сам, ibcmd его не поддерживает.
+# --- -AllExtensions: навык грузит изменения частично, по одному расширению ---
 if ($AllExtensions) {
-    Write-Host "Error: -AllExtensions cannot be combined with a partial load" -ForegroundColor Red
-    Write-Host "  Загружайте расширения по одному: -Extension <имя>, -ConfigDir — каталог этого расширения." -ForegroundColor Yellow
+    Write-Host "Error: db-load-git does not support -AllExtensions; use -Extension <name>" -ForegroundColor Red
+    Write-Host "  Загружайте расширения по одному: -Extension <имя>." -ForegroundColor Yellow
     exit 1
 }
 
@@ -1336,6 +1380,7 @@ try {
         Write-PlatformOutput $output
         if ($UpdateDB) {
             $applyArgs = @("infobase", "config", "apply", "--db-path=$InfoBasePath", "--force")
+            if ($Extension) { $applyArgs += "--extension=$Extension" }
             if ($UserName) { $applyArgs += "--user=$UserName" }
             if ($Password) { $applyArgs += "--password=$Password" }
             $applyArgs += "--data=$tempDir"
@@ -1345,18 +1390,19 @@ try {
             $applyOut = $__ib.Output
             $exitCode = $__ib.ExitCode
             if ($exitCode -eq 0) {
-                Write-Host "Database configuration updated successfully" -ForegroundColor Green
+                if ($Extension) { Write-Host "Extension '$Extension' updated successfully" -ForegroundColor Green }
+                else { Write-Host "Database configuration updated successfully" -ForegroundColor Green }
             } else {
                 Write-Host "Error updating database configuration (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
             }
+            Write-PlatformOutput $applyOut
+        }
         # Проверку применимости умеет только 1cv8 — соединение для неё собираем в его форме.
         if ($exitCode -eq 0 -and $Extension -and (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck)) {
             $acConn = @("/F", "`"$InfoBasePath`"")
             if ($UserName) { $acConn += ("/N" + (ConvertTo-QuotedText $UserName)) }
             if ($Password) { $acConn += ("/P" + (ConvertTo-QuotedText $Password)) }
             if ((Invoke-ApplyCheckReport $V8Path $acConn $Extension @()) -and ($StrictLog -or $ApplyCheck)) { $exitCode = 1 }
-        }
-            Write-PlatformOutput $applyOut
         }
         exit $exitCode
     }
@@ -1398,8 +1444,8 @@ try {
         $arguments += "-Extension", "`"$Extension`""
     }
 
-    # --- UpdateDB ---
-    if ($UpdateDB) {
+    # Extension loads need a separate, explicitly scoped update.
+    if ($UpdateDB -and -not $Extension) {
         $arguments += "/UpdateDBCfg"
     }
 
@@ -1463,6 +1509,18 @@ try {
         Write-Host "[warning] platform reported success, but the log contains $($silentFailures.Count) problem(s):" -ForegroundColor Yellow
         foreach ($f in $silentFailures) { Write-Host "  $f" -ForegroundColor Yellow }
         if ($StrictLog) { $exitCode = 1 }
+    }
+
+    # --- UpdateDB для расширения: отдельным запуском ---
+    if ($exitCode -eq 0 -and $UpdateDB -and $Extension) {
+        Write-Host "Updating extension '$Extension'..."
+        $updExit = Invoke-UpdateRun -Extension $Extension -ConnArgs $connArgs -ExtraArgs $extraArgs -TempDir $tempDir
+        if ($updExit -ne 0) {
+            Write-Host "Error updating extension '$Extension' (code: $updExit)$(Get-ExitAnnotation $updExit)" -ForegroundColor Red
+            $exitCode = $updExit
+        } else {
+            Write-Host "Extension '$Extension' updated successfully" -ForegroundColor Green
+        }
     }
 
     # Расширение могло загрузиться «успешно» и остаться неприменимым — спрашиваем платформу.

@@ -1,4 +1,4 @@
-﻿# db-load-xml v1.41 — Load 1C configuration from XML files
+﻿# db-load-xml v1.47 — Load 1C configuration from XML files
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -332,6 +332,7 @@ $script:V8OwnedKeys = @(
     '/UseTemplate', '/AddToList', '/Execute', '/C', '/URL', '/UC',
     '/DumpIB', '/RestoreIB', '/DumpCfg', '/LoadCfg',
     '/DumpConfigToFiles', '/LoadConfigFromFiles', '/UpdateDBCfg',
+    '-Extension', '-AllExtensions',
     '/DumpExternalDataProcessorOrReportToFiles', '/LoadExternalDataProcessorOrReportFromFiles'
 )
 # Пакетные команды платформы. В одной командной строке DESIGNER выполняет ТОЛЬКО ПОСЛЕДНЮЮ,
@@ -348,7 +349,7 @@ $script:V8BatchKeys = @(
 $script:IbcmdOwnedKeys = @(
     '--db-path', '--data', '--out', '--file', '--load', '--restore',
     '--import', '--export', '--apply', '--force', '--create-database',
-    '--user', '--password'
+    '--user', '--password', '--extension'
 )
 $script:V8SecretKeys = @('/P', '/UC', '/WSP', '/AWSP', '/ConfigurationRepositoryP')
 $script:IbcmdSecretKeys = @('--password', '--token', '--db-pwd')
@@ -1004,7 +1005,7 @@ function Invoke-ApplyCheck {
     }
 }
 
-# Проверить и напечатать. $true, если платформа расширение не применит — вызывающий решает,
+# Проверить и напечатать. $true, если платформа сообщила о проблемах применимости — вызывающий решает,
 # поднимать ли код возврата (строгий режим).
 function Invoke-ApplyCheckReport {
     param([string]$Exe, [string[]]$ConnArgs, [string]$Extension, [string[]]$ExtraArgs)
@@ -1014,7 +1015,7 @@ function Invoke-ApplyCheckReport {
         return $false
     }
     if ($ac.ExitCode -ne 0 -or $ac.Lines.Count -gt 0 -or $ac.DumpError) {
-        Write-Host "[warning] the extension is loaded, but the platform will not apply it:" -ForegroundColor Yellow
+        Write-Host "[warning] applicability check reports problems; the extension may not be applied or may be applied partially:" -ForegroundColor Yellow
         foreach ($l in $ac.Lines) { Write-Host "  $l" -ForegroundColor Yellow }
         if ($ac.DumpError -and $ac.Lines.Count -eq 0) { Write-Host "  $($ac.DumpError)" -ForegroundColor Yellow }
         return $true
@@ -1041,10 +1042,91 @@ function Get-ApplyCheckEnabled {
 }
 
 
+function Get-ExtensionSources {
+    # Имена берём из Configuration.xml: имя каталога и имя расширения могут различаться.
+    param([string]$Root)
+    $sources = @()
+    foreach ($d in @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue)) {
+        $cfg = Join-Path $d.FullName 'Configuration.xml'
+        if (-not (Test-Path -LiteralPath $cfg)) {
+            Write-Host "Error: '$($d.Name)' has no Configuration.xml; -AllExtensions expects one subdirectory per extension" -ForegroundColor Red
+            Write-Host "  Use -Extension <name> for a single extension source." -ForegroundColor Yellow
+            exit 1
+        }
+        $doc = New-Object System.Xml.XmlDocument
+        try { $doc.Load($cfg) } catch {
+            Write-Host "Error: cannot read $cfg" -ForegroundColor Red
+            exit 1
+        }
+        $node = $doc.SelectSingleNode("/*[local-name()='MetaDataObject']/*[local-name()='Configuration']/*[local-name()='Properties']/*[local-name()='Name']")
+        $name = if ($node) { $node.InnerText.Trim() } else { '' }
+        if (-not $name) {
+            Write-Host "Error: no extension Name in $cfg" -ForegroundColor Red
+            exit 1
+        }
+        $sources += [pscustomobject]@{ Name = $name; Dir = $d.FullName }
+    }
+    if ($sources.Count -eq 0) {
+        Write-Host "Error: -AllExtensions expects one subdirectory per extension with Configuration.xml under $Root" -ForegroundColor Red
+        Write-Host "  Pass a directory of extension subdirectories, or load them one by one with -Extension <name>." -ForegroundColor Yellow
+        exit 1
+    }
+    $dups = @($sources | Group-Object Name | Where-Object { $_.Count -gt 1 })
+    if ($dups.Count -gt 0) {
+        Write-Host "Error: duplicate extension name(s): $(($dups | ForEach-Object Name) -join ', ')" -ForegroundColor Red
+        exit 1
+    }
+    return @($sources | Sort-Object { $_.Name.ToLowerInvariant() })
+}
+
+function Invoke-UpdateRun {
+    # Отдельный /UpdateDBCfg: своя область расширения, свой /Out, свой /DumpResult.
+    param(
+        [string]$Extension,
+        [string[]]$ConnArgs,
+        [string[]]$ExtraArgs,
+        [string]$TempDir
+    )
+    $a = @("DESIGNER") + $ConnArgs + @("/UpdateDBCfg")
+    if ($Extension) { $a += "-Extension", "`"$Extension`"" }
+    $outFile = Join-Path $TempDir ("update_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $resultFile = Join-Path $TempDir ("result_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $a += "/DumpResult", "`"$resultFile`""
+    $a += "/Out", "`"$outFile`"", "/DisableStartupDialogs"
+    $a += @($ExtraArgs | ForEach-Object { ConvertTo-QuotedIfNeeded $_ })
+    Write-Host "Running: 1cv8.exe $(Protect-Secrets ((Format-ArgsForDisplay $a '1cv8') -join ' ') @($Password, $UserName, $__repo.Password))"
+    $res = Invoke-PlatformProcess $V8Path $a -PreQuoted
+    if ($res.ExitCode -eq 0) {
+        $dumpError = Get-DumpResultError $resultFile
+        if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red; $res.ExitCode = 1 }
+    }
+    $log = $null
+    if (Test-Path -LiteralPath $outFile) {
+        $log = Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue
+        if ($log) {
+            Write-Host "--- Update log ---"
+            Write-Host $log
+            Write-Host "--- End ---"
+        }
+    }
+    Write-PlatformOutput $res.Output
+    if ($res.ExitCode -eq 0 -and $log) {
+        $failures = @(Find-SilentRejections $log)
+        foreach ($line in ($log -split "`r?`n")) {
+            if ($line -match 'Ошибка (при )?обновлени[яи] конфигурации базы данных') { $failures += $line.Trim() }
+        }
+        if ($failures.Count -gt 0) {
+            foreach ($f in $failures) { Write-Host "[error] $f" -ForegroundColor Red }
+            return 1
+        }
+    }
+    return $res.ExitCode
+}
+
 $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1cv8" }
 
 # --- Resolve additional arguments for the selected engine ---
-$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password' }
+$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password'; '-Extension' = '-Extension <name>'; '-AllExtensions' = '-AllExtensions'; '--extension' = '-Extension <name>' }
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 # --- Validate connection ---
@@ -1093,6 +1175,16 @@ if ($Mode -eq "Partial" -and $AllExtensions) {
     exit 1
 }
 
+if ($Extension -and $AllExtensions) {
+    Write-Host "Error: -Extension and -AllExtensions are mutually exclusive; pass one" -ForegroundColor Red
+    exit 1
+}
+
+$extensionSources = @()
+if ($AllExtensions) {
+    $extensionSources = @(Get-ExtensionSources -Root $ConfigDir)
+}
+
 # --- Temp dir ---
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_load_xml_$(Get-Random)"
 [void][System.IO.Directory]::CreateDirectory($tempDir)
@@ -1105,7 +1197,79 @@ try {
             exit 1
         }
         if ($AllExtensions) {
-            $arguments = @("infobase", "config", "import", "all-extensions", "$ConfigDir", "--db-path=$InfoBasePath")
+            # import all-extensions на проверенных сборках падает даже на точном
+            # export→import round-trip; именованный импорт работает — грузим по одному.
+            $total = $extensionSources.Count
+            $i = 0
+            foreach ($src in $extensionSources) {
+                $i++
+                $staging = Join-Path $tempDir ("ext_" + $i)
+                New-Item -ItemType Directory -Path $staging -Force | Out-Null
+                $arguments = @("infobase", "config", "import", "--db-path=$InfoBasePath", "--extension=$($src.Name)", $src.Dir)
+                if ($UserName) { $arguments += "--user=$UserName" }
+                if ($Password) { $arguments += "--password=$Password" }
+                $arguments += "--data=$staging"
+                $arguments += $extraArgs
+                Write-Host "Loading extension '$($src.Name)' ($i/$total)..."
+                Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $arguments $engine) -join ' ') @($Password, $UserName))"
+                $__ib = Invoke-PlatformProcess $V8Path $arguments
+                $output = $__ib.Output
+                $exitCode = $__ib.ExitCode
+                Write-PlatformOutput $output
+                if ($exitCode -ne 0) {
+                    Write-Host "Error loading extension '$($src.Name)' (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
+                    exit $exitCode
+                }
+            }
+            Write-Host "All extensions loaded successfully from: $ConfigDir" -ForegroundColor Green
+            $strictApplyFailed = $false
+            if ($UpdateDB) {
+                $i = 0
+                foreach ($src in $extensionSources) {
+                    $i++
+                    $staging = Join-Path $tempDir ("ext_" + $i)
+                    $applyArgs = @("infobase", "config", "apply", "--db-path=$InfoBasePath", "--force", "--extension=$($src.Name)")
+                    if ($UserName) { $applyArgs += "--user=$UserName" }
+                    if ($Password) { $applyArgs += "--password=$Password" }
+                    $applyArgs += "--data=$staging"
+                    $applyArgs += $extraArgs
+                    Write-Host "Updating extension '$($src.Name)' ($i/$total)..."
+                    Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $applyArgs $engine) -join ' ') @($Password, $UserName))"
+                    $__ib = Invoke-PlatformProcess $V8Path $applyArgs
+                    $applyOut = $__ib.Output
+                    $exitCode = $__ib.ExitCode
+                    Write-PlatformOutput $applyOut
+                    if ($exitCode -ne 0) {
+                        Write-Host "Error updating extension '$($src.Name)' (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
+                        exit $exitCode
+                    }
+                    Write-Host "Extension '$($src.Name)' updated successfully" -ForegroundColor Green
+                    if (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck) {
+                        $acConn = @("/F", "`"$InfoBasePath`"")
+                        if ($UserName) { $acConn += ("/N" + (ConvertTo-QuotedText $UserName)) }
+                        if ($Password) { $acConn += ("/P" + (ConvertTo-QuotedText $Password)) }
+                        # Strict-предупреждение не обрывает остальные расширения.
+                        if ((Invoke-ApplyCheckReport $V8Path $acConn $src.Name @()) -and ($StrictLog -or $ApplyCheck)) {
+                            $strictApplyFailed = $true
+                        }
+                    }
+                }
+            } elseif (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck) {
+                $acConn = @("/F", "`"$InfoBasePath`"")
+                if ($UserName) { $acConn += ("/N" + (ConvertTo-QuotedText $UserName)) }
+                if ($Password) { $acConn += ("/P" + (ConvertTo-QuotedText $Password)) }
+                foreach ($src in $extensionSources) {
+                    Write-Host "Checking extension '$($src.Name)'..."
+                    if ((Invoke-ApplyCheckReport $V8Path $acConn $src.Name @()) -and ($StrictLog -or $ApplyCheck)) {
+                        $strictApplyFailed = $true
+                    }
+                }
+            }
+            if ($strictApplyFailed -and $exitCode -eq 0) {
+                Write-Host "[strict] applicability warnings were found; the exit code is 1" -ForegroundColor Yellow
+                $exitCode = 1
+            }
+            exit $exitCode
         } elseif ($Mode -eq "Partial") {
             # partial: import specific files (relative to ConfigDir)
             $fileList = @()
@@ -1149,6 +1313,7 @@ try {
 
         if ($UpdateDB) {
             $applyArgs = @("infobase", "config", "apply", "--db-path=$InfoBasePath", "--force")
+            if ($Extension) { $applyArgs += "--extension=$Extension" }
             if ($UserName) { $applyArgs += "--user=$UserName" }
             if ($Password) { $applyArgs += "--password=$Password" }
             $applyArgs += "--data=$tempDir"
@@ -1158,7 +1323,8 @@ try {
             $applyOut = $__ib.Output
             $exitCode = $__ib.ExitCode
             if ($exitCode -eq 0) {
-                Write-Host "Database configuration updated successfully" -ForegroundColor Green
+                if ($Extension) { Write-Host "Extension '$Extension' updated successfully" -ForegroundColor Green }
+                else { Write-Host "Database configuration updated successfully" -ForegroundColor Green }
             } else {
                 Write-Host "Error updating database configuration (code: $exitCode)$(Get-ExitAnnotation $exitCode)" -ForegroundColor Red
             }
@@ -1248,8 +1414,8 @@ try {
         $arguments += "-AllExtensions"
     }
 
-    # --- UpdateDB ---
-    if ($UpdateDB) {
+    # Extension loads need a separate, explicitly scoped update.
+    if ($UpdateDB -and -not $Extension -and -not $AllExtensions) {
         $arguments += "/UpdateDBCfg"
     }
 
@@ -1318,9 +1484,53 @@ try {
         if ($StrictLog) { $exitCode = 1 }
     }
 
+    # --- UpdateDB для расширений: отдельным запуском, своя область ---
+    $updateChecked = $false
+    $strictApplyFailed = $false
+    if ($exitCode -eq 0 -and $UpdateDB -and ($Extension -or $AllExtensions)) {
+        $scopes = @($Extension)
+        if ($AllExtensions) { $scopes = @($extensionSources | ForEach-Object { $_.Name }) }
+        $i = 0
+        foreach ($scope in $scopes) {
+            $i++
+            Write-Host "Updating extension '$scope' ($i/$($scopes.Count))..."
+            $updExit = Invoke-UpdateRun -Extension $scope -ConnArgs $connArgs -ExtraArgs $extraArgs -TempDir $tempDir
+            if ($updExit -ne 0) {
+                Write-Host "Error updating extension '$scope' (code: $updExit)$(Get-ExitAnnotation $updExit)" -ForegroundColor Red
+                $exitCode = $updExit
+                break
+            }
+            Write-Host "Extension '$scope' updated successfully" -ForegroundColor Green
+            if (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck) {
+                $updateChecked = $true
+                # Предупреждение strict не обрывает остальные расширения: сначала применяем всё,
+                # код возврата поднимаем после цикла.
+                if ((Invoke-ApplyCheckReport $V8Path $connArgs $scope $extraArgs) -and ($StrictLog -or $ApplyCheck)) {
+                    $strictApplyFailed = $true
+                }
+            }
+        }
+        if ($strictApplyFailed -and $exitCode -eq 0) {
+            Write-Host "[strict] applicability warnings were found; the exit code is 1" -ForegroundColor Yellow
+            $exitCode = 1
+        }
+    }
+
     # Расширение могло загрузиться «успешно» и при этом остаться неприменимым — спрашиваем платформу.
-    if ($exitCode -eq 0 -and ($Extension -or $AllExtensions) -and (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck)) {
-        if ((Invoke-ApplyCheckReport $V8Path $connArgs $Extension $extraArgs) -and ($StrictLog -or $ApplyCheck)) { $exitCode = 1 }
+    # Scoped-обновления уже проверили каждое имя в цикле; здесь — только путь без -UpdateDB.
+    if (-not $updateChecked -and $exitCode -eq 0 -and ($Extension -or $AllExtensions) -and (Get-ApplyCheckEnabled -Disabled:$NoApplyCheck -Requested:$ApplyCheck)) {
+        if ($AllExtensions) {
+            foreach ($src in $extensionSources) {
+                Write-Host "Checking extension '$($src.Name)'..."
+                if ((Invoke-ApplyCheckReport $V8Path $connArgs $src.Name $extraArgs) -and ($StrictLog -or $ApplyCheck)) { $strictApplyFailed = $true }
+            }
+        } elseif ($Extension) {
+            if ((Invoke-ApplyCheckReport $V8Path $connArgs $Extension $extraArgs) -and ($StrictLog -or $ApplyCheck)) { $strictApplyFailed = $true }
+        }
+        if ($strictApplyFailed) {
+            Write-Host "[strict] applicability warnings were found; the exit code is 1" -ForegroundColor Yellow
+            $exitCode = 1
+        }
     }
 
     exit $exitCode

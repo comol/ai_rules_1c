@@ -248,12 +248,12 @@ Launches 1C in background — control returns immediately.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-db-ops/scripts/db-update.ps1 -InfoBasePath "C:\Bases\MyDB" -UserName "Admin"
 ```
 
-Applies main configuration changes to the database configuration (`/UpdateDBCfg`). Required step after `db-load-cf`, `db-load-xml`, `db-load-git`.
+Applies changes to the database configuration or the selected extensions. Run this step after the required checks when an update was requested and the loader has not already performed it.
 
 | Extra Parameter | Description |
 |-----------------|-------------|
 | `-Extension <name>` | Update extension |
-| `-AllExtensions` | Update all extensions |
+| `-AllExtensions` | List installed extensions and update each by name on either engine. An empty list requires no update. |
 | `-Dynamic <on/off>` | `on` dynamic update, `off` turn it off. `auto` / `disable` (the `ibcmd` spellings) and `yes` / `no` are accepted too; `+` / `-` still work in-process, but a lone `-` never reaches the script through `powershell.exe -File` — PowerShell 5.1 exits silently |
 | `-SessionTerminate <disable/prompt/force>` | What to do with open sessions; `force` ends them (`/UpdateDBCfg -Dynamic+ -SessionTerminate force`, `ibcmd --session-terminate=force`); `prompt` asks the user, so not for an unattended run. Dev/test bases only. Without it the update stops on the exclusive-lock error while any session is open. Not accepted through `-AdditionalV8Arguments` / `-AdditionalIbcmdArguments` — the platform reads the key only right after `/UpdateDBCfg` |
 | `-Server` | Server-side update |
@@ -263,6 +263,8 @@ Applies main configuration changes to the database configuration (`/UpdateDBCfg`
 **Warning**: Non-dynamic update requires exclusive database access (all users must exit, or pass `-SessionTerminate force` on a dev/test base).
 
 The update log is scanned after an exit-0 run: metadata rejections (`Неверное свойство объекта метаданных`, `Неизвестное имя типа`, …), a compatibility mode above the platform (`Для работы с конфигурацией необходима версия платформы не меньше …`) and the update's own `Ошибка [при] обновлени… конфигурации базы данных` exit **1** — the database configuration is not the one that was asked for.
+
+Select either `-Extension` or `-AllExtensions`. Use the script parameters for the scope and keep it out of extra platform arguments. A successful update alone does not confirm applicability. If a check reports problems, resolve them before retrying. In a batch, a failed applicability check that affects the exit code allows the remaining updates to run. An update error stops the batch.
 
 **Extension applicability check is opt-in** in `db-update`, `db-load-xml`, `db-load-cf` and `db-load-git`. Upstream runs it after every extension load; here `/update1cbase` Step 2c is the gate (`/CheckModules`, then `/CheckCanApplyConfigurationExtensions`, between load and update), so the loaders do not add a second Designer pass. `-ApplyCheck` turns it on for a standalone call (a refusal then exits 1); `-NoApplyCheck` always wins; `.v8-project.json` `extensionApplyCheck: true` turns it on project-wide (refusal = warning, exit 1 only with `-StrictLog`).
 
@@ -358,8 +360,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `-Files <list>` | Relative file paths comma-separated (for Partial) |
 | `-ListFile <path>` | File with path list (alternative to `-Files`) |
 | `-Extension <name>` | Load into extension |
+| `-AllExtensions` | Full load only. Supply one subdirectory per extension, each with a `Configuration.xml` declaring a unique name. `ibcmd` imports them individually. |
 | `-Format <format>` | `Hierarchical` (default) / `Plain` |
-| `-UpdateDB` | Add `/UpdateDBCfg` to the same launch |
+| `-UpdateDB` | Update after loading. Designer combines the main load and update. Both engines update extensions separately by name. Omit for `/update1cbase` (section 3). |
 | `-ApplyCheck` / `-NoApplyCheck` | Extension applicability check after the load — off by default (section 3) |
 | `-StrictLog` | Exit 1 when the log holds silent rejections (otherwise a warning) |
 
@@ -387,7 +390,7 @@ Determines changed configuration files from Git data and performs partial load i
 | `-Source <source>` | `All` (default) / `Staged` / `Unstaged` / `Commit` |
 | `-CommitRange <range>` | Commit range for Source=Commit (e.g. `HEAD~3..HEAD`) |
 | `-Extension <name>` | Load into extension (`-AllExtensions` is refused — one extension per partial load) |
-| `-UpdateDB` | Add `/UpdateDBCfg` to the same launch |
+| `-UpdateDB` | Update after loading. Designer combines the main load and update. Both engines update extensions separately by name. Omit for `/update1cbase` (section 3). |
 | `-DryRun` | Only show what would be loaded (no actual load) |
 
 #### Change Sources
@@ -588,7 +591,7 @@ Within a database update, continue with the applicable checks and `db-update`. I
 
 - **DO NOT READ the scripts — just RUN them**
 - Before an irreversible operation (`db-load-dt`, a CF load over an existing base, a risky `db-update`, a platform upgrade) — offer `db-dump-dt` as the rollback point
-- After any load operation, suggest running `db-update` (exception: `db-load-dt` — the snapshot is already in sync)
+- Follow the requested load or update workflow above. Skip a second `db-update` after a successful `-UpdateDB` or a `db-load-dt` restore.
 - Check logs after execution and show results to user — following the retry discipline above on any failure
 
 ---

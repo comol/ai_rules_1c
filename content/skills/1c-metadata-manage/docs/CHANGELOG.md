@@ -240,6 +240,16 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Upstream sync 2026-12-13 (abc5c3d) — extension updates
+
+Reviewed all five commits in [`6083b02...abc5c3d`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/6083b0202bde...abc5c3dcb68b). The next merge base is `abc5c3dcb68b3b22554c7e837ce014f7b6528c0c` for the following four PowerShell scripts only. The other pins in `NOTICE.md` stay unchanged.
+
+- `db-load-xml` v1.47 and `db-load-git` v1.45 keep the extension name on `-UpdateDB`. Designer updates extensions in separate runs. `ibcmd config apply` receives `--extension`. XML full loads validate the source set before loading all extensions. `ibcmd` imports each one by name. A Git import can run the requested applicability check even without an update.
+- `db-update` v1.37 enumerates installed extensions for `-AllExtensions` on both engines and updates each by name. An empty list ends the run. Explicit and additional arguments cannot supply competing scopes.
+- `db-load-cf` v1.34 and the three scripts above distinguish a successful update from a clean applicability check. A strict check failure sets the final exit code after the remaining updates. An update failure stops the run.
+- **Local deltas retained.** `.dev.env`, repository credentials, redaction, direct platform arguments, `/DumpResult` for every Designer launch, silent rejection handling, `-Dynamic` aliases and `-SessionTerminate` stay in place. `-ApplyCheck` remains opt-in and fails on refusal. `/update1cbase` keeps its separate gate before the update. The deferred credential resolver and `secureCommandLine` remain excluded. This distribution uses only the PowerShell ports of these commands.
+- **Regression coverage.** `tools/tests/db-tools-regression.ps1` exercises both launchers with a fake platform. `tools/tests/vendored-drift.ps1` now compares `Invoke-UpdateRun` in both loaders.
+
 ### Upstream review 2026-12-08 (6083b02) — nothing taken
 
 Reviewed [`8b65398...6083b02`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/8b65398b6966...6083b0202bde) (28 commits). No vendored file changed. The merge base of the `db-*`, `epf-*` and `web-publish` PowerShell scripts stays `4fc37e1`.

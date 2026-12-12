@@ -111,6 +111,12 @@
       "localVariants": []
     },
     {
+      "function": "Invoke-UpdateRun",
+      "authority": "1c-db-ops/scripts/db-load-xml.ps1",
+      "note": "db-load-xml / db-load-git extension update with a separate /DumpResult",
+      "localVariants": []
+    },
+    {
       "function": "Assert-InfoBaseExists",
       "note": "db-* / epf-* launch checks; local delta: the batch verdict (/DumpResult) lives next to them",
       "localVariants": []

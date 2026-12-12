@@ -48,6 +48,7 @@ $RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $ToolsDir = Join-Path $RepoRoot 'content\skills\1c-metadata-manage\tools'
 $DbOps    = Join-Path $ToolsDir '1c-db-ops\scripts'
 $Create   = Join-Path $DbOps 'db-create.ps1'
+$LoadGit  = Join-Path $DbOps 'db-load-git.ps1'
 $LoadXml  = Join-Path $DbOps 'db-load-xml.ps1'
 $DumpXml  = Join-Path $DbOps 'db-dump-xml.ps1'
 $DbFetch  = Join-Path $DbOps 'db-fetch.ps1'
@@ -60,7 +61,7 @@ $CfeAdmin = Join-Path $DbOps 'db-cfe-admin.ps1'
 $CfeFromBin = Join-Path $ToolsDir '1c-cfe-manage\scripts\cfe-update-from-bin.ps1'
 $EpfBuild = Join-Path $ToolsDir '1c-epf-build\scripts\epf-build.ps1'
 $EpfDump  = Join-Path $ToolsDir '1c-epf-dump\scripts\epf-dump.ps1'
-foreach ($required in @($Create, $LoadXml, $DumpXml, $DbFetch, $DumpCf, $LoadCf, $DumpDt, $LoadDt, $Update, $CfeAdmin, $CfeFromBin, $EpfBuild, $EpfDump)) {
+foreach ($required in @($Create, $LoadGit, $LoadXml, $DumpXml, $DbFetch, $DumpCf, $LoadCf, $DumpDt, $LoadDt, $Update, $CfeAdmin, $CfeFromBin, $EpfBuild, $EpfDump)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing prerequisite: $required" }
 }
 
@@ -122,6 +123,13 @@ public static class FakePlatform {
         }
         string result = Environment.GetEnvironmentVariable("FAKE1C_RESULT");
         string outSrc = Environment.GetEnvironmentVariable("FAKE1C_OUT");
+        // Model each stage separately, including a failed update after a successful load.
+        if (Array.IndexOf(args, "/UpdateDBCfg") >= 0)
+            result = Environment.GetEnvironmentVariable("FAKE1C_UPDATE_RESULT") ?? result;
+        if (Array.IndexOf(args, "/CheckCanApplyConfigurationExtensions") >= 0)
+            result = Environment.GetEnvironmentVariable("FAKE1C_CHECK_RESULT") ?? result;
+        if (Array.IndexOf(args, "extension") >= 0 && Array.IndexOf(args, "list") >= 0)
+            Console.Write(Environment.GetEnvironmentVariable("FAKE1C_EXTENSIONS") ?? "");
         string dumpSample = Environment.GetEnvironmentVariable("FAKE1C_DUMP_SAMPLE");
         string dumpDir = Environment.GetEnvironmentVariable("FAKE1C_DUMP_DIR");
         bool createOut = Environment.GetEnvironmentVariable("FAKE1C_CREATE_OUT") == "1";
@@ -207,7 +215,7 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
     $log = Join-Path $WorkDir ('fake-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
     $argvLog = $log + '.argv'
     $saved = @{}
-    $vars = @{ FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = '' }
+    $vars = @{ FAKE1C_EXTENSIONS = ''; FAKE1C_CHECK_RESULT = ''; FAKE1C_UPDATE_RESULT = ''; FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = '' }
     foreach ($k in $Fake.Keys) { $vars[$k] = $Fake[$k] }
     try {
         foreach ($k in $vars.Keys) {
@@ -421,6 +429,124 @@ Register-Case 'db-update: a failure line in the log raises the exit code' {
     }
 }
 
+# Scenarios and sample descriptors from cc-1c-skills abc5c3d, tests/skills/cases/db-* (MIT).
+Register-Case 'extension scope: XML and Git loads keep the name on both engines' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $src = Join-Path $proj 'src'
+    git -C $src init -q
+    git -C $src add -- Catalogs/Item.xml
+    Assert-Equal 0 $LASTEXITCODE 'stage mock input'
+    foreach ($loader in @($LoadXml, $LoadGit)) {
+        $params = @('-InfoBasePath', 'ib', '-ConfigDir', 'src', '-Extension', 'ExtA')
+        if ($loader -eq $LoadGit) { $params += '-Source', 'Staged' }
+        $run = Invoke-Tool $loader ($params + '-UpdateDB') $proj
+        Assert-Equal 0 $run.ExitCode "$loader Designer $($run.StdOut) $($run.StdErr)"
+        Assert-Equal 2 $run.Launches.Count "$loader separate update"
+        Assert-True ($run.Argvs[0] -match '/LoadConfigFromFiles.*-Extension\tExtA' -and $run.Argvs[0] -notmatch '/UpdateDBCfg') 'load scope'
+        Assert-True ($run.Argvs[1] -match '/UpdateDBCfg\t-Extension\tExtA.*?/DumpResult') 'update scope or batch verdict'
+        $run = Invoke-Tool $loader ($params + @('-UpdateDB', '-V8Path', $ibcmd)) $proj
+        Assert-Equal 0 $run.ExitCode "$loader ibcmd $($run.StdOut)"
+        Assert-Equal 2 $run.Launches.Count "$loader ibcmd import then apply"
+        Assert-True ($run.Argvs[0] -match 'config\timport.*--extension=ExtA') 'ibcmd import scope'
+        Assert-True ($run.Argvs[1] -match 'config\tapply.*--extension=ExtA') 'ibcmd apply scope'
+        $run = Invoke-Tool $loader ($params + @('-V8Path', $ibcmd, '-ApplyCheck')) $proj
+        Assert-Equal 0 $run.ExitCode "$loader load only"
+        Assert-Equal 2 $run.Launches.Count "$loader opt-in check without update"
+        Assert-True ($run.Argvs[1] -match '/CheckCanApplyConfigurationExtensions\t-Extension\tExtA') 'check scope'
+    }
+}
+
+Register-Case 'extension scope: Designer batch failures and main configuration path' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $params = @('-InfoBasePath', 'ib', '-ConfigDir', 'src', '-UpdateDB')
+    $run = Invoke-Tool $LoadXml $params $proj
+    Assert-Equal 0 $run.ExitCode 'main update'
+    Assert-Equal 1 $run.Launches.Count 'combined main update'
+    Assert-True ($run.Argvs[0] -match '/LoadConfigFromFiles.*?/UpdateDBCfg') 'main update missing'
+    $run = Invoke-Tool $LoadXml ($params + @('-Extension', 'ExtA', '-ApplyCheck')) $proj @{ FAKE1C_UPDATE_RESULT = 'none' }
+    Assert-Equal 1 $run.ExitCode 'missing update verdict'
+    Assert-Equal 2 $run.Launches.Count 'stop before check'
+    Assert-True ($run.StdOut -match '/DumpResult wrote no result') 'load verdict reused for update'
+}
+
+Register-Case 'extension scope: all XML sources, per-name update, delayed check failure' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $params = @('-InfoBasePath', 'ib', '-ConfigDir', 'ext', '-AllExtensions', '-UpdateDB')
+    foreach ($dir in @('ext\one', 'ext\two')) {
+        New-Item -ItemType Directory -Path (Join-Path $proj $dir) -Force | Out-Null
+    }
+    Write-Utf8 (Join-Path $proj 'ext\one\Configuration.xml') '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject><Configuration><Properties><Name>ExtA</Name></Properties></Configuration></MetaDataObject>'
+    $run = Invoke-Tool $LoadXml $params $proj
+    Assert-Equal 1 $run.ExitCode 'missing descriptor'
+    Assert-Equal 0 $run.Launches.Count 'validate the whole list before loading'
+    Write-Utf8 (Join-Path $proj 'ext\two\Configuration.xml') '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject><Configuration><Properties><Name>ExtB</Name></Properties></Configuration></MetaDataObject>'
+    $run = Invoke-Tool $LoadXml ($params + '-ApplyCheck') $proj @{ FAKE1C_CHECK_RESULT = '1' }
+    Assert-Equal 1 $run.ExitCode "check failure $($run.StdOut)"
+    Assert-Equal 5 $run.Launches.Count 'load and two pairs of update and check'
+    Assert-True ($run.Argvs[0] -notmatch '/UpdateDBCfg') 'unscoped update'
+    Assert-True ($run.Argvs[1] -match '/UpdateDBCfg\t-Extension\tExtA' -and $run.Argvs[3] -match '/UpdateDBCfg\t-Extension\tExtB') 'both updates'
+    Assert-True ($run.Argvs[2] -match '/CheckCanApplyConfigurationExtensions\t-Extension\tExtA' -and $run.Argvs[4] -match '/CheckCanApplyConfigurationExtensions\t-Extension\tExtB') 'both checks'
+    Assert-True ($run.StdOut -match '\[strict\]') 'missing final warning'
+    $run = Invoke-Tool $LoadXml ($params + @('-V8Path', $ibcmd)) $proj
+    Assert-Equal 0 $run.ExitCode "all XML ibcmd $($run.StdOut)"
+    Assert-Equal 4 $run.Launches.Count 'two imports and two updates'
+    Assert-True ($run.Argvs[0] -match 'config\timport.*--extension=ExtA' -and $run.Argvs[1] -match 'config\timport.*--extension=ExtB') 'import names'
+    Assert-True ($run.Argvs[2] -match 'config\tapply.*--extension=ExtA' -and $run.Argvs[3] -match 'config\tapply.*--extension=ExtB') 'apply names'
+}
+
+Register-Case 'extension scope: db-update enumerates installed extensions on both engines' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $list = Join-Path $Work 'names.txt'
+    Write-Utf8 $list "ExtA`r`nExtB`r`n"
+    $params = @('-InfoBasePath', 'ib', '-AllExtensions', '-SessionTerminate', 'disable')
+    $run = Invoke-Tool $Update $params $proj @{ FAKE1C_OUT = $list }
+    Assert-Equal 0 $run.ExitCode "Designer update $($run.StdOut)"
+    Assert-Equal 3 $run.Launches.Count 'Designer list + two updates'
+    Assert-True ($run.Argvs[0] -match '/DumpDBCfgList\t-AllExtensions.*?/DumpResult') 'list verdict'
+    Assert-True ($run.Argvs[1] -match '/UpdateDBCfg\t-SessionTerminate\tdisable\t-Extension\tExtA' -and $run.Argvs[2] -match '-Extension\tExtB') 'Designer scopes'
+    $params += '-V8Path', $ibcmd
+    $run = Invoke-Tool $Update $params $proj
+    Assert-Equal 0 $run.ExitCode 'empty extension list'
+    Assert-Equal 1 $run.Launches.Count 'empty list must not update the main configuration'
+    $run = Invoke-Tool $Update ($params + '-ApplyCheck') $proj @{
+        FAKE1C_EXTENSIONS = "name : `"ExtA`"`nname : `"ExtB`"`n"
+        FAKE1C_CHECK_RESULT = '1'
+    }
+    Assert-Equal 1 $run.ExitCode "ibcmd delayed check refusal $($run.StdOut)"
+    Assert-Equal 5 $run.Launches.Count 'ibcmd list and two pairs of apply and check'
+    Assert-True ($run.Argvs[0] -match 'extension\tlist') 'ibcmd list'
+    Assert-True ($run.Argvs[1] -match '--session-terminate=disable.*--extension=ExtA' -and $run.Argvs[3] -match '--extension=ExtB') 'ibcmd scopes'
+    Assert-True ($run.StdOut -match '\[strict\]') 'missing final warning'
+}
+
+Register-Case 'extension scope: disallow mixed or extra scope arguments before launch' {
+    param($Work)
+    $proj = New-Project $Work @('PLATFORM_ARGS=-AllExtensions')
+    $run = Invoke-Tool $LoadXml @('-InfoBasePath', 'ib', '-ConfigDir', 'src', '-Extension', 'ExtA') $proj
+    Assert-Equal 1 $run.ExitCode 'extra scope'
+    Assert-Equal 0 $run.Launches.Count 'extra scope reached Designer'
+    Assert-True ($run.StdOut -match 'controlled by the skill') "unexpected refusal $($run.StdOut)"
+    $proj = New-Project $Work @()
+    foreach ($tool in @($LoadXml, $Update)) {
+        $params = @('-InfoBasePath', 'ib', '-Extension', 'ExtA', '-AllExtensions')
+        if ($tool -eq $LoadXml) { $params += '-ConfigDir', 'src' }
+        $run = Invoke-Tool $tool $params $proj
+        Assert-Equal 1 $run.ExitCode 'mixed scope'
+        Assert-Equal 0 $run.Launches.Count 'mixed scope reached Designer'
+        Assert-True ($run.StdOut -match 'mutually exclusive') "unexpected refusal $($run.StdOut)"
+    }
+}
+
 Register-Case 'applicability check: off by default, -ApplyCheck runs it with /DumpResult' {
     param($Work)
     $proj = New-Project $Work @()
@@ -437,7 +563,7 @@ Register-Case 'applicability check: off by default, -ApplyCheck runs it with /Du
     Write-Utf8 $refusal 'Extension Ext1: method Item.OnWrite not found'
     $run = Invoke-Tool $LoadXml @('-InfoBasePath', 'ib', '-ConfigDir', 'src', '-Files', 'Catalogs/Item.xml', '-Extension', 'Ext1', '-ApplyCheck') $proj @{ FAKE1C_OUT = $refusal }
     Assert-Equal 1 $run.ExitCode "exit code for a refused extension (stdout: $($run.StdOut))"
-    Assert-True ($run.StdOut -match 'will not apply it') "refusal block missing: $($run.StdOut)"
+    Assert-True ($run.StdOut -match 'applicability check reports problems') "refusal block missing: $($run.StdOut)"
 }
 
 Register-Case 'db-cfe-admin: empty extension name never reaches the platform' {
