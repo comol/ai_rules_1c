@@ -53,6 +53,11 @@ Read the target first. Make one scoped change at a time, preserve others’ edit
 
 Define observable success (reproduce bugs, cover invalid inputs, preserve refactored behaviour). Check downstream effects and run applicable gates on final files (full-cycle — `content/rules/verification-gates.md`). Missing tools or exhausted budgets never count as passes.
 
+**When resuming a task or session, including after context compaction**, list each prior check with its outcome, status and reason. Compare the files it depends on with their state at check time (`git diff` or file timestamps). Mark the result `действует` only if those files and the relevant execution context still match. Otherwise mark it `повторить` and name the changed input or missing evidence.
+
+- `Форма открылась без ошибок — повторить (изменён Form.xml).`
+- `Проверка синтаксиса общего модуля прошла — действует (Module.bsl не менялся).`
+
 ### 5. Deliver Clearly
 
 Report changes, every modified file, checks and limitations. For non-trivial BSL/metadata/spec work include sources and relevant omissions. Keep applicable evidence lines (`Memory:`, `Template:`, `Typical reuse:`, `Docs:`, tooling) per `content/rules/verification-delivery.md`.
