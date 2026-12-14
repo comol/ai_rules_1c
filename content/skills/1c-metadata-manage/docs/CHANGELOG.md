@@ -976,6 +976,10 @@ The PowerShell scripts under `tools/1c-subsystem-manage/scripts/` were refreshed
 
 ## support-manage.md
 
+### Upstream review 2026-12-15 (17c3b52) — OpenCode hooks
+
+[`abc5c3d...17c3b52`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/abc5c3dcb68b...17c3b527ae63) adds an optional OpenCode plugin for `support-guard` and `skill-suggester`. The plugin and its installer (`scripts/switch.py opencode --hooks`) are outside the scope of this skill. The vendored scripts and the upstream `hooks/support-guard.mjs` used by our Claude Code port are unchanged.
+
 ### Upstream sync `2026-11-01` (`2e75b0f`)
 
 `support-edit` v1.0 → **v1.3** (positional binding off; no behaviour change).

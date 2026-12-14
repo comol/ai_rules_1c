@@ -16,6 +16,7 @@ and travels with every copy of this skill, including installed ones
 - PowerShell `cf-validate`, `cfe-validate`, `epf-validate`, `form-validate`, `interface-validate`, `meta-validate`, `mxl-validate`, `role-validate`, `skd-validate`, `subsystem-validate`, `add-template` and `xdto-validate`, plus Python `meta-validate`, only: [`8b65398`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/8b65398b696658ea26d41dcf1cc21eaba75b42d8) (2026-12-05). Use this revision as the next merge base for these thirteen files.
 - Upstream review at [`6083b02`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/6083b0202bdebf5ffb88725451aedf83244c415f) (2026-12-08): no vendored file changed, the merge bases above stay (`docs/CHANGELOG.md` → `db-manage.md` → "Upstream review 2026-12-08").
 - PowerShell `db-load-cf`, `db-load-git`, `db-load-xml` and `db-update` only: [`abc5c3d`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/abc5c3dcb68b3b22554c7e837ce014f7b6528c0c) (2026-12-12). Use this revision as the next merge base for these four scripts. The local launcher, credentials and applicability policy remain in place (see `docs/CHANGELOG.md` → `db-manage.md`).
+- Upstream review at [`17c3b52`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/17c3b527ae630dcabe69444e243b88afac60f4a4) (2026-12-15): no vendored files changed. All merge bases above stay unchanged (see `docs/CHANGELOG.md` → `support-manage.md` → "Upstream review 2026-12-15").
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
