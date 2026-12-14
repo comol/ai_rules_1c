@@ -108,7 +108,10 @@ test('Подсказки требуют включения и относятся
 test('Регистр имён методов и имена свойств формы', () => {
   const probe = { diffCheck: true, isNew: true, source: ['Procedure lowercase', 'Перем Заголовок'].join('\n') };
   assert.deepEqual(checkCode({ ...probe, file }).map(f => f.id), ['method-name']);
-  for (const name of ['Forms/A/Module.bsl', 'Forms/A/Ext/Form/Module.bsl']) {
+  for (const name of [
+    'Forms/A/Module.bsl', 'Forms/A/Ext/Form/Module.bsl',
+    'CommonForms/A/Module.bsl', 'CommonForms/A/Ext/Form/Module.bsl',
+  ]) {
     assert.deepEqual(checkCode({ ...probe, file: join('src', name) }).map(f => f.id), ['method-name', 'form-name']);
   }
 });

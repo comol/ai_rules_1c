@@ -60,7 +60,7 @@ function objectNames(root, category) {
 
 function checkDiff(tokens, rules, file, exportRoot, emit) {
   const rule = Object.fromEntries(rules.map(r => [r.id, r]));
-  const form = /(?:^|[\\/])Forms[\\/][^\\/]+[\\/](?:Ext[\\/]Form[\\/])?Module\.bsl$/iu.test(file);
+  const form = /(?:^|[\\/])(?:Common)?Forms[\\/][^\\/]+[\\/](?:Ext[\\/]Form[\\/])?Module\.bsl$/iu.test(file);
   const cache = new Map();
   const parens = [];
   let outer;
