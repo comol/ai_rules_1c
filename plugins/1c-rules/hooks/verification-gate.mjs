@@ -174,7 +174,10 @@ export function verificationGate(input, event, host, root, envFile) {
     else if (Array.isArray(before)) delta = { changed: /\.bsl$/iu.test(target) ? changedRanges(before, lineHashes(source)) : [] };
     else delta = eventDelta(input, cwd, target, source) ?? worktreeDelta(target, existed);
     if (before !== undefined && event !== 'afterfileedit') rmSync(snapshot, { force: true });
-    const checked = checkCode({ file: target, source, ...delta });
+    const diffCheck = devEnvValue(envFile, 'DIFF_CHECK_HOOK').toLowerCase() === 'on';
+    const exportPath = diffCheck && devEnvValue(envFile, 'EXPORT_PATH');
+    const exportRoot = exportPath ? resolve(root, exportPath) : root;
+    const checked = checkCode({ file: target, source, ...delta, diffCheck, exportRoot });
     if (event === 'afterfileedit') {
       if (checked.length) save(record(target), { path: target, hash, queued: checked });
       return;
@@ -320,6 +323,12 @@ export function verificationGate(input, event, host, root, envFile) {
     if (bytes && /\.bsl$/iu.test(path)) findings.push(...checkCode({ file: path, source: bytes.toString('utf8') }));
     return bytes && digest(bytes) !== readJson(receipt(path), null);
   });
+  // Cursor sometimes sends afterFileEdit without postToolUse. Its Stop
+  // followup would start a new turn even when all checks already passed.
+  if (!pending.length && findings.length && findings.every(f => f.advisory)) {
+    process.stderr.write(formatFindings(findings) + '\n');
+    findings.length = 0;
+  }
   if (!pending.length && !findings.length) {
     rmSync(attemptsFile, { force: true });
     return null;

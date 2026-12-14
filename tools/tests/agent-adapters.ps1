@@ -58,13 +58,40 @@ try {
     Write-Fixture (Join-Path $SourceRoot 'content/commands/probe.md') "---`ndescription: Fixture command`nargumentHint: input`n---`n# Probe"
     Write-Fixture (Join-Path $SourceRoot 'content/commands/cursor-service.md') "---`ndescription: Fixture service command`nuserOnly: true`nallowedTools: [Read]`n---`n# Service"
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/SKILL.md') "---`nname: probe`ndescription: Fixture skill`n---`n# Probe"
-    foreach ($name in @('explorer', 'developer')) {
+    foreach ($name in @('explorer', 'developer', 'code-reviewer')) {
         $path = Join-Path $SourceRoot "content/agents/$name.md"
         [void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
         Copy-Item -LiteralPath (Join-Path $RepoRoot "content/agents/$name.md") -Destination $path
     }
     $catalog = '{"servers":[{"id":"fixture-http","url":"http://127.0.0.1:1/mcp","headers":{"X-Test":"fixture"},"connectionId":"omit-in-strict-clients","description":"fixture"},{"id":"fixture-stdio","command":"node","args":["server.js"],"env":{"FIXTURE":"yes"}},{"id":"user-collision","url":"http://127.0.0.1:2/mcp"}]}'
     Write-Fixture (Join-Path $SourceRoot 'content/mcp-servers.json') $catalog
+
+    # Use the real reviewer, including its lack of a blanket MCP grant.
+    $reviewProject = Join-Path $Work 'review'
+    [void][IO.Directory]::CreateDirectory($reviewProject)
+    $null = Invoke-Installer $reviewProject @('init', '-Tools', 'cursor,dsh,claude-code,kimi,qwen,zcode,command-code,copilot,kilocode,opencode,mimocode')
+    $readers = @{
+        '.dsh/agents-1c' = 'Read,Grep,Glob'
+        '.claude/agents' = 'Read,Grep,Glob'
+        '.kimi-code/agents' = 'Read,Grep,Glob'
+        '.zcode/agents' = 'Read,Grep,Glob'
+        '.qwen/agents' = 'read_file,grep_search,glob'
+        '.commandcode/agents' = 'read_file,grep,glob'
+        '.github/agents' = 'read,search'
+    }
+    foreach ($folder in $readers.Keys) {
+        $file = if ($folder -eq '.github/agents') { 'code-reviewer.agent.md' } else { 'code-reviewer.md' }
+        $review = [IO.File]::ReadAllText((Join-Path $reviewProject "$folder/$file"))
+        $allowed = [regex]::Match($review, '(?m)^tools: \[([^\r\n]+)\]').Groups[1].Value -replace '[ "\x27]', ''
+        Assert-True ($allowed -ceq $readers[$folder]) "$folder reviewer tools: $allowed"
+    }
+    foreach ($folder in @('.opencode/agent', '.mimocode/agents', '.kilo/agents')) {
+        $review = [IO.File]::ReadAllText((Join-Path $reviewProject "$folder/code-reviewer.md"))
+        Assert-True ($review -match '(?m)^  "\*": deny\r?\n  read: allow' -and $review -match '  edit: deny' -and $review -match '  bash: deny') "$folder reviewer permissions"
+    }
+    $review = [IO.File]::ReadAllText((Join-Path $reviewProject '.cursor/agents/code-reviewer.md'))
+    Assert-True ($review -match '(?m)^readonly: true\r?$') 'Cursor reviewer is writable'
+    Pass 'reviewer: explicit reader lists, permission defaults and Cursor readonly'
 
     # Cursor: agents emit documented frontmatter only (name, description, model,
     # readonly - no tools, allowParallel or isSubagent); commands drop allowedTools

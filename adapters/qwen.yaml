@@ -52,10 +52,16 @@ agents:
         Write: [write_file]
         Edit: [edit]
         Shell: [run_shell_command]
-    keep: [name, description, disallowedTools, modelHint, isSubagent]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: tools
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: [read_file, grep_search, glob]
+    keep: [name, description, tools, disallowedTools, modelHint, isSubagent]
     rename:
       modelHint: model
-    drop: [tools, allowParallel, reasoningEffort]
+    drop: [allowParallel, reasoningEffort]
 
 commands:
   copyTo: ".qwen/commands/{name}.md"

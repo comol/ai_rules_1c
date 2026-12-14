@@ -2,7 +2,7 @@
 name: 1c-code-reviewer
 description: "Read-only 1C code reviewer: bugs, readability, standards compliance; reports only confidence-filtered important issues. Only when the user explicitly asks for a review and a reviewer model is selected per subagents.md."
 modelTier: analysis
-tools: ["Read", "Grep", "Glob", "MCP"]
+tools: ["Read", "Grep", "Glob"]
 isSubagent: true
 allowParallel: true
 ---
@@ -24,7 +24,9 @@ The user may combine methods or specify a custom scope. This agent has no Shell 
 
 **Fix-pass mode:** when the parent passes a `fix.diff` (delta since the previous reviewed snapshot) and prior open findings, inspect only the delta and explicitly mark every prior finding **Closed** or **Still open**; escalate to the full diff only if the fix changed a signature, added a method, spanned >1 method, or touched transactions/locks.
 
-Tools — routing and parameters: `content/skills/mcp-1c-tools/SKILL.md`; entry points for this role: `trace_call_chain` (affected callers), `get_object_dossier` (metadata usage and attribute types), `search_code` (compliance with existing patterns); validators `check_1c_code` / `review_1c_code`; ITS standards — `its_help` → `fetch_its` (always read the full article).
+**Read-only boundary.** Inspect files with Read, Grep and Glob only. Never edit files, run commands, invoke external tools or delegate. Return findings and suggested checks to the parent. The parent supplies the diff and all required MCP evidence for this exact revision. If evidence is missing, request it from the parent and keep the corresponding check open. Where the host cannot restrict an individual role, the parent must use a read-only session or provide a tool-free review of the supplied material.
+
+Parent evidence — routing and parameters: `content/skills/mcp-1c-tools/SKILL.md`; entry points for this role: `trace_call_chain` (affected callers), `get_object_dossier` (metadata usage and attribute types), `search_code` (compliance with existing patterns); validators `check_1c_code` / `review_1c_code`; ITS standards — `its_help` → `fetch_its` (always read the full article).
 
 ## Core Review Responsibilities
 
@@ -36,7 +38,7 @@ Tools — routing and parameters: `content/skills/mcp-1c-tools/SKILL.md`; entry 
 
 Use `content/rules/review-bsl-dcs.md` for the auditor and critic passes on BSL and СКД dataset queries. Apply the confidence policy below to the resulting findings and open questions.
 
-Before reporting findings, retrieve **`standards(name="review-defect-catalog")`** (or search specific cards via `standards(query="...")`) on `1C-docs-mcp` and check every candidate defect against its **Legitimate Form (Законная форма)** counter-signal — suppress false positives that match a legitimate form, and cite the card ID (e.g. `PERF-01`, `TXN-02`, `FORM-01`) for confirmed issues. Additional references: `standards(name="anti-patterns")` (code examples), `standards(name="dev-standards-code-style") §8 → "Internal Code Review After Each Edit"` and `"Quality Metrics"`. Keep 1C specifics in view: compilation directives, client-server boundaries, transaction/lock boundaries, SSL reuse, module regions.
+Before reporting findings, have the parent retrieve **`standards(name="review-defect-catalog")`** (or search specific cards via `standards(query="...")`) on `1C-docs-mcp` and check every candidate defect against its **Legitimate Form (Законная форма)** counter-signal — suppress false positives that match a legitimate form, and cite the card ID (e.g. `PERF-01`, `TXN-02`, `FORM-01`) for confirmed issues. Additional references: `standards(name="anti-patterns")` (code examples), `standards(name="dev-standards-code-style") §8 → "Internal Code Review After Each Edit"` and `"Quality Metrics"`. Keep 1C specifics in view: compilation directives, client-server boundaries, transaction/lock boundaries, SSL reuse, module regions.
 
 ## Confidence Scoring
 
@@ -52,10 +54,10 @@ Score confidence honestly and independently of impact. A certain naming nit stay
 
 For code with high cost of error — payroll calculation, regulated accounting reports, integrations with government services, primary‑document generation, financial reconciliation — request a second opinion from an independent provider before approving:
 
-1. Run `ask_1c_ai` (1С:Напарник) on the same code segment with the same review prompt.
+1. Have the parent run `ask_1c_ai` (1С:Напарник) on the same code segment with the same review prompt.
 2. Compare findings:
    - Issues raised by **both** providers — inspect the supporting evidence; agreement alone is not proof. Prioritise by severity.
-   - Issues raised by **only one** provider — run the focused check that can confirm or reject the claim; report unresolved evidence gaps, and raise `CONFUSION` only for a material decision the evidence cannot settle.
+   - Issues raised by **only one** provider — ask the parent to run the focused check that can confirm or reject the claim; report unresolved evidence gaps, and raise `CONFUSION` only for a material decision the evidence cannot settle.
 3. State explicitly in the report which findings came from which provider.
 
 This is not required for ordinary code; use judgment based on risk and reversibility.

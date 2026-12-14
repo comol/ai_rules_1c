@@ -30,8 +30,14 @@ rules:
 agents:
   copyTo: ".github/agents/{name}.agent.md"
   frontmatter:
-    keep: [name, description]
-    drop: [tools, modelHint, allowParallel, reasoningEffort, isSubagent]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: tools
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: [read, search]
+    keep: [name, description, tools]
+    drop: [modelHint, allowParallel, reasoningEffort, isSubagent]
 
 commands:
   copyTo: ".github/prompts/{name}.prompt.md"

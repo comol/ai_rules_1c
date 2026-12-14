@@ -27,9 +27,75 @@ function tokenize(source) {
     const start = line;
     line += raw.split('\n').length - 1;
     if (/^\s|^\/\//u.test(raw)) continue;
-    tokens.push({ value: raw.startsWith('"') ? raw : lower(raw), start, end: line });
+    tokens.push({ raw, value: raw.startsWith('"') ? raw : lower(raw), start, end: line });
   }
   return tokens;
+}
+
+// Opt-in advice for the post-edit event only. Keep the shared mandatory
+// checks independent of this extension to the registry.
+const managers = new Map([
+  ['справочники', 'Catalogs'], ['catalogs', 'Catalogs'],
+  ['документы', 'Documents'], ['documents', 'Documents'],
+  ['перечисления', 'Enums'], ['enums', 'Enums'],
+  ['регистрысведений', 'InformationRegisters'], ['informationregisters', 'InformationRegisters'],
+  ['регистрынакопления', 'AccumulationRegisters'], ['accumulationregisters', 'AccumulationRegisters'],
+  ['отчеты', 'Reports'], ['reports', 'Reports'], ['обработки', 'DataProcessors'], ['dataprocessors', 'DataProcessors'],
+]);
+const grouping = new Set(['если', 'иначеесли', 'пока', 'возврат', 'и', 'или', 'не', 'тогда',
+  'if', 'elsif', 'while', 'return', 'and', 'or', 'not', 'then']);
+const identifier = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+
+// Read one category at most once per file. Do not infer missing objects
+// from an absent export, an unreadable directory or an unrelated checkout.
+function objectNames(root, category) {
+  if (!root) return null;
+  try {
+    const entries = readdirSync(join(root, category), { withFileTypes: true });
+    const names = entries.flatMap(e => e.isDirectory() ? [e.name] :
+      /\.xml$/iu.test(e.name) ? [e.name.slice(0, -4)] : []);
+    return names.length ? new Set(names.map(lower)) : null;
+  } catch { return null; }
+}
+
+function checkDiff(tokens, rules, file, exportRoot, emit) {
+  const rule = Object.fromEntries(rules.map(r => [r.id, r]));
+  const form = /(?:^|[\\/])Forms[\\/][^\\/]+[\\/](?:Ext[\\/]Form[\\/])?Module\.bsl$/iu.test(file);
+  const cache = new Map();
+  const parens = [];
+  let outer;
+  for (let i = 0; i < tokens.length; i++) {
+    const { value, raw, start } = tokens[i];
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (/^[\u2010-\u2015\u2212]$/u.test(value)) emit(rule['code-dash'], start, start);
+    if (['процедура', 'функция', 'procedure', 'function'].includes(prev?.value) && /^\p{Ll}/u.test(raw)) {
+      emit(rule['method-name'], start, start);
+    }
+    if (form && ['перем', 'var'].includes(prev?.value) && matches(rule['form-name'].names, value)) {
+      emit(rule['form-name'], start, start);
+    }
+    if (value === '(') {
+      const call = prev && identifier.test(prev.value) && !grouping.has(prev.value);
+      parens.push(outer);
+      if (call) {
+        if (outer) emit(rule['nested-call'], prev.start, start, [outer.start, outer.end]);
+        outer = { start: prev.start, end: start };
+      }
+    } else if (value === ')') outer = parens.pop();
+    else if (value === ';') { parens.length = 0; outer = undefined; }
+    const category = managers.get(value);
+    const name = tokens[i + 2];
+    if (category && prev?.value !== '.' && next?.value === '.' && name && identifier.test(name.value)
+        && tokens[i + 3]?.value !== '(') {
+      if (!cache.has(category)) cache.set(category, objectNames(exportRoot, category));
+      const known = cache.get(category);
+      if (known && !known.has(name.value)) {
+        const finding = rule['unknown-object'];
+        emit({ ...finding, message: raw + '.' + name.raw + ' — ' + finding.message }, start, name.start);
+      }
+    }
+  }
 }
 
 function checkCalls(tokens, rules, emit) {
@@ -171,7 +237,7 @@ function missingRights(file, source, rule) {
 
 // changed = null when provenance is unknown, or a list of inclusive 1-based
 // ranges. A new file is entirely changed. DSH may provide these directly.
-export function checkCode({ file, source, changed = null, isNew = false }, registry = registryFromDisk()) {
+export function checkCode({ file, source, changed = null, isNew = false, diffCheck = false, exportRoot }, registry = registryFromDisk()) {
   const findings = [];
   function emit(rule, start, end, context = []) {
     let line = start;
@@ -186,6 +252,11 @@ export function checkCode({ file, source, changed = null, isNew = false }, regis
     const tokens = tokenize(source);
     checkCalls(tokens, registry.rules, emit);
     if (isNew || changed?.length) {
+      if (diffCheck && registry.diffRules) {
+        const offset = findings.length;
+        checkDiff(tokens, registry.diffRules, file, exportRoot, emit);
+        for (let i = offset; i < findings.length; i++) findings[i].advisory = true;
+      }
       for (const rule of registry.rules.filter(r => r.check === 'select-without-modifier')) checkSelects(tokens, rule, emit);
     }
   } else if (isNew && /\.xml$/iu.test(file)) {

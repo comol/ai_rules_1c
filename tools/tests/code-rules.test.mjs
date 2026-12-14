@@ -85,3 +85,30 @@ test('Предварительная проверка правки Codex учи�
   assert.deepEqual(checkCode(preview), []);
   assert.equal(preview.source.trimEnd(), pair.good.trimEnd());
 });
+
+test('Подсказки требуют включения и относятся только к изменённым строкам', t => {
+  const exportRoot = mkdtempSync(join(tmpdir(), '1c-diff-test-'));
+  t.after(() => rmSync(exportRoot, { recursive: true, force: true }));
+  mkdirSync(join(exportRoot, 'Catalogs', 'Партнеры'), { recursive: true });
+  const source = ['—', 'Outer(', ' Inner())', 'Справочники.ВыдуманноеИмя',
+    'Справочники.ПАРТНЕРЫ', 'Documents.Missing', '// — Outer(Inner())', '"— Outer(Inner())"',
+    'If (Outer())', 'A - B'].join('\n');
+  const check = opts => checkCode({ file, source, exportRoot, ...opts });
+  assert.deepEqual(check({ isNew: true }), []);
+  assert.deepEqual(check({ diffCheck: true }), []);
+  const result = check({ diffCheck: true, isNew: true });
+  assert.deepEqual(result.map(f => [f.id, f.line]), [['code-dash', 1], ['nested-call', 3], ['unknown-object', 4]]);
+  assert.ok(result.every(f => f.severity === 'warning'));
+  assert.match(result[2].message, /ВыдуманноеИмя/u);
+  assert.deepEqual(check({ diffCheck: true, changed: [[4, 5]] }), [result[2]]);
+  assert.deepEqual(check({ diffCheck: true, changed: [[2, 2]] }), [result[1]]);
+  assert.deepEqual(check({ diffCheck: true, changed: [[5, 10]] }), []);
+});
+
+test('Регистр имён методов и имена свойств формы', () => {
+  const probe = { diffCheck: true, isNew: true, source: ['Procedure lowercase', 'Перем Заголовок'].join('\n') };
+  assert.deepEqual(checkCode({ ...probe, file }).map(f => f.id), ['method-name']);
+  for (const name of ['Forms/A/Module.bsl', 'Forms/A/Ext/Form/Module.bsl']) {
+    assert.deepEqual(checkCode({ ...probe, file: join('src', name) }).map(f => f.id), ['method-name', 'form-name']);
+  }
+});

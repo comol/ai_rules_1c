@@ -47,13 +47,17 @@ agents:
         Write: [write_file]
         Edit: [edit_file]
         Shell: [shell_command, run_command, kill_shell]
-    keep: [name, description, disallowedTools, modelHint]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: tools
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: [read_file, grep, glob]
+      otherwise: "*"
+    keep: [name, description, tools, disallowedTools, modelHint]
     rename:
       modelHint: model
-    drop: [tools, allowParallel, reasoningEffort, isSubagent]
-    addIf:
-      isSubagent: { tools: "*" }
-      "!isSubagent": { tools: "*" }
+    drop: [allowParallel, reasoningEffort, isSubagent]
 
 commands:
   copyTo: ".commandcode/commands/{name}.md"

@@ -1,6 +1,39 @@
 {
   "version": 1,
   "description": "Shared ai_rules_1c and DSH policy. Each rule selects a structural check, its operands, scope, severity and Russian message. changed uses inclusive 1-based lines in the saved file; new-file concerns added Designer object descriptors; whole-file deny applies to every write and retry.",
+  "diffRules": [
+    {
+      "id": "code-dash",
+      "scope": "changed",
+      "severity": "warning",
+      "message": "В коде стоит типографское тире или минус. Проверьте, нужен ли дефис-минус (-)."
+    },
+    {
+      "id": "nested-call",
+      "scope": "changed",
+      "severity": "warning",
+      "message": "Вложенный вызов. Проверьте, будет ли понятнее вынести его результат в переменную."
+    },
+    {
+      "id": "method-name",
+      "scope": "changed",
+      "severity": "warning",
+      "message": "Проверьте имя метода. В ВерблюжьейНотации его начинают с прописной буквы."
+    },
+    {
+      "id": "form-name",
+      "scope": "changed",
+      "severity": "warning",
+      "names": ["Параметры", "ПараметрыВыбора", "СвязиПараметровВыбора", "СписокВыбора", "ПараметрыОтбора", "ОтборСтрок", "Окно", "Доступность", "Модифицированность", "Заголовок"],
+      "message": "Имя переменной совпадает со свойством формы. Проверьте, нет ли затенения."
+    },
+    {
+      "id": "unknown-object",
+      "scope": "changed",
+      "severity": "warning",
+      "message": "Имя не найдено в каталоге выгрузки. Проверьте написание и полноту исходников."
+    }
+  ],
   "rules": [
     {
       "id": "query-in-loop",

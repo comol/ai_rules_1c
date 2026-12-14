@@ -186,10 +186,34 @@ try {
         }
     }
     Pass 'dangerous-command guard is off without DANGEROUS_COMMANDS_HOOK=on'
+    $probe = Join-Path $Project 'dash.bsl'
+    $dash = [string][char]0x2014
+    foreach ($enabled in @($false, $true)) {
+        if ($enabled) { Invoke-Installer $Project @('update', '-DiffCheckHook') }
+        $inputEdit = @{ file_path = $probe; content = $dash }
+        $session = "diff-$enabled"
+        [void](Invoke-Hook 'claude-code' 'PreToolUse' $session $inputEdit 'Write' -CallId 'dash')
+        Write-Fixture $probe $dash
+        $result = Invoke-Hook 'claude-code' 'PostToolUse' $session $inputEdit 'Write' -CallId 'dash'
+        Assert-True (($result.Raw -match 'code-dash') -eq $enabled) "Diff check opt-in $enabled failed: $($result.Raw)"
+        Assert-True (-not (Test-Blocked $result)) 'Advisory diff blocked a write'
+        Remove-Item -LiteralPath $probe
+    }
+    Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -notmatch '(?m)^DANGEROUS_COMMANDS_HOOK=on') 'Diff switch enabled another guard'
+    [void](Invoke-Hook 'cursor' 'PreToolUse' 'cursor-advice' $inputEdit 'Write')
+    Write-Fixture $probe $dash
+    [void](Invoke-Hook 'cursor' 'afterFileEdit' 'cursor-advice' @{ file_path = $probe })
+    $verified = @{ structuredContent = @{ diagnostics = @(); summary = @{ total = 0 } } }
+    [void](Invoke-Hook 'cursor' 'PostToolUse' 'cursor-advice' @{ file_path = $probe } 'mcp__syntax__syntaxcheck_file' $verified)
+    $result = Invoke-Hook 'cursor' 'Stop' 'cursor-advice' @{}
+    Assert-True ($result.Raw -eq '{}' -and $result.StdErr -match 'code-dash') "Cursor advice restarted a verified session or was lost: $($result.Raw)"
+    Remove-Item -LiteralPath $probe
+    Pass 'advisory diff opt-in is independent of the dangerous-command guard'
     Invoke-Installer $Project @('update', '-DangerousCommandsHook')
     Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -match '(?m)^DANGEROUS_COMMANDS_HOOK=on\r?$') 'update -DangerousCommandsHook did not write DANGEROUS_COMMANDS_HOOK=on'
     Invoke-Installer $Project @('update')
     Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -match '(?m)^DANGEROUS_COMMANDS_HOOK=on\r?$') 'plain update changed DANGEROUS_COMMANDS_HOOK=on'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $Project '.dev.env')) -match '(?m)^DIFF_CHECK_HOOK=on\r?$') 'plain update changed DIFF_CHECK_HOOK=on'
     Pass 'installer flag -DangerousCommandsHook turns the guard on and update keeps it'
 
     $codeExamples = (Read-Json (Join-Path $PSScriptRoot 'code-rule-fixtures.json')).bsl

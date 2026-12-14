@@ -32,10 +32,16 @@ agents:
         Write: [Write]
         Edit: [Edit]
         Shell: [Bash]
-    keep: [name, description, disallowedTools, modelHint]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: tools
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: [Read, Grep, Glob]
+    keep: [name, description, tools, disallowedTools, modelHint]
     rename:
       modelHint: model
-    drop: [tools, allowParallel, reasoningEffort, isSubagent]
+    drop: [allowParallel, reasoningEffort, isSubagent]
 
 commands:
   copyTo: ".zcode/commands/{name}.md"

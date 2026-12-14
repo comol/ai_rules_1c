@@ -131,10 +131,16 @@ agents:
           - mcp__edt-mcp__translate_configuration
           - mcp__agent-browser
           - mcp__agent-desktop
-    keep: [name, description, disallowedTools, modelHint, isSubagent, allowParallel]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: tools
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: [Read, Grep, Glob]
+    keep: [name, description, tools, disallowedTools, modelHint, isSubagent, allowParallel]
     rename:
       modelHint: model
-    drop: [tools, reasoningEffort]
+    drop: [reasoningEffort]
 
 commands:
   copyTo: ".claude/commands/{name}.md"

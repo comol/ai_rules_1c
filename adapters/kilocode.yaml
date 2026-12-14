@@ -72,7 +72,13 @@ agents:
   frontmatter:
     # Kilo custom-agent frontmatter supports `model`; preserve the
     # installer-resolved model tier instead of silently dropping it.
-    keep: [name, description, modelHint]
+    # A reviewer without MCP gets a closed set of file readers.
+    toolsToFlag:
+      source: tools
+      target: permission
+      whenNoneOf: [Write, Edit, Shell, MCP]
+      value: {"*": deny, read: allow, grep: allow, glob: allow, edit: deny, bash: deny}
+    keep: [name, description, permission, modelHint]
     rename:
       modelHint: model
     drop: [tools, allowParallel, reasoningEffort]

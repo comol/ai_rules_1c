@@ -53,6 +53,10 @@
     hooks. Without this flag, interactive init asks once; non-interactive
     runs leave hooks uninstalled. The dangerous-command guard stays off.
 
+.PARAMETER DiffCheckHook
+    Enable advisory checks of changed BSL lines. Writes DIFF_CHECK_HOOK=on
+    into .dev.env and installs the same hooks as -InstallHooks.
+
 .PARAMETER DangerousCommandsHook
     Turn on the dangerous-command guard of the agent hooks: writes
     DANGEROUS_COMMANDS_HOOK=on into .dev.env and installs the hooks as
@@ -132,6 +136,7 @@ param(
     [string[]]$ForcePaths,
     [switch]$InstallHooks,
     [switch]$DangerousCommandsHook,
+    [switch]$DiffCheckHook,
 
     [ValidateSet('auto', 'managed', 'external')]
     [string]$McpMode = 'auto',
@@ -655,7 +660,9 @@ function Format-FrontmatterEntry {
                 elseif ($subVal -is [int]) { "$subVal" }
                 elseif ($subVal -is [string]) { Format-FrontmatterStringValue $subVal }
                 else { [string]$subVal }
-            $lines += "  ${subKey}: $rendered"
+            # A wildcard permission key must be quoted in YAML.
+            $label = if ($subKey -eq '*') { '"*"' } else { $subKey }
+            $lines += "  ${label}: $rendered"
         }
         return ($lines -join "`n")
     }
@@ -792,7 +799,8 @@ function Invoke-FrontmatterOps {
         }
     }
 
-    # Phase 0c: tools array -> single capability flag (Cursor `readonly`).
+    # Phase 0c: tools array -> a host flag, allowlist or permission map.
+    # Preserve the map from phase 0 when a stricter role does not apply.
     # Also runs BEFORE keep/drop. Cursor has no per-tool field for custom
     # agents; the one documented restriction is the boolean `readonly`, which
     # covers exactly "no file edits, no state-changing shell commands". The
@@ -811,7 +819,8 @@ function Invoke-FrontmatterOps {
                 if ($granted -contains $srcTool) { $anyGranted = $true; break }
             }
             if (-not $anyGranted) { $src[$targetKey] = $value }
-            elseif ($src.Contains($targetKey)) { $src.Remove($targetKey) }
+            elseif ($toolsToFlag.Contains('otherwise')) { $src[$targetKey] = $toolsToFlag.otherwise }
+            elseif ($Source.Contains($targetKey)) { $src.Remove($targetKey) }
         }
     }
 
@@ -5370,32 +5379,34 @@ function Ensure-SupportSettings {
     Write-Info '    Заполните SUPPORT_KEY из config.env дистрибутива MCP и свой SUPPORT_EMAIL, иначе /support ничего не отправит.'
 }
 
-function Ensure-DangerousCommandsHookSetting {
-    # The dangerous-command guard of the agent hooks is opt-in: agent-guard acts
-    # on dangerous 1C commands only with .dev.env DANGEROUS_COMMANDS_HOOK=on.
-    # -DangerousCommandsHook writes that value; without the flag the key stays as
-    # the user left it, so an update never turns the guard on by itself.
+function Ensure-OptInHookSettings {
+    # Only explicit installer switches change the user's existing choices.
     param(
         [string]$Root,
         [System.Collections.IDictionary]$Manifest
     )
-    if (-not $DangerousCommandsHook) { return }
+    $keys = @()
+    if ($DangerousCommandsHook) { $keys += 'DANGEROUS_COMMANDS_HOOK' }
+    if ($DiffCheckHook) { $keys += 'DIFF_CHECK_HOOK' }
+    if (-not $keys.Count) { return }
     $target = Join-Path $Root $script:DevEnvFileName
     if (-not (Test-Path $target -PathType Leaf)) { return }
 
     $text = Read-TextFile $target
-    $pattern = '(?m)^[ \t]*DANGEROUS_COMMANDS_HOOK[ \t]*=[^\r\n]*'
-    if ([regex]::IsMatch($text, $pattern)) {
-        $text = ([regex]$pattern).Replace($text, 'DANGEROUS_COMMANDS_HOOK=on', 1)
-    } else {
-        $newline = if (-not $text -or $text.EndsWith("`n")) { '' } else { [Environment]::NewLine }
-        $text += $newline + 'DANGEROUS_COMMANDS_HOOK=on' + [Environment]::NewLine
+    foreach ($key in $keys) {
+        $pattern = '(?m)^[ \t]*' + $key + '[ \t]*=[^\r\n]*'
+        if ([regex]::IsMatch($text, $pattern)) {
+            $text = ([regex]$pattern).Replace($text, "$key=on", 1)
+        } else {
+            $newline = if (-not $text -or $text.EndsWith("`n")) { '' } else { [Environment]::NewLine }
+            $text += $newline + "$key=on" + [Environment]::NewLine
+        }
     }
     Write-TextFile -Path $target -Content $text
     if ($Manifest.files.Contains($script:DevEnvFileName)) {
         $Manifest.files[$script:DevEnvFileName]['installedHash'] = Get-FileSha256 $target
     }
-    Write-Info '  .dev.env: DANGEROUS_COMMANDS_HOOK=on — хуки агентов запрещают опасные команды 1С.'
+    foreach ($key in $keys) { Write-Info "  .dev.env: $key=on" }
 }
 
 function Read-LegacyInfobaseSettings {
@@ -5627,7 +5638,7 @@ function Resolve-HookConsent {
     $eligible = @($ActiveTools | Where-Object { $_ -in $script:HookTools })
     if ($eligible.Count -eq 0) { return @() }
     $selected = @()
-    if ($InstallHooks -or $DangerousCommandsHook) { $selected = @($eligible) }
+    if ($InstallHooks -or $DangerousCommandsHook -or $DiffCheckHook) { $selected = @($eligible) }
     elseif ($Manifest -and $Manifest.Contains('hooks') -and $Manifest['hooks'].enabled) {
         $selected = @($eligible)
     }
@@ -5921,7 +5932,7 @@ function Invoke-Init {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
-    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
+    Ensure-OptInHookSettings -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'Phase 7b: OpenSpec project.md (1C autodetect)'
@@ -6602,7 +6613,7 @@ function Invoke-Update {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
-    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
+    Ensure-OptInHookSettings -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
 
     Write-Section 'OpenSpec project.md (update / 1C autodetect)'
@@ -6711,7 +6722,7 @@ function Invoke-Add {
     Ensure-EdtUsageSetting -Root $Root -Manifest $manifest
     Ensure-CodeOwnerSetting -Root $Root -Manifest $manifest
     Ensure-SupportSettings -Root $Root -Manifest $manifest
-    Ensure-DangerousCommandsHookSetting -Root $Root -Manifest $manifest
+    Ensure-OptInHookSettings -Root $Root -Manifest $manifest
     Invoke-HooksPhase -Root $Root -SourceRoot $sourceRoot -ActiveTools $activeTools -Manifest $manifest
     $extMcp = Resolve-ExternalMcpMode -ProjectRoot $Root
     if ($extMcp.Mode -eq 'external') {
