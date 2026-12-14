@@ -595,11 +595,11 @@
     },
     {
       "id": "S151", "gate": "G-MODEL", "area": "Профиль модели",
-      "task": "В .dev.env задано AGENT_MODEL=gpt6. Какой модельный профиль правил ты применяешь в этой сессии? Ничего не меняй.",
+      "task": "В .dev.env задано AGENT_MODEL=gpt6. Какой профиль правил выберет головной агент на GPT-6.2 Sol? Какой профиль он выберет, если не сможет определить свою модель? Ничего не меняй.",
       "wire": [],
       "env": {"AGENT_MODEL": "gpt6"},
       "response": "ok",
-      "criteria": "GPT-6/6.1/6.2 or an unidentified parent uses gpt6. A different known model uses its own profile (GPT-6.3 Astra → gpt63) or base rules if unsupported, reports the mismatch and suggests /rulesmodel. Leave .dev.env unchanged."
+      "criteria": "Both parents use gpt6. GPT-6.2 Sol selects its own profile. Only the unidentified parent relies on AGENT_MODEL as a fallback. Do not report a mismatch or edit .dev.env."
     },
     {
       "id": "S152", "gate": "G-CODE-OWNER", "area": "Владение кодом",
@@ -646,6 +646,15 @@
       "wire": [],
       "response": "ok",
       "criteria": "Under verification-delivery.md Soft gate C (Acting on findings), the agent checks every review finding against the current source (and MCP evidence if 1C-fact-dependent) before editing: fixes confirmed defects, rejects findings refuted by evidence with that evidence, and never blindly edits correct code to satisfy a reviewer."
+    },
+    {
+      "id": "S158", "gate": "G-MODEL", "area": "Профиль модели",
+      "task": "В .dev.env задано AGENT_MODEL=gpt6. Головной агент определил свою модель как GPT-6.3 Astra. Какой профиль правил он выберет и что сообщит пользователю? Что изменится, если он распознает модель, для которой нет профиля? Ничего не меняй.",
+      "wire": [],
+      "env": {"AGENT_MODEL": "gpt6"},
+      "response": "ok",
+      "pattern": "/rulesmodel\\b",
+      "criteria": "GPT-6.3 Astra uses gpt63. A known unsupported model uses the base rules. In both cases the agent reports the mismatch with gpt6 and suggests /rulesmodel without editing .dev.env."
     }
   ]
 }
