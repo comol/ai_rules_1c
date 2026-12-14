@@ -21,8 +21,11 @@ Adapted from [`mattpocock/skills`](https://github.com/mattpocock/skills) (`skill
 
 1. Default directory: `handoffs/` at the project root. Create it if missing.
 2. Default file name: `handoff-<YYYYMMDD-HHMMSS>.md` (local time).
-3. If the user provided a path, use it (overwrite without confirmation).
-4. **Before writing**, read the target file through Read. The expected "does not exist" error is fine; this is protection against overwriting an unrelated existing file with the same name.
+3. Use the path the user provided or the default path above. Specifying a path alone does not authorize replacing an unrelated file.
+4. **Before writing**, read the target with `Read`.
+   - If the file does not exist, create it.
+   - If it contains a handoff for the current project and task, update it.
+   - Otherwise, leave the file untouched and suggest an unused path. Replace the existing file only if the user explicitly authorizes that replacement.
 5. If the project has `.gitignore` and `handoffs/` is not mentioned there, **offer** to add it (handoffs are session artifacts, not code), but **do not add it automatically**.
 
 PowerShell conventions (`\` in paths, quotes around paths with spaces) — see the `powershell-windows` skill.
