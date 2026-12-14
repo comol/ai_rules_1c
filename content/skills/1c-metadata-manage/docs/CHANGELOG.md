@@ -92,6 +92,10 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Local fix `2026-12-14` — extension compatibility and UUID mapping
+
+`cfe-validate.ps1 -ConfigPath` (check 18) compares explicit `Version…` modes numerically. An extension mode above the base configuration's `CompatibilityMode` is an error. With `KeepMappingToExtendedConfigurationObjectsByIDs=false`, a different UUID for a same-name object or subobject raises a warning and property checks continue. Missing objects still fail validation. Keep this local change on the next upstream sync.
+
 ### Local feature `2026-12-07` — update/import extension sources from binary `.cfe` (`cfe-update-from-bin`)
 
 Added clean-room local tool `tools/1c-cfe-manage/scripts/cfe-update-from-bin.ps1` (v1.0) to update existing extension XML sources (or import into a new directory) directly from a binary `.cfe` file without touching any working infobase:

@@ -4,6 +4,7 @@
 #        cfe-borrow writes none, as Configurator 2.20 does; an own form still needs one.
 # Local: check 12 reports a missing CommonPicture or a StyleItem outside the platform style list as
 #        an error (the platform refuses to load the form); a missing enum value stays a warning.
+# Local: check 18 compares compatibility modes and respects name-based mapping for UUID mismatches.
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[Parameter(Mandatory, Position=0)]
@@ -610,6 +611,10 @@ if (-not $propsNode) {
 	if (-not $keepMapNode) {
 		Report-Warn "3. KeepMappingToExtendedConfigurationObjectsByIDs is missing"
 	}
+
+	# Режим расширения нужен в проверках 18 и 20.
+	$cmNode = $propsNode.SelectSingleNode("md:ConfigurationExtensionCompatibilityMode", $ns)
+	$cmText = if ($cmNode) { $cmNode.InnerText.Trim() } else { "" }
 
 	# DefaultLanguage
 	$defLangNode = $propsNode.SelectSingleNode("md:DefaultLanguage", $ns)
@@ -1866,12 +1871,11 @@ if ($version) {
 	}
 }
 
-# --- Check 18: заимствованные объекты и основной язык против конфигурации-источника ---
+# --- Check 18: режим совместимости, заимствованные объекты и основной язык против конфигурации-источника ---
 # ОбъектРасширяемойКонфигурации контролируется у самого объекта и у каждого заимствованного
 # подобъекта (реквизит, ТЧ, колонка ТЧ, форма — замер 8.3.24), ОсновнойЯзык — у расширения.
-# Расхождение платформа принимает при загрузке, а применять расширение отказывается, и по
-# сообщению не видно, откуда взялся чужой UUID. Нулевой UUID (cfe-init без -ConfigPath) не
-# совпадёт ни с чем — его видно и без источника. Собственный подобъект с именем незаимствованного
+# При сопоставлении по имени расхождение UUID само по себе не мешает сверке свойств.
+# Нулевой UUID (cfe-init без -ConfigPath) виден и без источника. Собственный подобъект с именем незаимствованного
 # подобъекта источника платформа тоже загружает, а базу не обновляет.
 
 # UUID, по которому подобъект связан с основной конфигурацией: в расширении —
@@ -2033,12 +2037,16 @@ function Get-LinkMissingText {
 	$how = if ($hasLink) { "neither by name nor by its UUID (ExtendedConfigurationObject) — deleted there or recreated under another name" } else { "no object with this name" }
 	return "18. ${key}: missing from the source configuration, $how. The extension cannot be applied. Ask the user whether to remove it from the extension or restore it in the source; do not delete it by hand: the extension's own data may be bound to it"
 }
-function Get-LinkRecreatedText {
-	param([string]$key, [string]$srcUuid, [string]$extUuid)
-	if ($key -like 'Language.*') {
-		return "18. ${key}: ExtendedConfigurationObject (the link to the source object) is $extUuid, but the language in the source configuration has UUID $srcUuid — the platform does not apply the extension. $(Get-LanguageLinkFix $key)"
+function Get-LinkMismatchText {
+	param([string]$key, [string]$srcUuid, [string]$extUuid, [bool]$byName = $false)
+	$msg = "18. ${key}: UUID заимствованного объекта (ExtendedConfigurationObject=$extUuid) не совпадает с UUID в основной конфигурации ($srcUuid)."
+	if ($byName) {
+		return "$msg Сопоставление по имени (KeepMappingToExtendedConfigurationObjectsByIDs=false)."
 	}
-	return "18. ${key}: the source object with this name is a different object (UUID $srcUuid): the one the extension borrowed (ExtendedConfigurationObject $extUuid) is no longer in the source — recreated or deleted. The platform does not apply the extension. Do not edit the UUID by hand or re-borrow: the extension's own data is bound to the old object — ask the user"
+	if ($key -like 'Language.*') {
+		return "$msg Сверьте ссылку с атрибутом uuid языка в основной конфигурации (Languages/$($key.Substring('Language.'.Length)).xml)."
+	}
+	return "$msg Уточните, не был ли объект пересоздан. Не меняйте UUID вручную и не заимствуйте объект заново без проверки привязанных данных расширения."
 }
 function Get-LinkZeroText {
 	param([string]$key, [bool]$withSource)
@@ -2293,6 +2301,13 @@ function Compare-AdoptedProperties([string]$key, $extEl, $srcEl) {
 	return $ok
 }
 
+# DontUse зависит от версии платформы, которую по выгрузке определить нельзя.
+function Get-CompatibilityVersion([string]$mode) {
+	if ($mode -match '^Version(\d+_\d+(?:_\d+)?)$') {
+		return $Matches[1].Replace('_', '.') -as [version]
+	}
+}
+
 if (-not $script:stopped -and $childObjNode) {
 	$zeroGuid = "00000000-0000-0000-0000-000000000000"
 	$srcRoot = $null
@@ -2316,8 +2331,20 @@ if (-not $script:stopped -and $childObjNode) {
 
 	$check18Ok = $true
 	$check18Count = 0
+	$mapByName = $keepMapNode -and $keepMapNode.InnerText.Trim() -eq 'false'
 
 	if ($srcRoot) {
+		$srcMode = $srcCfgDoc.SelectSingleNode("//*[local-name()='Configuration']/*[local-name()='Properties']/*[local-name()='CompatibilityMode']")
+		if ($srcMode -and $cmText) {
+			$srcModeText = $srcMode.InnerText.Trim()
+			$srcVersion = Get-CompatibilityVersion $srcModeText
+			$extVersion = Get-CompatibilityVersion $cmText
+			if ($srcVersion -and $extVersion -and $extVersion -gt $srcVersion) {
+				Report-Error "18. Режим совместимости расширения (ConfigurationExtensionCompatibilityMode=$cmText) выше режима основной конфигурации (CompatibilityMode=$srcModeText)."
+				$check18Ok = $false
+				if ($script:stopped) { & $finalize; exit 1 }
+			}
+		}
 		$srcDefLangNode = $srcCfgDoc.SelectSingleNode("//*[local-name()='Configuration']/*[local-name()='Properties']/*[local-name()='DefaultLanguage']")
 		$srcDefLang = if ($srcDefLangNode) { $srcDefLangNode.InnerText.Trim() } else { "" }
 		$extDefLang = if ($defLang) { $defLang.Trim() } else { "" }
@@ -2410,7 +2437,7 @@ if (-not $script:stopped -and $childObjNode) {
 		$topKey = "$typeName.$objName18"
 		$topLink = $extIdx[$topKey]
 		$topReal = [bool]($topLink -and $topLink -cne $zeroGuid)
-		$topOther = $topReal -and $null -ne $srcIdx -and $srcIdx[$topKey] -and $srcIdx[$topKey].ToLowerInvariant() -cne $topLink.ToLowerInvariant()
+		$topOther = -not $mapByName -and $topReal -and $null -ne $srcIdx -and $srcIdx[$topKey] -and $srcIdx[$topKey].ToLowerInvariant() -cne $topLink.ToLowerInvariant()
 		if ($null -eq $srcIdx -or $topOther) {
 			$renamedTo = if ($topReal) { Find-SourceObjectByUuid (Join-Path $srcRoot $dirName) $topLink } else { $null }
 			if ($renamedTo) {
@@ -2418,12 +2445,12 @@ if (-not $script:stopped -and $childObjNode) {
 			} elseif ($null -eq $srcIdx) {
 				Report-Error (Get-LinkMissingText $topKey $topReal)
 			} else {
-				Report-Error (Get-LinkRecreatedText $topKey $srcIdx[$topKey] $topLink)
+				Report-Error (Get-LinkMismatchText $topKey $srcIdx[$topKey] $topLink)
 			}
 			$check18Ok = $false
 			continue
 		}
-		# Подобъекты с расхождением связи: свойства у них сверять не с чем (под этим именем другой подобъект)
+		# При сопоставлении по имени здесь проверяем и сам объект. Сверку свойств пропускаем только при ошибке связи.
 		$linkBad = @{}
 		foreach ($key in $extIdx.Keys) {
 			$extId = $extIdx[$key]
@@ -2446,12 +2473,17 @@ if (-not $script:stopped -and $childObjNode) {
 				$linkBad[$key] = $true
 				$check18Ok = $false
 			} elseif ($extId -and $extId.ToLowerInvariant() -cne $srcIdx[$key].ToLowerInvariant()) {
+				if ($mapByName) {
+					Report-Warn (Get-LinkMismatchText $key $srcIdx[$key] $extId -byName $true)
+					$check18Ok = $false
+					continue
+				}
 				if ($extId -ceq $zeroGuid) {
 					Report-Error (Get-LinkZeroText $key $true)
 				} else {
 					$nk = Find-IdxKeyByUuid $srcIdx $extId
 					if ($nk) { Report-Error (Get-LinkRenamedText $key $nk $true) }
-					else { Report-Error (Get-LinkRecreatedText $key $srcIdx[$key] $extId) }
+					else { Report-Error (Get-LinkMismatchText $key $srcIdx[$key] $extId) }
 				}
 				$linkBad[$key] = $true
 				$check18Ok = $false
@@ -2736,8 +2768,6 @@ if ($ctrlCount -gt 0) {
 # (Notify) — с 8.3.15, переопределение типа (Extended у Type, MultiState) — с 8.3.18. Ниже — отказ
 # загрузки. Пометка Extended у модуля или формы — не переопределение свойства: её нет в Properties.
 if (-not $script:stopped -and $childObjNode -and $propsNode) {
-	$cmNode = $propsNode.SelectSingleNode("md:ConfigurationExtensionCompatibilityMode", $ns)
-	$cmText = if ($cmNode) { $cmNode.InnerText.Trim() } else { "" }
 	$cmMinor = $null
 	if ($cmText -match '^Version8_3_(\d+)$') { $cmMinor = [int]$Matches[1] }
 	elseif ($cmText -match '^Version8_[12]') { $cmMinor = 0 }

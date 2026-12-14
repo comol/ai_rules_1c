@@ -165,8 +165,8 @@ function Invoke-Borrow($Ws, [string]$Object, [string[]]$Extra = @(), [int]$Expec
     return $run
 }
 
-function Invoke-Validate($Ws) {
-    return (Invoke-Tool $CfeValidate @('-ExtensionPath', $Ws.Ext, '-Detailed') $Ws.Work)
+function Invoke-Validate($Ws, [string[]]$Extra = @()) {
+    return (Invoke-Tool $CfeValidate (@('-ExtensionPath', $Ws.Ext, '-Detailed') + $Extra) $Ws.Work)
 }
 
 function Get-Xml([string]$Path) {
@@ -987,6 +987,86 @@ Register-Case 'borrowed predefined: inherited code props, meta-edit add-predefin
     $vBad = Invoke-Validate $ws
     Assert-Equal 1 $vBad.ExitCode "cfe-validate Check 21 must fail when CodeLength is missing:`n$($vBad.StdOut)"
     Assert-True ($vBad.StdOut -match '21\. Catalog\.Alpha:.*CodeLength.*modify-property') "unexpected Check 21 diagnostic:`n$($vBad.StdOut)"
+}
+
+# Check 18 needs the two source descriptors omitted by the borrowing fixtures.
+function New-ValidationWorkspace([string]$Work) {
+    $ws = New-Workspace $Work
+    foreach ($dir in 'Languages', 'Catalogs') {
+        $dest = Join-Path $ws.Base $dir
+        [void][IO.Directory]::CreateDirectory($dest)
+        foreach ($file in Get-ChildItem -LiteralPath (Join-Path $ws.Ext $dir) -Filter '*.xml' -File) {
+            $xml = Get-Xml $file.FullName
+            $obj = $xml.Doc.SelectSingleNode('/*/*')
+            $props = $obj.Properties
+            $obj.SetAttribute('uuid', $props.ExtendedConfigurationObject)
+            foreach ($name in 'ObjectBelonging', 'ExtendedConfigurationObject') {
+                [void]$props.RemoveChild($props.SelectSingleNode("md:$name", $xml.Ns))
+            }
+            $xml.Doc.Save((Join-Path $dest $file.Name))
+        }
+    }
+    return $ws
+}
+
+Register-Case 'cfe-validate -ConfigPath: compare explicit compatibility modes numerically' {
+    param($work)
+    $ws = New-ValidationWorkspace $work
+    $baseFile = Join-Path $ws.Base 'Configuration.xml'
+    $baseText = Read-Text $baseFile
+    $extFile = Join-Path $ws.Ext 'Configuration.xml'
+    $extText = Read-Text $extFile
+    foreach ($pair in @(
+        @('Version8_3_10', 'Version8_3_9', 1),
+        @('Version8_3_9', 'Version8_3_10', 0),
+        @('Version8_3_24', 'Version8_3_24', 0),
+        @('Version8_3_24', 'DontUse', 0)
+    )) {
+        $extMode, $baseMode, $exitCode = $pair
+        [IO.File]::WriteAllText($extFile, $extText.Replace('Version8_3_24', $extMode), [Text.Encoding]::UTF8)
+        $mode = "<CompatibilityMode>$baseMode</CompatibilityMode>"
+        [IO.File]::WriteAllText($baseFile, $baseText.Replace('<NamePrefix/>', "<NamePrefix/>$mode"), [Text.Encoding]::UTF8)
+        $v = Invoke-Validate $ws @('-ConfigPath', $baseFile)
+        Assert-Equal $exitCode $v.ExitCode "extension $extMode vs base ${baseMode}: $($v.StdOut)"
+        if ($exitCode) {
+            Assert-True ($v.StdOut -match "\[ERROR\] 18\. .*ConfigurationExtensionCompatibilityMode.*$extMode.*CompatibilityMode.*$baseMode") $v.StdOut
+        }
+    }
+}
+
+Register-Case 'cfe-validate -ConfigPath: foreign UUID is an error with ID mapping and a warning without it' {
+    param($work)
+    $ws = New-ValidationWorkspace $work
+    $file = Join-Path $ws.Base 'Catalogs\Zeta.xml'
+    $xml = Get-Xml $file
+    $foreign = '99999999-0000-4000-8000-000000000001'
+    $xml.Doc.DocumentElement.Catalog.SetAttribute('uuid', $foreign)
+    $xml.Doc.Save($file)
+    $v = Invoke-Validate $ws @('-ConfigPath', $ws.Base)
+    Assert-Equal 1 $v.ExitCode $v.StdOut
+    Assert-True ($v.StdOut -match "\[ERROR\] 18\. Catalog\.Zeta: .*$foreign") $v.StdOut
+
+    $file = Join-Path $ws.Ext 'Configuration.xml'
+    $xml = Get-Xml $file
+    $xml.Doc.SelectSingleNode('//md:KeepMappingToExtendedConfigurationObjectsByIDs', $xml.Ns).InnerText = 'false'
+    $xml.Doc.Save($file)
+    $v = Invoke-Validate $ws @('-ConfigPath', $ws.Base)
+    Assert-Equal 0 $v.ExitCode $v.StdOut
+    Assert-True ($v.StdOut -match "\[WARN\]\s+18\. Catalog\.Zeta: .*$foreign") $v.StdOut
+    Assert-True ($v.StdOut -notmatch '\[OK\]\s+18\.') $v.StdOut
+
+    # A different UUID must not hide missing objects or silence a nested mismatch.
+    Invoke-Borrow $ws 'Document.Zakaz.Attribute.Kontragent' | Out-Null
+    $file = Join-Path $ws.Base 'Documents\Zakaz.xml'
+    $xml = Get-Xml $file
+    $attr = $xml.Doc.SelectSingleNode('//md:Attribute[md:Properties/md:Name="Kontragent"]', $xml.Ns)
+    $attr.SetAttribute('uuid', '99999999-0000-4000-8000-000000000002')
+    $xml.Doc.Save($file)
+    Remove-Item -LiteralPath (Join-Path $ws.Base 'Catalogs\Zeta.xml')
+    $v = Invoke-Validate $ws @('-ConfigPath', $ws.Base)
+    Assert-Equal 1 $v.ExitCode $v.StdOut
+    Assert-True ($v.StdOut -match '\[ERROR\] 18\. Catalog\.Zeta: .*missing') $v.StdOut
+    Assert-True ($v.StdOut -match '\[WARN\]\s+18\. Document\.Zakaz\.Attribute\.Kontragent: .*UUID') $v.StdOut
 }
 
 # ---------------------------------------------------------------- run
