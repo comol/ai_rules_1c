@@ -574,6 +574,11 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Local changes `2026-12-14` — protected removals and reference lists
+
+- `meta-remove` v1.18 checks subsystem content for ten protected kinds and refuses referenced objects even with `-Force`. The shared scanner handles `pal:` and UUID-only XML values. The existing configuration property scan covers `DefaultStyle`.
+- `meta-edit` v1.80 and `meta-validate` v1.51 (PowerShell and Python) support `Sequence.Documents` and `FunctionalOptionsParameter.Use`. The compiler already emits both lists. Keep the scalar `Use` of other kinds separate.
+
 ### Local feature `2026-12-07` — `meta-copy`, `meta-rename` and shared `MetadataReferences.ps1`
 
 Two new local PowerShell tools (`tools/1c-meta-copy/scripts/meta-copy.ps1` v1.0, `tools/1c-meta-rename/scripts/meta-rename.ps1` v1.0) plus a shared reference-matching/rewriting library (`tools/_common/MetadataReferences.ps1`), written clean-room without copying external code:

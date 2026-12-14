@@ -1,4 +1,4 @@
-# meta-validate v1.50 — Validate 1C metadata object structure (Python port)
+# meta-validate v1.51 — Validate 1C metadata object structure (Python port)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills, synced at
 #         8b65398b696658ea26d41dcf1cc21eaba75b42d8 — the same upstream state the
 #         vendored meta-validate.ps1 was synced from.
@@ -999,6 +999,20 @@ def check4():
                 report_error(f"4. Content item: property 'Use' has invalid value '{inner_text(cu)}' (allowed: {', '.join(allowed)})")
                 check4_ok = False
             enum_checked += 1
+
+        # Adopted objects inherit these lists from the main configuration.
+        if md_type in ("Sequence", "FunctionalOptionsParameter") and text_of(find(props_node, "md:ObjectBelonging")) != "Adopted":
+            list_name = "Documents" if md_type == "Sequence" else "Use"
+            path_pattern = (r"Document\.[^\W\d]\w*" if md_type == "Sequence" else
+                            r"(?:Catalog\.[^\W\d]\w*|InformationRegister\.[^\W\d]\w*\.Dimension\.[^\W\d]\w*)")
+            entries = find_all(props_node, f"md:{list_name}/*")
+            if not entries:
+                report_warn(f"4. {md_type}.{list_name} is empty")
+                check4_ok = False
+            for entry in entries:
+                if find(entry, "self::xr:Item[@xsi:type='xr:MDObjectRef']") is None or not re.fullmatch(path_pattern, text_of(entry)):
+                    report_error(f"4. {md_type}.{list_name} invalid MDObjectRef '{text_of(entry)}'")
+                    check4_ok = False
 
         # Корневой <Type> (дескриптор типа значения — Константа, ПВХ) должен быть структурным:
         # <v8:Type>/<v8:TypeSet>, а не скалярный текст. Скаляр = повреждённый тип (напр. после

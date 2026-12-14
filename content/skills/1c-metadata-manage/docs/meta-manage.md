@@ -49,6 +49,8 @@ ExternalDataSource — the source, its tables (`<Source>/Tables/<Table>.xml`, on
 
 Format versions 2.17–2.21 are written (taken from the nearest `Configuration.xml`; 2.21 = platform 8.5, adds the palette namespace and a few 8.5-only properties).
 
+For `Sequence`, supply `"documents": ["Document.Заказ"]`. For `FunctionalOptionsParameter`, supply `"use": ["Catalog.Склады", "InformationRegister.Настройки.Dimension.Склад"]`. The compiler emits each path as an `xr:MDObjectRef`.
+
 ## JSON DSL — Quick Reference
 
 Full `meta-edit` operation reference is split across three files in `tools/1c-meta-edit/`: [`json-dsl.md`](../tools/1c-meta-edit/json-dsl.md) (combined operations, key/type synonyms, supported object table), [`properties-reference.md`](../tools/1c-meta-edit/properties-reference.md) (object property operations), and [`child-operations.md`](../tools/1c-meta-edit/child-operations.md) (child-element operations).
@@ -304,7 +306,11 @@ Positional insert: `"Склад: CatalogRef.Склады >> after Организ
 | `add-basedOn` | `MetaType.Name` | `"Document.ЗаказКлиента"` |
 | `add-inputByString` | `Field path` | `"StandardAttribute.Description"` |
 | `set-owners` / `set-registerRecords` / `set-basedOn` / `set-inputByString` | Replace entire list | `"Catalog.Орг ;; Catalog.Контр"` |
+| `set-documents` | Replace `Sequence.Documents` | `"Document.Заказ ;; Document.Отгрузка"` |
+| `set-use` | Replace `FunctionalOptionsParameter.Use` | `"Catalog.Склады ;; InformationRegister.Настройки.Dimension.Склад"` |
 | `remove-owner` / `remove-registerRecord` / ... | Remove from list | `"Catalog.Контрагенты"` |
+
+The same lists accept arrays under `modify.properties.Documents` or `modify.properties.Use`. Adopted objects inherit these lists from the main configuration.
 
 ### JSON DSL — [json-dsl.md](../tools/1c-meta-edit/json-dsl.md)
 
@@ -430,12 +436,14 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | Object | yes | Type and name: `Catalog.Товары`, `Document.Заказ`, etc. An external-source table takes four parts: `ExternalDataSource.PG.Table.products` |
 | DryRun | no | Only show what would be deleted, no changes |
 | KeepFiles | no | Don't delete files, only unregister |
-| Force | no | Delete despite found references; form slots that point at the removed object's forms are cleared |
+| Force | no | Allow references only for kinds outside the protected list below. Clear affected form slots on removal. |
+
+**Protected kinds** — `CommonAttribute`, `CommonCommand`, `CommonPicture`, `FunctionalOption`, `FunctionalOptionsParameter`, `Style`, `StyleItem`, `PaletteColor`, `XDTOPackage` and `Subsystem`. Resolve incoming references first, including subsystem membership, role rights, command interfaces and code. Even with `-Force` or `-KeepFiles`, any match stops removal before the first write.
 
 ## What It Does
 
 1. **Finds object files**: `{TypePlural}/{Name}.xml` and `{TypePlural}/{Name}/`
-2. **Checks references** (blocks if found, unless `-Force`):
+2. **Checks references** against the policy above:
    - XML types in other object attributes: `CatalogRef.Name`, `DocumentRef.Name`, etc.
    - BSL code: `Справочники.Name`, `Catalogs.Name`, common module calls
    - Document journals, event subscriptions, defined types
@@ -445,7 +453,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 ## Supported Types
 
-Catalog, Document, Enum, Constant, InformationRegister, AccumulationRegister, AccountingRegister, CalculationRegister, ChartOfAccounts, ChartOfCharacteristicTypes, ChartOfCalculationTypes, BusinessProcess, Task, ExchangePlan, DocumentJournal, Report, DataProcessor, CommonModule, ScheduledJob, EventSubscription, HTTPService, WebService, DefinedType, Role, Subsystem, CommonForm, CommonTemplate, CommonPicture, CommonAttribute, SessionParameter, FunctionalOption, FunctionalOptionsParameter, Sequence, FilterCriterion, SettingsStorage, XDTOPackage, WSReference, StyleItem, Language, ExternalDataSource (whole source or one table)
+Catalog, Document, Enum, Constant, InformationRegister, AccumulationRegister, AccountingRegister, CalculationRegister, ChartOfAccounts, ChartOfCharacteristicTypes, ChartOfCalculationTypes, BusinessProcess, Task, ExchangePlan, DocumentJournal, Report, DataProcessor, CommonModule, ScheduledJob, EventSubscription, HTTPService, WebService, DefinedType, Role, Subsystem, CommonForm, CommonTemplate, CommonPicture, CommonAttribute, SessionParameter, FunctionalOption, FunctionalOptionsParameter, Sequence, FilterCriterion, SettingsStorage, XDTOPackage, WSReference, StyleItem, Style, PaletteColor, CommonCommand, Language, ExternalDataSource (whole source or one table)
 
 The support guard applies: an object of a vendor configuration "on the lock" is not removed (`SUPPORT_GUARD` in `.dev.env`, fail-closed on an unreadable support state) — see [support-manage.md](support-manage.md).
 
@@ -459,9 +467,10 @@ All XML and BSL checks run **case-insensitively** with identifier boundaries (so
 | BSL & query code (Russian) | `Справочники.Name`, `Справочник.Name`, `РегистрыСведений.Name`, `ПараметрыСеанса.Name`, `ХранилищаНастроек.Name`, `БиблиотекаКартинок.Name`, Russian derived types (`СправочникМенеджер.Name`, `РегистрСведенийНаборЗаписей.Name`, …), string-literal global calls (`ПолучитьОбщийМакет`, `РольДоступна`, `ПолучитьФункциональнуюОпцию`) |
 | BSL & query code (English) | `Catalogs.Name`, `Catalog.Name`, `InformationRegisters.Name`, `SessionParameters.Name`, `SettingsStorages.Name`, `PictureLib.Name`, English derived types, string-literal global calls (`GetCommonTemplate`, `IsInRole`, `GetFunctionalOption`) |
 | Common modules | `Name.<Method>` (BSL and SKD expressions), `<Handler>Name.`, `<MethodName>Name.` |
+| XML values | `style:Имя` for a style item, `pal:Имя` for a palette color, `<DefaultStyle>Style.Имя` for a style, `0:<uuid>` for protected objects such as a common picture or command (root UUID from the object XML) |
 | Root `Configuration.xml` | Configuration-level form slots (`DefaultReportForm`, `Auxiliary*Form`, …) **and** other `<Properties>` assignments (`DefaultRoles`, `StandaloneConfigurationRestrictionRoles`, `DefaultLanguage`, `*SettingsStorage` / `ReportsVariantsStorage` / `URLExternalDataStorage`, `DefaultReportAppearanceTemplate`, `AdditionalFullTextSearchDictionaries`, `DefaultStyle`, `DefaultInterface`, etc.); purely descriptive properties (`Name`, `Synonym`, `Comment`, …) are ignored |
 
-`Configuration.xml` is scanned for both form slots and non-form `<Properties>` assignments: form slots (`DefaultReportForm` and its neighbours, home-page items) are **listed as references** and cleared only with `-Force`; non-form root assignments (`DefaultRoles`, `DefaultLanguage`, settings storages, templates, …) also block deletion without `-Force` and are never rewritten automatically. The `<ChildObjects>` entry, `ConfigDumpInfo.xml` and subsystem content are not blocking — they are cleaned automatically. Type references and `.bsl` calls are never rewritten.
+`Configuration.xml` is scanned for both form slots and non-form `<Properties>` assignments: form slots (`DefaultReportForm` and its neighbours, home-page items) are **listed as references** and cleared only with `-Force`; non-form root assignments (`DefaultRoles`, `DefaultLanguage`, settings storages, templates, …) also block deletion without `-Force` and are never rewritten automatically. The registry entry and `ConfigDumpInfo.xml` do not count as references. Only kinds outside the protected list allow automatic subsystem cleanup. Type references and `.bsl` calls are never rewritten.
 
 ## Examples
 
@@ -503,6 +512,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 ## Supported Types
 
 **Deep-checked (25):** Catalog, Document, Enum, ExchangePlan, ChartOfAccounts, ChartOfCharacteristicTypes, ChartOfCalculationTypes, BusinessProcess, Task, InformationRegister, AccumulationRegister, AccountingRegister, CalculationRegister, Report, DataProcessor, CommonModule, ScheduledJob, EventSubscription, HTTPService, WebService, Constant, DocumentJournal, DefinedType, ExternalDataSource and its tables.
+**Structural plus reference lists:** check 4 validates the individual `xr:Item` entries in `Sequence.Documents` (documents) and `FunctionalOptionsParameter.Use` (catalogs or information register dimensions). Adopted objects skip this check.
 **Structural only** (root, uuid, Name): the remaining valid kinds, including IntegrationService and Bot — they are no longer an "Unrecognized metadata type" error.
 **Partial (structural + warning):** `Configuration`, `Subsystem` and `XDTOPackage` receive the basic structural checks (exit `0` when valid) plus a `[WARN]` pointing to the dedicated validator (`cf-validate` / `cfe-validate`, `subsystem-validate`, `xdto-validate`). Foreign XML roots (such as a managed `Form`, `Rights`, `ExternalDataProcessor` or `document`) fail immediately with a `Wrong validator` hint naming the right tool. In batch mode (`|`-separated paths), partial runs are counted separately (`partial (wrong validator)`) and `-OutFile` appends a short path hash so same-named leaves do not overwrite each other.
 

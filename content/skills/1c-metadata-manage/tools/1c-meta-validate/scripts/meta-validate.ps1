@@ -1,4 +1,4 @@
-﻿# meta-validate v1.50 — Validate 1C metadata object structure
+﻿# meta-validate v1.51 — Validate 1C metadata object structure
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (same in meta-validate.py): form registrations are scalar references
 # that resolve to Forms/<Name>.xml, a descriptor that parses and declares the
@@ -897,6 +897,30 @@ $check4 = {
 				$check4Ok = $false
 			}
 			$enumChecked++
+		}
+
+		# Adopted objects inherit these lists from the main configuration.
+		if ($mdType -in @("Sequence", "FunctionalOptionsParameter") -and
+			-not $propsNode.SelectSingleNode("md:ObjectBelonging[normalize-space(.)='Adopted']", $ns)) {
+			$listName = if ($mdType -eq "Sequence") { "Documents" } else { "Use" }
+			$ident = '[\p{L}_][\p{L}\p{Nd}_]*'
+			$pathPattern = if ($mdType -eq "Sequence") {
+				"^Document\.$ident$"
+			} else {
+				"^(Catalog\.$ident|InformationRegister\.$ident\.Dimension\.$ident)$"
+			}
+			$entries = $propsNode.SelectNodes("md:$listName/*", $ns)
+			if (-not $entries.Count) {
+				Report-Warn "4. $mdType.$listName is empty"
+				$check4Ok = $false
+			}
+			foreach ($entry in $entries) {
+				if (-not $entry.SelectSingleNode("self::xr:Item[@xsi:type='xr:MDObjectRef']", $ns) -or
+					$entry.InnerText.Trim() -cnotmatch $pathPattern) {
+					Report-Error "4. $mdType.$listName invalid MDObjectRef '$($entry.InnerText.Trim())'"
+					$check4Ok = $false
+				}
+			}
 		}
 
 		# Корневой <Type> (дескриптор типа значения — Константа, ПВХ) должен быть структурным:

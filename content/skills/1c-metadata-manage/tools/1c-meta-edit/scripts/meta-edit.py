@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# meta-edit v1.79 — Edit existing 1C metadata object XML
+# meta-edit v1.80 — Edit existing 1C metadata object XML
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills, synced at
 #         168f10af75647d7832998384e876196c007643b5 — the same upstream state the
 #         vendored meta-edit.ps1 was synced from.
@@ -2369,6 +2369,7 @@ def convert_inline_to_definition(operation, value):
         "inputByString": "InputByString",
         "dataLockField": "DataLockFields", "dataLockFields": "DataLockFields",
         "registeredDocument": "RegisteredDocuments", "registeredDocuments": "RegisteredDocuments",
+        "documents": "Documents", "use": "Use",
     }
 
     if target in complex_target_map:
@@ -2877,7 +2878,8 @@ def modify_properties(props_def):
     for prop_name, prop_value in props_def.items():
         prop_name = canonical_name(prop_name, list(known_object_props) + list(complex_property_map))
         # Свойство-список: наличие элемента решает get_list_property_element (тип объекта, заимствование)
-        if prop_name in complex_property_map:
+        # Use is a scalar on other objects (e.g. ScheduledJob).
+        if prop_name in complex_property_map and (prop_name != "Use" or obj_type == "FunctionalOptionsParameter"):
             values_list = []
             if isinstance(prop_value, list):
                 values_list = [str(v) for v in prop_value]
@@ -3313,6 +3315,8 @@ complex_property_map = {
     "BasedOn": {"tag": "xr:Item", "attr": 'xsi:type="xr:MDObjectRef"', "mdref": True, "types": ref_object_types},
     "InputByString": {"tag": "xr:Field", "attr": None, "types": ref_object_types},
     "DataLockFields": {"tag": "xr:Field", "attr": None, "expand": True, "types": ref_object_types},
+    "Documents": {"tag": "xr:Item", "attr": 'xsi:type="xr:MDObjectRef"', "mdref": True, "root": "Document", "types": ["Sequence"]},
+    "Use": {"tag": "xr:Item", "attr": 'xsi:type="xr:MDObjectRef"', "mdref": True, "types": ["FunctionalOptionsParameter"]},
     "RegisteredDocuments": {"tag": "xr:Item", "attr": 'xsi:type="xr:MDObjectRef"', "mdref": True, "types": ["DocumentJournal"]},
 }
 
@@ -4374,7 +4378,7 @@ def main():
         "modify-enumValue", "modify-column",
         "modify-property",
         "set-owners", "set-registerRecords", "set-basedOn", "set-inputByString",
-        "set-dataLockFields", "set-registeredDocuments",
+        "set-dataLockFields", "set-registeredDocuments", "set-documents", "set-use",
     ]
 
     parser = argparse.ArgumentParser(description="Edit existing 1C metadata object XML", allow_abbrev=False)

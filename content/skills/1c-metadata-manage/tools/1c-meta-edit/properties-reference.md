@@ -86,11 +86,13 @@
 -Operation remove-dataLockField -Value "Организация"
 ```
 
-### set-owners / set-registerRecords / set-basedOn / set-inputByString / set-dataLockFields / set-registeredDocuments
+### set-owners / set-registerRecords / set-basedOn / set-inputByString / set-dataLockFields / set-registeredDocuments / set-documents / set-use
 
 Заменяют **весь список** (в отличие от add/remove):
 ```powershell
 -Operation set-owners -Value "Catalog.Организации ;; Catalog.Контрагенты"
 -Operation set-registerRecords -Value "AccumulationRegister.Продажи ;; AccumulationRegister.ОстаткиТоваров"
 -Operation set-inputByString -Value "StandardAttribute.Description ;; StandardAttribute.Code"
+-Operation set-documents -Value "Document.Заказ ;; Document.Отгрузка"
+-Operation set-use -Value "Catalog.Склады ;; InformationRegister.Настройки.Dimension.Склад"
 ```

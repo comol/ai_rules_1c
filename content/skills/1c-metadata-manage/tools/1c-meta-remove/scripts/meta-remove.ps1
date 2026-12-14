@@ -1,4 +1,4 @@
-﻿# meta-remove v1.17 — Remove metadata object from 1C configuration dump
+﻿# meta-remove v1.18 — Remove metadata object from 1C configuration dump
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: the support guard reads .dev.env SUPPORT_GUARD first (.v8-project.json
 # editingAllowedCheck is the fallback) and fails closed on an unreadable
@@ -379,13 +379,20 @@ if ($hasDir) {
 $excludeFile = ""
 if ($hasXml) { $excludeFile = $objXml }
 
+$requireUnreferenced = $objType -in @(
+	"CommonAttribute", "CommonCommand", "CommonPicture", "FunctionalOption", "FunctionalOptionsParameter",
+	"Style", "StyleItem", "PaletteColor", "XDTOPackage", "Subsystem"
+)
+$objectUuid = if ($requireUnreferenced -and $hasXml) { Get-RootUuid $objXml }
 $scanResult = Find-1CMetadataReferences `
 	-ConfigDir $ConfigDir `
 	-ObjType $objType `
 	-ObjName $objName `
 	-EdsSource $edsSource `
 	-ExcludeFile $excludeFile `
-	-ExcludeDirPrefixes $excludeDirPrefixes
+	-ExcludeDirPrefixes $excludeDirPrefixes `
+	-IncludeSubsystems:$requireUnreferenced `
+	-ObjectUuid $objectUuid
 
 $references = @($scanResult.References)
 $formSlotFiles = $scanResult.FormSlotFiles
@@ -408,6 +415,10 @@ if ($references.Count -gt 0) {
 	}
 	Write-Host ""
 
+	if ($requireUnreferenced) {
+		Write-Host "[ERROR] Cannot remove: references to $objType must be resolved first. -Force cannot override this check."
+		exit 1
+	}
 	if (-not $Force) {
 		Write-Host "[ERROR] Cannot remove: object has $($references.Count) reference(s)."
 		Write-Host "        The user decides: fix the references, keep the object, or"

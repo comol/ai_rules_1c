@@ -2979,6 +2979,79 @@ Register-Case 'meta-remove: derived XML types block deletion (*Manager, *List, *
     Assert-Equal 0 $ok.ExitCode "CatalogManager.ItemsExtra should not block Catalog.Items: $($ok.StdOut) $($ok.StdErr)"
 }
 
+Register-Case 'meta-remove: -Force never bypasses protected references, including UUID-only forms and subsystem content' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    $cmd = '12345678-1234-4567-89ab-123456789abc'
+    $pic = 'abcdef01-1234-4567-89ab-123456789abc'
+    $cases = @(
+        @{ Kind='CommonCommand'; Uuid=$cmd; Ref="0:$cmd" }
+        @{ Kind='CommonPicture'; Uuid=$pic; Ref="0:$pic" }
+        @{ Kind='Style'; Ref='<DefaultStyle>Style.Target' }
+        @{ Kind='PaletteColor'; Ref='pal:Target' }
+        @{ Kind='StyleItem'; Ref='style:Target' }
+        @{ Kind='CommonAttribute'; Ref='CommonAttribute.Target' }
+        @{ Kind='FunctionalOption'; Ref='FunctionalOption.Target' }
+        @{ Kind='FunctionalOptionsParameter'; Ref='FunctionalOptionsParameter.Target' }
+        @{ Kind='XDTOPackage'; Ref='XDTOPackage.Target' }
+        @{ Kind='Subsystem'; Ref='Subsystem.Target' }
+    )
+    $children = foreach ($item in $cases) { "<$($item.Kind)>Target</$($item.Kind)>" }
+    New-MetaRemoveDump $dump '<DefaultStyle>Style.Target</DefaultStyle>' $children
+    foreach ($item in $cases) {
+        $id = if ($item.Uuid) { $item.Uuid } else { [guid]::NewGuid() }
+        $kind = $item.Kind
+        Write-RemoveTestFile (Join-Path $dump "$($kind)s\Target.xml") "<MetaDataObject><$kind uuid='$id'/></MetaDataObject>"
+    }
+    $form = Join-Path $dump 'CommonForms\Other\Ext\Form.xml'
+    Write-RemoveTestFile $form "<Form xmlns:xr='urn:probe'><CommandName>0:$($cmd.ToUpperInvariant())</CommandName><xr:Ref>0:$pic</xr:Ref></Form>"
+    Write-RemoveTestFile (Join-Path $dump 'Styles\Other.xml') '<Values><Color>PAL:target</Color><Text>style:Target</Text></Values>'
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\Other.xml') '<Content>CommonAttribute.Target</Content>'
+    Write-RemoveTestFile (Join-Path $dump 'Roles\Other\Ext\Rights.xml') '<Names>FunctionalOptionsParameter.Target XDTOPackage.Target Subsystem.Target</Names>'
+    Write-RemoveTestFile (Join-Path $dump 'Ext\Module.bsl') 'FunctionalOption.Target'
+    $snapshot = Get-TreeSnapshot $dump
+    foreach ($item in $cases) {
+        $target = "$($item.Kind).Target"
+        $run = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', $target, '-Force') $Work
+        Assert-Equal 1 $run.ExitCode "$target should block -Force: $($run.StdOut) $($run.StdErr)"
+        Assert-True ($run.StdOut.Contains($item.Ref) -and $run.StdOut.Contains('-Force cannot override')) "$target missing diagnostic: $($run.StdOut)"
+    }
+    Assert-TreeIdentical $snapshot (Get-TreeSnapshot $dump) 'refused removal'
+    Write-RemoveTestFile $form "<Form><Value>0:${cmd}a</Value><Value>1:$cmd</Value><Value>pal:Target2</Value></Form>"
+    Write-RemoveTestFile (Join-Path $dump 'Styles\Other.xml') '<Color>pal:Target_2</Color>'
+    foreach ($target in 'CommonCommand.Target','PaletteColor.Target') {
+        $run = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', $target, '-Force') $Work
+        Assert-Equal 0 $run.ExitCode "unreferenced $target rejected: $($run.StdOut) $($run.StdErr)"
+    }
+}
+
+Register-Case 'meta-edit: compile, replace and validate Sequence.Documents and FunctionalOptionsParameter.Use' {
+    param($Work)
+    Copy-Fixture 'config-dump' $Work "`n"
+    foreach ($case in @(
+        @{ Type='Sequence'; Prop='Documents'; Initial='Document.Old'; Values=@('Document.First','Document.Second'); Bad='Catalog.Bad' }
+        @{ Type='FunctionalOptionsParameter'; Prop='Use'; Initial='Catalog.Old'; Values=@('Catalog.New','InformationRegister.Settings.Dimension.Store'); Bad='Document.Bad' }
+    )) {
+        $kind = $case.Type
+        $prop = $case.Prop
+        $def = @{ type=$kind; name='Probe'; $prop=@($case.Initial) } | ConvertTo-Json -Compress
+        $run = Invoke-MetaCompileJson $Work $def
+        Assert-Equal 0 $run.ExitCode "$kind compile: $($run.StdOut) $($run.StdErr)"
+        $path = Join-Path $Work "$($kind)s\Probe.xml"
+        Assert-True ((Get-FileFacts $path).Text.Contains(">$($case.Initial)</xr:Item>")) "$kind.$prop compile lost the reference"
+        $op = 'set-' + $prop.ToLowerInvariant()
+        $run = Invoke-Tool $MetaEdit @('-ObjectPath', $path, '-Operation', $op, '-Value', ($case.Values -join ';;')) $Work
+        Assert-Equal 0 $run.ExitCode "$op failed: $($run.StdOut) $($run.StdErr)"
+        [xml]$doc = (Get-FileFacts $path).Text
+        $items = $doc.SelectNodes("//*[local-name()='$prop']/*")
+        Assert-Equal ($case.Values -join ';') (($items | ForEach-Object { $_.InnerText }) -join ';') "$kind.$prop replacement"
+        $bad = (Get-FileFacts $path).Text.Replace($case.Values[0], $case.Bad)
+        Write-RemoveTestFile $path $bad
+        $run = Invoke-Tool $MetaValidate @('-ObjectPath', $path) $Work
+        Assert-True ($run.ExitCode -ne 0 -and $run.StdOut.Contains("$kind.$prop invalid MDObjectRef")) "wrong reference accepted: $($run.StdOut) $($run.StdErr)"
+    }
+}
+
 Register-Case 'meta-remove: root Configuration.xml assignments block deletion while Comment does not' {
     param($Work)
     $dump = Join-Path $Work 'cfg'

@@ -607,9 +607,10 @@ function Get-1CReferencePatternSpecs {
 		}
 	}
 
-	if ($ObjType -eq "StyleItem") {
-		$pat = "style:$ObjName"
-		& $addSpec $pat (New-1CRefPatternRegex $pat) (New-1CRefReplaceRegex "style:" $ObjName) $true $false $false
+	if ($ObjType -in @("StyleItem", "PaletteColor")) {
+		$prefix = if ($ObjType -eq "StyleItem") { "style:" } else { "pal:" }
+		$pat = "$prefix$ObjName"
+		& $addSpec $pat (New-1CRefPatternRegex $pat) (New-1CRefReplaceRegex $prefix $ObjName) $true $false $false
 	}
 
 	# 3) CommonModule: handler tags in XML + method calls in BSL and SKD expressions (ModuleName.Method)
@@ -779,12 +780,22 @@ function Find-1CMetadataReferences {
 		[string]$EdsSource = "",
 		[string]$ExcludeFile = "",
 		[string[]]$ExcludeDirPrefixes = @(),
-		[switch]$IncludeSubsystems
+		[switch]$IncludeSubsystems,
+		[string]$ObjectUuid = ""
 	)
 
 	$specBundle = Get-1CReferencePatternSpecs -ObjType $ObjType -ObjName $ObjName -EdsSource $EdsSource
 	$targetRef = $specBundle.TargetRef
 	$xmlSpecs = $specBundle.XmlSpecs
+	# UUIDs survive a rename. Use this extra pattern only for the reference scan.
+	$scanXmlSpecs = $xmlSpecs
+	$uuidRef = ""
+	if ($ObjectUuid) {
+		$uuidRef = "0:$ObjectUuid"
+		$scanXmlSpecs = @($xmlSpecs) + [pscustomobject]@{
+			Label = $uuidRef; Regex = New-1CRefPatternRegex $uuidRef; IsCommonModuleCall = $false
+		}
+	}
 	$bslSpecs = $specBundle.BslSpecs
 	$formSlotRe = Get-1CFormSlotRegex -ObjType $ObjType -ObjName $ObjName -TargetRef $targetRef
 
@@ -819,8 +830,9 @@ function Find-1CMetadataReferences {
 
 		$content = [System.IO.File]::ReadAllText($filePath, [System.Text.Encoding]::UTF8)
 
-		# Fast case-insensitive prefilter: every reference pattern contains $ObjName.
-		if ($content.IndexOf($ObjName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+		# A form may store only 0:<uuid>, without the object's name.
+		if ($content.IndexOf($ObjName, [System.StringComparison]::OrdinalIgnoreCase) -lt 0 -and
+			($ext -ne ".xml" -or -not $uuidRef -or $content.IndexOf($uuidRef, [System.StringComparison]::OrdinalIgnoreCase) -lt 0)) { continue }
 
 		$configSlotPatterns = $null
 		$hadFormSlot = $false
@@ -844,7 +856,7 @@ function Find-1CMetadataReferences {
 		}
 
 		if ($isConfigXml) {
-			$cfgPropsRefs = Get-1CConfigurationPropertyReferences -XmlPath $filePath -RefTarget $targetRef -XmlPatterns $xmlSpecs -SkipSlotPatterns $configSlotPatterns
+			$cfgPropsRefs = Get-1CConfigurationPropertyReferences -XmlPath $filePath -RefTarget $targetRef -XmlPatterns $scanXmlSpecs -SkipSlotPatterns $configSlotPatterns
 			foreach ($cRef in @($cfgPropsRefs)) {
 				if ($cRef) {
 					$configXmlHasPropRefs = $true
@@ -858,7 +870,7 @@ function Find-1CMetadataReferences {
 
 		$contentNoSlots = if ($hadFormSlot) { $formSlotRe.Replace($content, "") } else { $content }
 
-		$activeSpecs = if ($ext -eq ".bsl") { $bslSpecs } else { $xmlSpecs }
+		$activeSpecs = if ($ext -eq ".bsl") { $bslSpecs } else { $scanXmlSpecs }
 		foreach ($spec in $activeSpecs) {
 			if ($spec.Regex.IsMatch($contentNoSlots)) {
 				[void]$references.Add(@{ File = $relPath; FullPath = $filePath; Pattern = $spec.Label; FormSlot = $false })

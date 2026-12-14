@@ -1,4 +1,4 @@
-﻿# meta-edit v1.79 — Edit existing 1C metadata object XML
+﻿# meta-edit v1.80 — Edit existing 1C metadata object XML
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (2026-11-25): the nested validator / batch child starts with -ExecutionPolicy Bypass.
 # Local: add-form / add-template are refused before any mutation, for every key
@@ -36,7 +36,7 @@ param(
 		"modify-enumValue", "modify-column",
 		"modify-property",
 		"set-owners", "set-registerRecords", "set-basedOn", "set-inputByString",
-		"set-dataLockFields", "set-registeredDocuments",
+		"set-dataLockFields", "set-registeredDocuments", "set-documents", "set-use",
 		"import-attribute"
 	)]
 	[string]$Operation,
@@ -2334,6 +2334,7 @@ function Convert-InlineToDefinition([string]$operation, [string]$value) {
 		"inputByString" = "InputByString"
 		"dataLockField" = "DataLockFields"; "dataLockFields" = "DataLockFields"
 		"registeredDocument" = "RegisteredDocuments"; "registeredDocuments" = "RegisteredDocuments"
+		"documents" = "Documents"; "use" = "Use"
 	}
 
 	if ($complexTargetMap.ContainsKey($target)) {
@@ -2921,7 +2922,9 @@ function Modify-Properties($propsDef) {
 		$propValue = $_.Value
 
 		# Свойство-список: наличие элемента решает Get-ListPropertyElement (тип объекта, заимствование)
-		if ($script:complexPropertyMap.ContainsKey($propName)) {
+		# Use is a scalar on other objects (e.g. ScheduledJob).
+		if ($script:complexPropertyMap.ContainsKey($propName) -and
+			($propName -ne 'Use' -or $script:objType -eq 'FunctionalOptionsParameter')) {
 			$valuesList = @()
 			if ($propValue -is [array]) {
 				$valuesList = @($propValue | ForEach-Object { "$_" })
@@ -3458,6 +3461,8 @@ $script:complexPropertyMap = @{
 	"BasedOn"         = @{ tag = "xr:Item"; attr = 'xsi:type="xr:MDObjectRef"'; mdref = $true; types = $script:refObjectTypes }
 	"InputByString"   = @{ tag = "xr:Field"; attr = $null; types = $script:refObjectTypes }
 	"DataLockFields"      = @{ tag = "xr:Field"; attr = $null; expand = $true; types = $script:refObjectTypes }
+	"Documents"       = @{ tag = "xr:Item"; attr = 'xsi:type="xr:MDObjectRef"'; mdref = $true; root = 'Document'; types = @('Sequence') }
+	"Use"             = @{ tag = "xr:Item"; attr = 'xsi:type="xr:MDObjectRef"'; mdref = $true; types = @('FunctionalOptionsParameter') }
 	"RegisteredDocuments" = @{ tag = "xr:Item"; attr = 'xsi:type="xr:MDObjectRef"'; mdref = $true; types = @('DocumentJournal') }
 }
 
