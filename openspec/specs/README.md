@@ -40,7 +40,7 @@ system currently behaves. It is owned jointly by humans and AI assistants.
 #### Scenario: <name>
 - GIVEN <precondition>
 - WHEN <action>
-- THEN <expected result>
+- THEN <observable result and how it differs from the previous behaviour under the same conditions>
 - AND <additional result>
 ```
 

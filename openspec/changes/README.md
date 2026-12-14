@@ -64,6 +64,26 @@ and final review. Each delta requirement carries its verification method and
 expected outcome inside the requirement block (see the
 [spec template](../specs/README.md)). Specify required test data/environment.
 
+In `proposal.md`, keep the author's request separate from extensions.
+
+```markdown
+## What Changes
+- **Original request**: <the author's own words>
+- **Extensions**: <additions beyond the original request, or none>
+
+## Definition of Done
+| Criterion | Check and expected result | Acceptance status |
+|-----------|---------------------------|-------------------|
+| DoD-1 | <requirement and scenario, method, observable result> | не проверено |
+| DoD-2 | <applicable gates and expected results> | не проверено |
+| DoD-3 | <final review and expected outcome> | не проверено |
+```
+
+Use exactly one acceptance status per criterion. Start with `не проверено`
+while a check or recheck is pending. Use `успех` for a confirmed pass and
+`пропуск` only for an explicit user waiver. Keep the detailed evidence in
+`tasks.md`, including any `failed` result that blocks acceptance.
+
 Planning tests and acceptance/regression scenarios is supported. The model may
 choose `content/skills/1c-business-tests/SKILL.md` or
 `content/skills/1c-ui-regression/SKILL.md` when reusable executable tests add
@@ -81,7 +101,7 @@ Map every criterion to a verification task, for example:
 - [ ] 2.4 Reconcile all DoD criteria with current evidence before declaring apply complete.
 
 ## Verification evidence
-- DoD-1: <passed / failed / blocked-unverified / waived by user>; <artifact state>; <check, expected vs actual outcome, report/log>.
+- DoD-1: <passed / failed / blocked/unverified / waived by user> — <artifact state> — <check, expected vs actual outcome, report/log>.
 ```
 
 Testing and review are required unless explicitly waived by the user. Record
