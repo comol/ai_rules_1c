@@ -244,6 +244,12 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Upstream sync 2026-12-15 (84ea5e1) — database details
+
+[`17c3b52...84ea5e1`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/17c3b527ae63...84ea5e14e9dc) changes only the `db-list` guide. Part 1 now masks non-empty database and repository passwords with `***` when showing details, including repositories of extensions. The server example omits the optional password.
+
+The `secret://` resolver remains deferred (see "Upstream review 2026-12-08" below). Local launchers treat these strings as literal passwords, so the same masking applies. The registry format, `.dev.env` precedence and script merge bases stay unchanged.
+
 ### Upstream sync 2026-12-13 (abc5c3d) — extension updates
 
 Reviewed all five commits in [`6083b02...abc5c3d`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/6083b0202bde...abc5c3dcb68b). The next merge base is `abc5c3dcb68b3b22554c7e837ce014f7b6528c0c` for the following four PowerShell scripts only. The other pins in `NOTICE.md` stay unchanged.
