@@ -110,6 +110,28 @@ try {
         Assert-Eq $plan.reason 'already-installed' 'already installed reason'
     }
 
+    Run-Case 'marketplace copy uses a URL without resolving a local drive' {
+        $package = Join-Path $work 'node_modules\1c-rules\scripts'
+        $proj = Join-Path $work 'opencode-project'
+        New-Item -ItemType Directory -Path $package, $proj -Force | Out-Null
+        Copy-Item -LiteralPath $Script -Destination $package
+        $Script = Join-Path $package 'invoke-install.ps1'
+        $savedSource = $env:AI_RULES_1C_SOURCE
+        try {
+            $env:AI_RULES_1C_SOURCE = $null
+            Set-Content -LiteralPath (Join-Path $proj 'Configuration.xml') -Value '<MetaDataObject/>' -Encoding ASCII
+            $plan = Read-Plan -Command ensure -Tool opencode -ProjectRoot $proj
+            Assert-Eq $plan.action 'init' 'detached first install'
+            Assert-Eq $plan.source 'https://github.com/comol/ai_rules_1c.git' 'default remote source'
+            if ($plan.installer) { throw 'remote installer must not be resolved during planning' }
+            Set-Content -LiteralPath (Join-Path $proj '.ai-rules.json') -Value '{"tools":["opencode"]}' -Encoding ASCII
+            $plan = Read-Plan -Command ensure -Tool opencode -ProjectRoot $proj
+            Assert-Eq $plan.action 'skip' 'detached existing install'
+            Assert-Eq $plan.reason 'already-installed' 'detached skip reason'
+        }
+        finally { $env:AI_RULES_1C_SOURCE = $savedSource }
+    }
+
     Run-Case 'missing host tool becomes add' {
         $proj = Join-Path $work 'add-tool'
         New-Item -ItemType Directory -Path $proj | Out-Null

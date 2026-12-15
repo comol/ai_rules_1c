@@ -7,6 +7,6 @@
   "main": "./plugin.mjs",
   "exports": {
     ".": "./plugin.mjs",
-    "./server": "./plugin.mjs"
+    "./server": "./server.mjs"
   }
 }

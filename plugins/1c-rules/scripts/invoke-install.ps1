@@ -157,7 +157,7 @@ function Get-ManifestTools {
 
 function Test-SourceTree {
     param([string]$Root)
-    if (-not $Root) { return $false }
+    if (-not $Root -or (Test-SourceIsUrl $Root)) { return $false }
     return (
         (Test-Path -LiteralPath (Join-Path $Root 'install.ps1')) -and
         (Test-Path -LiteralPath (Join-Path $Root 'adapters')) -and

@@ -262,24 +262,58 @@ try {
     $pluginUrl = ([Uri](Join-Path $PluginDir 'plugin.mjs')).AbsoluteUri
     Write-Fixture $probe @"
 import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
 const { default: plugin } = await import('$pluginUrl');
-const hooks = await plugin({ directory: process.argv[2] });
+const pkg = JSON.parse(readFileSync(new URL('./package.json', '$pluginUrl'), 'utf8'));
+const { default: server } = await import(new URL(pkg.exports['./server'], '$pluginUrl'));
+assert.equal(server.id, '1c-rules');
+assert.equal(server.server, plugin);
+const directory = process.argv[2];
+const hooks = await plugin({ directory });
+let before, signal, disposed = false;
+const cleanup = await server.setup({
+  location: { directory },
+  tool: { async hook(name, callback) {
+    assert.equal(name, 'execute.before');
+    before = callback;
+    return { async dispose() { disposed = true; } };
+  } },
+  event: { subscribe(options) {
+    assert.deepEqual(options.types, ['session.created']);
+    signal = options.signal;
+    return [];
+  } },
+});
+assert.equal(signal.aborted, false);
 const results = [];
 for (const command of JSON.parse(readFileSync(process.argv[3], 'utf8'))) {
-  try { await hooks['tool.execute.before']({ tool: 'bash', sessionID: 's' }, { args: { command } }); results.push('allow'); }
-  catch (error) { results.push(String(error.message).startsWith('[1c-safety]') ? 'deny' : 'error:' + error.message); }
+  const event = { tool: 'bash', sessionID: 's', input: { command } };
+  const decisions = [];
+  for (const invoke of [() => hooks['tool.execute.before'](event, { args: event.input }), () => before(event)]) {
+    try { await invoke(); decisions.push('allow'); }
+    catch (error) {
+      if (!String(error.message).startsWith('[1c-safety]')) throw error;
+      decisions.push('deny');
+    }
+  }
+  assert.equal(decisions[0], decisions[1], 'OpenCode 1 and 2 guard decisions differ');
+  results.push(decisions[0]);
 }
+await cleanup();
+assert.ok(signal.aborted && disposed);
 console.log(JSON.stringify(results));
 "@
     $commands = @($Dangerous) + $Ordinary
     $argJson = Join-Path $Work 'opencode-commands.json'
     Write-Fixture $argJson (ConvertTo-Json -InputObject $commands -Compress)
     $opencode = (& node $probe $Project $argJson | Out-String).Trim() | ConvertFrom-Json
+    Assert-True ($LASTEXITCODE -eq 0 -and @($opencode).Count -eq $commands.Count) 'OpenCode 1/2 probe failed'
     Assert-True (@($opencode | Select-Object -SkipLast 1 | Where-Object { $_ -ne 'deny' }).Count -eq 0) "OpenCode plugin allowed a dangerous 1C command: $($opencode -join ',')"
     Assert-True (@($opencode)[-1] -eq 'allow') "OpenCode plugin rejected an ordinary command: $($opencode -join ',')"
     $outside = (& node $probe $Plain $argJson | Out-String).Trim() | ConvertFrom-Json
+    Assert-True ($LASTEXITCODE -eq 0 -and @($outside).Count -eq $commands.Count) 'OpenCode 1/2 outside probe failed'
     Assert-True (@($outside | Where-Object { $_ -ne 'allow' }).Count -eq 0) "OpenCode plugin acted outside an ai_rules_1c project: $($outside -join ',')"
-    Pass 'OpenCode / Kilo Code plugin blocks dangerous 1C commands only in an ai_rules_1c project'
+    Pass 'OpenCode 1 and 2 / Kilo Code plugin blocks dangerous 1C commands only in an ai_rules_1c project'
 
     Invoke-Installer $Project @('remove')
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $Project '.github/hooks/ai-rules-1c.json'))) 'remove left the Copilot hooks file'
