@@ -11,7 +11,12 @@ EDT-MCP must run inside the same EDT process that owns the workspace. Do **not**
 
 Use this command when the user develops in EDT and needs live IDE state, EDT diagnostics, native refactoring, metadata/forms, application launch/update or debugging. It complements the 1C MCP bundle; it does not replace documentation, templates, BSP, code index or graph search.
 
-Upstream currently ships a single build compiled against 1C:EDT `2026.1` and tested on `2026.2`. Verify the compatibility note in the upstream README at install time rather than assuming a version matrix from memory — it moves with EDT releases.
+Check the exact EDT build and plugin version against the upstream README at install time. On Windows, EDT-MCP `2.30.1` gave these results.
+
+- **EDT `2026.2.2+21`** — p2 installed the plugin. DSH `/check-edt` passed with `get_edt_version` and `list_projects`.
+- **EDT `2026.1.3+25`** — p2 exited with code `13`. EDT provides `com._1c.g5.v8.dt.bsl.resource` version `15.4.0`, but the plugin requires `[15.4.1, 16.0.0)`. DSH `/check-edt` could not connect.
+
+For this dependency mismatch, stop before configuring the client. Offer `1cedtcli` for project import with build, validation and export. These operations succeeded on both builds. Report EDT-MCP as unavailable until the live checks in step 5 pass.
 
 Once installed, the project's EDT branch of the ruleset applies: `content/rules/edt-workflow.md` (process — source format, model↔disk, validation, deployment owner) and `content/skills/mcp-1c-tools/docs/edt-mcp.md` (server catalog and routing).
 

@@ -60,7 +60,7 @@ docker ps --format '{{.Names}}' | ForEach-Object {
 
 From an `Image` like `comol/1c_help_mcp:light` derive:
 
-- `component` — the server id per the `/checkmcp` catalog (`1c-help-mcp`, `1c-code-metadata-mcp`, …);
+- `component` — the server ID from the `/checkmcp` catalog (`1C-docs-mcp` for this image);
 - `image_tag` — `light`;
 - `channel` — always `stable`.
 
@@ -70,9 +70,9 @@ Add a digital fingerprint to `context`: the local image digest (`docker image in
 
 ### For `kind = rules`
 
-- `component` — the file name of the rule or command (`mcp-first-search.md`, `updatemcp.md`);
+- `component` — the file name of the rule or command (`sdd-propose.md`, `doctor.md`);
 - `channel` / `image_tag` — left empty;
-- in `context` — `version` and `updatedAt` from `.ai-rules.json`, the active tool (cursor / claude-code / opencode / …), `AGENT_MODEL` from `.dev.env`.
+- copy `version` from `.ai-rules.json` to `context.rules_version` and `updatedAt` to `context.updatedAt`. Include the active tool (e.g. `dsh`) and `AGENT_MODEL` from `.dev.env`. Serialize the resulting object as the `context` string in Step 5. For example, `"version": "6f5a738"` in the manifest becomes `"rules_version": "6f5a738"` inside that string.
 
 ## Step 3. Compose the ticket text
 
@@ -110,13 +110,13 @@ The body is built as a **separate UTF-8 JSON file**, and the script itself stays
 {
   "email": "dev@example.com",
   "kind": "mcp",
-  "component": "1c-help-mcp",
+  "component": "1C-docs-mcp",
   "channel": "stable",
   "image_tag": "light",
   "title": "standards не находит раздел про блокировки",
   "text": "Что делал: ...\nЧто ожидал: ...\nЧто получилось: ...\nВоспроизводимость: всегда",
   "source": "user",
-  "context": "{\"digest\":\"sha256:...\",\"tool\":\"cursor\",\"rules_version\":\"6f5a738\"}"
+  "context": "{\"digest\":\"sha256:...\",\"tool\":\"cursor\"}"
 }
 ```
 

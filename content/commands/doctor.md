@@ -24,17 +24,18 @@ After the table, list only actionable fixes. Secret values from `.dev.env` appea
 
 ## Check 1. Current agent and rules loading
 
-1. Identify the current AI tool when possible: Cursor, Claude Code, Codex, OpenCode, Kilo Code, or `other`.
+1. Identify the current AI tool when possible: DSH (DeepSeek Harness, `dsh`), Cursor, Claude Code, Codex, OpenCode, Kilo Code, or `other`.
 2. Check that `AGENTS.md` exists at the project root and is readable.
 3. Check that `USER-RULES.md` and `memory.md` exist at the project root. Check `LLM-RULES.md` too, but report a missing `LLM-RULES.md` as **WARN**, not FAIL — older installs predate it; it is placed by `install.ps1 update` or created by the first `/evolve` write.
 4. If `.ai-rules.json` exists, read it and verify:
-   - `activeTools` contains the current tool, or explain why the current tool is still supported through `other`;
-   - managed files listed in the manifest still exist;
-   - the canonical rules directory referenced by the manifest exists.
+   - the `tools` array contains the current tool ID. For DSH, look for `dsh`. Use the generic layout only for an explicit `other` installation;
+   - every key in `files` points to an existing file relative to the project root;
+   - the rules directory referenced by the installed `AGENTS.md` exists.
 5. If `.ai-rules.json` is missing:
    - in an installed project, report **FAIL** and recommend `install.ps1 init`;
    - in the source repository of `1c-rules`, report **WARN** and continue with source-layout checks.
 6. Verify that the current tool has the files it can actually load:
+   - DSH (`dsh`): check all four installed directories — `.dsh/rules-1c/`, `.dsh/agents-1c/`, `.dsh/commands-1c/`, `.dsh/skills/`. Report **FAIL** with each missing path. DSH manages MCP connections separately, so a DSH-only install needs no `.ai-agent/` or project MCP file;
    - Cursor: `.cursor/rules/`, `.cursor/commands/`, `.cursor/mcp.json` when installed;
    - Claude Code: `.claude/rules-1c/` (on-demand rules referenced through `AGENTS.md` — deliberately **not** `.claude/rules/`, which Claude Code v2.0.64+ auto-loads in full at session start), `.claude/agents/`, `.claude/commands/`, MCP config when installed; managed rule files left in `.claude/rules/` from older installs are **legacy** and the `update` flow removes them (user-authored files there are kept);
    - Codex: `.agents/skills/` (skills and commands as skills; managed copies left in `.codex/skills/` or `~/.codex/prompts/` by older installs are **legacy**, removed by `update`), `.codex/config.toml` when installed;
@@ -131,7 +132,7 @@ Source repository only (installed project → **SKIP**). Read-only; a single `Se
 
 1. **Index completeness.** Every `content/rules/*.md` is reachable from `AGENTS.md` — named there directly, or through a rule it names (router companions, domain standards routed by `coding-standards.md`, `model-<slug>` profiles); an unreachable file is an orphan — **WARN**; every `content/agents/*.md` is listed in `content/rules/subagents.md → Subagent catalog` and the subagent count claimed in `AGENTS.md` / `subagents.md` matches the file count (**FAIL**); every `content/skills/<name>/SKILL.md` is mentioned in `AGENTS.md` or `README.md` (**WARN**).
 2. **Script path integrity.** PowerShell examples in skill docs reference scripts that exist under the skill folder or the active tool's installed skill folder (**FAIL**).
-3. **Adapter-layout consistency.** Paths in `README.md`, `AGENT-INSTALL.md`, `openspec/README.md`, command docs and skill docs match `adapters/*.yaml` — check Codex, Kilo Code, OpenCode, Qwen, Command Code, Cline, ZCode, MiMo Code, Pi and `other` explicitly (**FAIL**).
+3. **Adapter-layout consistency.** Paths in `README.md`, `AGENT-INSTALL.md`, `openspec/README.md`, command docs and skill docs match `adapters/*.yaml` — check DSH (`adapters/dsh.yaml`), Codex, Kilo Code, OpenCode, Qwen, Command Code, Cline, ZCode, MiMo Code, Pi and `other` explicitly (**FAIL**).
 4. **Policy drift / single owner.** A topic declared authoritative in two places is **WARN** with both locations — `.dev.env` parameter semantics (owner `dev-standards-env.md §1`), per-client MCP config placement (owner `/installmcp` → *Step 7*), MCP fallback order, docs-fix vs BSL validation. A routed owner (`help-mcp-router` marker) counts as the single owner. Also confirm no rule instructs retrieval of the standards through `docsearch` / `docinfo` or with a `corpus` argument (`content/rules/help-corpus-retrieval.md`).
 5. **Language policy.** Files governed by the source language policy are written in English, except 1C identifiers, Russian platform messages, BSL examples, metadata names, and user-facing Russian strings explicitly quoted as data (**WARN**).
 
