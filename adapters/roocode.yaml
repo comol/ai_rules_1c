@@ -9,7 +9,9 @@
 #     Roo Code auto-loads eagerly on every session).
 #   - Commands under `.roo/commands/{name}.md`.
 #   - Skills under `.roo/skills/{name}/` (Agent Skills standard).
-#   - Project MCP merged into `.roo/mcp.json` under `mcpServers`.
+#   - Project MCP merged into `.roo/mcp.json` under `mcpServers`. For each
+#     HTTP URL set `type: streamable-http` explicitly (stdio entries unchanged).
+#     https://roocodeinc.github.io/Roo-Code/features/mcp/using-mcp-in-roo/
 
 tool: roocode
 schemaVersion: 1

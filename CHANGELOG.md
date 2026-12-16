@@ -2,6 +2,8 @@
 
 ## Не выпущено
 
+- Roo Code теперь получает явный тип транспорта `streamable-http` для HTTP-серверов в `.roo/mcp.json` (COM-9576).
+
 - Windsurf (Devin Desktop): команды длиннее лимита workflow в 12 000 символов (`/installmcp`, `/checkmcp`, `/update1cbase`, `/doctor`, `/updatemcp`, `/deploy-and-test`, `/setupmcp`, `/installtools`) ставятся короткой обёрткой в `.windsurf/workflows/`, а полный текст лежит в `.windsurf/commands-1c/`. Вызов `/команда` работает как прежде (COM-9576).
 - Установщик распознаёт дату в имени модели и через дефисы, и через точки. Например, для `gpt-6.3-astra-2026.12.12` он выбирает профиль `gpt63` (COM-7137).
 - `meta-remove` не удаляет объекты десяти видов со ссылками даже при `-Force`. Поиск учитывает цвета палитры, ссылки по UUID, стиль по умолчанию и состав подсистем. В `meta-edit` и `meta-validate` для PowerShell и Python добавлены списки `Sequence.Documents` и `FunctionalOptionsParameter.Use`. В правилах EDT уточнено обновление одного расширения.

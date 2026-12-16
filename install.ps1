@@ -176,10 +176,8 @@ $script:OpenCodeConfigPaths = @('opencode.json', 'opencode.jsonc', '.opencode/op
 $script:ManagedBlocks = @('core', 'user-defined', 'openspec')
 $script:LastChannel = 'powershell'
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding $false
-# Set by Invoke-Update (empty during init): the full set of project-relative
-# paths the manifest tracked before the per-update prune. Used by skill
-# pruning to tell "a file we shipped and later dropped" (safe to delete) from
-# "a file the user dropped into the skill dir themselves" (must be kept).
+# Manifest entries before update pruning. Skill cleanup checks ownership by
+# path. A workflow kept with its companion needs both original entries.
 $script:PreviousFiles = @{}
 $script:ForcedThisRun = @()
 $script:KeptThisRun = @()
@@ -1073,11 +1071,14 @@ function Test-McpHttpEndpoint {
 }
 
 function ConvertTo-McpServersJsonDict {
-    param([array]$Servers)
+    param([array]$Servers, [string]$UrlType)
     $dict = [ordered]@{}
     foreach ($s in $Servers) {
         $entry = [ordered]@{}
-        if ($s.url) { $entry['url'] = $s.url }
+        if ($s.url) {
+            if ($UrlType) { $entry['type'] = $UrlType }
+            $entry['url'] = $s.url
+        }
         if ($s.connectionId) { $entry['connection_id'] = $s.connectionId }
         if ($s.headers) { $entry['headers'] = $s.headers }
         if ($s.description) { $entry['description'] = $s.description }
@@ -1349,7 +1350,11 @@ function New-McpConfig {
         'kimi' { return (New-McpConfig-Other $Servers) }
         'qwen' { return (New-McpConfig-Qwen $Servers) }
         'copilot' { return (New-McpConfig-Copilot $Servers) }
-        'roocode' { return (New-McpConfig-Other $Servers) }
+        'roocode' {
+            # Roo requires an explicit transport for URL entries (adapters/roocode.yaml).
+            $root = [ordered]@{ mcpServers = (ConvertTo-McpServersJsonDict $Servers -UrlType 'streamable-http') }
+            return (ConvertTo-Json $root -Depth 10)
+        }
         'gemini' { return (New-McpConfig-Qwen $Servers) }
         'kiro' { return (New-McpConfig-Other $Servers) }
         'other' { return (New-McpConfig-Other $Servers) }
@@ -1536,8 +1541,8 @@ function Get-AdapterTargetDirs {
     foreach ($section in @('rules', 'agents', 'commands', 'skills')) {
         if (-not $Adapter.Contains($section)) { continue }
         $s = $Adapter[$section]
-        if ($s.copyTo) {
-            $tpl = [string]$s.copyTo
+        foreach ($tpl in @($s.copyTo, $s.fullTextTo)) {
+            if (-not $tpl) { continue }
             $tpl = $tpl -replace '\{name\}.*$', ''
             $tpl = $tpl.TrimEnd('/', '\')
             if ($tpl) { $dirs += $tpl }
@@ -2361,6 +2366,41 @@ function Resolve-CopyToPath {
     return $p
 }
 
+# Decide on the workflow and its full text together, before writing either.
+# Update already compared hashes and resolved keep/take. Re-init, add and
+# packs add place directly, so detect local edits here on those paths.
+function Test-WorkflowPlacement {
+    param($Root, $Manifest, $Tool, $Workflow, $FullText, $NeedsFullText)
+    $keep = $false
+    foreach ($rel in @($Workflow, $FullText)) {
+        if (-not $Manifest.files.Contains($rel) -and $script:PreviousFiles.Contains($rel)) {
+            $Manifest.files[$rel] = $script:PreviousFiles[$rel]
+        }
+        $entry = $Manifest.files[$rel]
+        if ($rel -eq $FullText -and -not $NeedsFullText -and -not $entry) { continue }
+        $abs = Join-Path $Root $rel
+        $exists = Test-Path -LiteralPath $abs
+        if (-not $entry) {
+            if (-not $exists) { continue }
+            if ($rel -notin $Manifest.foreignFiles[$Tool]) {
+                $Manifest.foreignFiles[$Tool] = @($Manifest.foreignFiles[$Tool]) + $rel
+            }
+            Write-Warn "  [$Tool] Пропускаю $Workflow — файл $rel не принадлежит установщику."
+            $keep = $true
+            continue
+        }
+        if (Test-ForcePath $rel) { continue }
+        if ($exists -and -not $script:PreviousFiles.Contains($rel) -and (Get-FileSha256 $abs) -ne $entry.installedHash) {
+            $entry['userModified'] = $true
+        }
+        if ($entry.userModified) {
+            Write-Warn "  [$Tool] Сохраняю $Workflow вместе с полным текстом — изменён $rel."
+            $keep = $true
+        }
+    }
+    return (-not $keep)
+}
+
 # Places one command file through the adapter `commands` section. Shared by
 # the core content/commands loop and by optional packs that ship commands, so
 # a pack command gets the same per-tool shape (Codex skill, Claude Code
@@ -2409,28 +2449,34 @@ function Invoke-PlaceCommandFile {
         $fullRel = (Resolve-CopyToPath $FullTextTpl $name).Replace('\', '/')
         $rendered = Format-TransformedArtifact -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
             -FrontmatterOps $FmOps -Layouts $Layouts
-        if ($rendered.Length -gt $MaxChars) {
-            Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
-                -TargetRel $fullRel -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
-                -FrontmatterOps $FmOps -Mode $Mode `
-                -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        $wrapped = $rendered.Length -gt $MaxChars
+        if (-not (Test-WorkflowPlacement $Root $Manifest $Tool $targetRaw $fullRel $wrapped)) { return }
+        if ($wrapped) {
             $stubBody = "# /$name`n`n" +
                 "The full text of this workflow is longer than the client's $MaxChars-character workflow limit, so it is installed as ``$fullRel``.`n`n" +
                 "Read ``$fullRel`` in full now and follow it exactly as the ``/$name`` workflow, applying the arguments the user gave with ``/$name``.`n"
             $stub = Format-TransformedArtifact -SourceFm $parts.Frontmatter -SourceBody $stubBody `
                 -FrontmatterOps $FmOps -Layouts $Layouts
+            if ($stub.Length -gt $MaxChars) {
+                # Keep a valid description even if the original alone fills the workflow.
+                $stub = (Format-Frontmatter @{ description = "Run /$name" }) + "`n" + $stubBody
+            }
+            if ($stub.Length -gt $MaxChars) { throw "Обёртка $targetRaw длиннее $MaxChars символов." }
             Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
-                -TargetRel $targetRaw -SourceBody $stub -Mode 'generated' `
+                -TargetRel $fullRel -SourceBody $rendered -Mode 'generated' `
                 -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
-            return
+            $rendered = $stub
         }
-        # Back under the limit: drop our full-text copy of an earlier install.
-        $fullEntry = if ($Manifest.files.Contains($fullRel)) { $Manifest.files[$fullRel] } else { $null }
-        if (($fullEntry -or $script:PreviousFiles.Contains($fullRel)) -and -not ($fullEntry -and $fullEntry.userModified)) {
+        Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+            -TargetRel $targetRaw -SourceBody $rendered -Mode 'generated' `
+            -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+        # Retire a managed companion only after replacing the workflow that references it.
+        if (-not $wrapped -and $Manifest.files.Contains($fullRel)) {
             $fullAbs = Join-Path $Root $fullRel
             if (Test-Path -LiteralPath $fullAbs) { Remove-Item -LiteralPath $fullAbs -Force }
-            if ($fullEntry) { [void]$Manifest.files.Remove($fullRel) }
+            [void]$Manifest.files.Remove($fullRel)
         }
+        return
     }
     Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
         -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
@@ -5897,7 +5943,7 @@ function Invoke-Init {
     }
 
     Write-Section 'Phase 2-3: Scan foreign files + integrations'
-    $foreign = Invoke-ScanForeign -Root $Root -ActiveTools $activeTools -Manifest $null -Adapters $adapters
+    $foreign = Invoke-ScanForeign -Root $Root -ActiveTools $activeTools -Manifest $existing -Adapters $adapters
     $integrations = Invoke-ScanIntegrations -Root $Root
     foreach ($t in $foreign.Keys) {
         if ($foreign[$t].Count -gt 0) { Write-Info "  foreign[$t]: $($foreign[$t].Count) file(s)" }
@@ -6546,7 +6592,7 @@ function Invoke-Update {
     # drops the non-userModified entries. Skill pruning consults this to avoid
     # deleting files the user added to a skill directory themselves.
     $script:PreviousFiles = @{}
-    foreach ($k in $manifest.files.Keys) { $script:PreviousFiles[$k] = $true }
+    foreach ($k in $manifest.files.Keys) { $script:PreviousFiles[$k] = $manifest.files[$k] }
 
     Write-Section 'Detecting user-modified files'
     Unregister-OpenCodeConfigs -Manifest $manifest

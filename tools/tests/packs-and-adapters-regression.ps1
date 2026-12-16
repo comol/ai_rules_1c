@@ -39,6 +39,27 @@ function Pass([string]$Name) {
     Write-Host "OK  $Name"
 }
 
+function Assert-KeptWorkflow($Project, $Name, $Before, $EditedDir) {
+    $after = [IO.File]::ReadAllText((Join-Path $Project '.ai-rules.json')) | ConvertFrom-Json
+    foreach ($dir in @('workflows', 'commands-1c')) {
+        $rel = ".windsurf/$dir/$Name.md"
+        $entry = $after.files.$rel
+        $expected = $Before.files.$rel
+        $text = [IO.File]::ReadAllText((Join-Path $Project $rel))
+        Assert-True ($entry.installedHash -and $entry.installedHash -eq $expected.installedHash -and
+            $entry.source -eq $expected.source -and $entry.owners -contains 'windsurf') "Lost ownership or baseline of $rel"
+        Assert-True ([bool]$entry.userModified -eq ($dir -eq $EditedDir)) "Wrong userModified flag on $rel"
+        if ($dir -eq $EditedDir) {
+            Assert-True ($text.EndsWith('local edit')) "Lost local edit in $rel"
+        } else {
+            Assert-True ((Get-FileHash -LiteralPath (Join-Path $Project $rel)).Hash -eq $expected.installedHash) "Changed $rel"
+        }
+        if ($dir -eq 'workflows') {
+            Assert-True ($text.Contains(".windsurf/commands-1c/$Name.md")) "Lost link for $Name"
+        }
+    }
+}
+
 try {
     [void][IO.Directory]::CreateDirectory($SourceRoot)
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'adapters') -Destination $SourceRoot -Recurse
@@ -55,7 +76,7 @@ try {
         [void][IO.Directory]::CreateDirectory((Split-Path $path -Parent))
         Copy-Item -LiteralPath (Join-Path $RepoRoot "content/agents/$name.md") -Destination $path
     }
-    $catalog = '{"servers":[{"id":"fixture-http","url":"http://127.0.0.1:1/mcp","description":"fixture"}]}'
+    $catalog = '{"servers":[{"id":"fixture-http","url":"http://127.0.0.1:1/mcp","description":"fixture"},{"id":"fixture-stdio","command":"node","args":["probe.js"]}]}'
     Write-Fixture (Join-Path $SourceRoot 'content/mcp-servers.json') $catalog
 
     # 1. All 6 new IDE adapters + init with -Packs zup-hr
@@ -95,6 +116,12 @@ try {
     $vscodeMcp = Get-Content -LiteralPath (Join-Path $proj '.vscode/mcp.json') -Raw | ConvertFrom-Json
     Assert-True ($null -ne $vscodeMcp.servers.'fixture-http') 'Copilot .vscode/mcp.json missing servers.fixture-http'
     Assert-True ($vscodeMcp.servers.'fixture-http'.type -eq 'http') 'Copilot MCP entry type must be http'
+
+    $rooMcp = [IO.File]::ReadAllText((Join-Path $proj '.roo/mcp.json')) | ConvertFrom-Json
+    Assert-True ($rooMcp.mcpServers.'fixture-http'.type -eq 'streamable-http' -and
+        $rooMcp.mcpServers.'fixture-http'.url -eq 'http://127.0.0.1:1/mcp') 'Roo HTTP transport missing'
+    Assert-True ($rooMcp.mcpServers.'fixture-stdio'.command -eq 'node' -and
+        -not $rooMcp.mcpServers.'fixture-stdio'.type) 'Roo applied HTTP transport to stdio'
 
     # Verify Gemini MCP schema uses `httpUrl`
     $geminiMcp = Get-Content -LiteralPath (Join-Path $proj '.gemini/settings.json') -Raw | ConvertFrom-Json
@@ -158,6 +185,16 @@ try {
     $longCmd = Join-Path $SourceRoot 'content/commands/longprobe.md'
     $longText = "---`ndescription: Long fixture command`nargumentHint: input`n---`n# Long probe`n" + (('Step text line for the long probe.' + "`n") * 400)
     Write-Fixture $longCmd $longText
+    $commands = Join-Path $SourceRoot 'content/commands'
+    foreach ($size in @(11999, 12000, 12001)) {
+        Write-Fixture (Join-Path $commands "limit$size.md") ('x' * $size)
+    }
+    $description = 'd' * 11800
+    Write-Fixture (Join-Path $commands 'verbose.md') ("---`ndescription: $description`n---`n" + ('y' * 500))
+    Write-Fixture (Join-Path $commands 'foreign.md') '# working command'
+    foreach ($name in @('editedstub', 'editedfull', 'reinit')) {
+        Write-Fixture (Join-Path $commands "$name.md") $longText
+    }
     $ws = Join-Path $Work 'windsurf'
     [void][IO.Directory]::CreateDirectory($ws)
     $null = Invoke-Installer $ws @('init', '-Tools', 'windsurf,roocode')
@@ -176,24 +213,73 @@ try {
     Assert-True ([IO.File]::ReadAllText((Join-Path $ws '.roo/commands/longprobe.md')).Contains('Step text line')) 'the Windsurf limit leaked into another adapter'
     $wsManifest = Get-Content -LiteralPath (Join-Path $ws '.ai-rules.json') -Raw | ConvertFrom-Json
     Assert-True ($null -ne $wsManifest.files.'.windsurf/commands-1c/longprobe.md') 'full-text copy is not tracked in the manifest'
+    foreach ($size in @(11999, 12000, 12001)) {
+        $rel = ".windsurf/commands-1c/limit$size.md"
+        Assert-True ((Test-Path -LiteralPath (Join-Path $ws $rel)) -eq ($size -gt 12000)) "Wrong limit for $size"
+    }
+    Assert-True ([IO.File]::ReadAllText((Join-Path $ws '.windsurf/workflows/verbose.md')).Contains('.windsurf/commands-1c/verbose.md') -and
+        [IO.File]::ReadAllText((Join-Path $ws '.windsurf/commands-1c/verbose.md')).Contains($description)) 'Long description lost the link or the original text'
 
-    $null = Invoke-Installer $ws @('update')
+    # A foreign file blocks growth. Changes to either half block shrinking.
+    $foreign = '.windsurf/commands-1c/foreign.md'
+    $oldHash = $wsManifest.files.'.windsurf/workflows/foreign.md'.installedHash
+    Write-Fixture (Join-Path $ws $foreign) 'foreign text'
+    Write-Fixture (Join-Path $commands 'foreign.md') $longText
+    [IO.File]::AppendAllText((Join-Path $ws '.windsurf/workflows/editedstub.md'), 'local edit')
+    [IO.File]::AppendAllText((Join-Path $ws '.windsurf/commands-1c/editedfull.md'), 'local edit')
+    $short = '# back under the limit'
+    foreach ($name in @('editedstub', 'editedfull')) { Write-Fixture (Join-Path $commands "$name.md") $short }
+    $log = Invoke-Installer $ws @('update')
+    Assert-KeptWorkflow $ws 'editedstub' $wsManifest 'workflows'
+    Assert-KeptWorkflow $ws 'editedfull' $wsManifest 'commands-1c'
     $wsManifest = Get-Content -LiteralPath (Join-Path $ws '.ai-rules.json') -Raw | ConvertFrom-Json
+    Assert-True ($log.Contains($foreign) -and $wsManifest.foreignFiles.windsurf -contains $foreign -and
+        -not $wsManifest.files.$foreign -and [IO.File]::ReadAllText((Join-Path $ws $foreign)) -eq 'foreign text') 'Foreign companion overwritten or claimed'
+    Assert-True ($wsManifest.files.'.windsurf/workflows/foreign.md'.installedHash -eq $oldHash -and
+        [IO.File]::ReadAllText((Join-Path $ws '.windsurf/workflows/foreign.md')) -eq '# working command') 'Conflict replaced the working command'
     Assert-True ((Test-Path -LiteralPath $wsFullPath) -and -not $wsManifest.files.'.windsurf/workflows/longprobe.md'.userModified -and
         -not $wsManifest.files.'.windsurf/commands-1c/longprobe.md'.userModified) 'update broke the stub or the full-text copy'
 
     Write-Fixture $longCmd "---`ndescription: Long fixture command`n---`n# Long probe, now short"
-    $null = Invoke-Installer $ws @('update')
+    $forced = '.windsurf/commands-1c/editedfull.md'
+    $null = Invoke-Installer $ws @('update', '-ForcePaths', $forced)
+    $afterForce = [IO.File]::ReadAllText((Join-Path $ws '.ai-rules.json')) | ConvertFrom-Json
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $ws $forced)) -and -not $afterForce.files.$forced -and
+        [IO.File]::ReadAllText((Join-Path $ws '.windsurf/workflows/editedfull.md')) -eq $short) 'ForcePaths did not retire the modified companion'
+    Assert-KeptWorkflow $ws 'editedstub' $wsManifest 'workflows'
     Assert-True (-not (Test-Path -LiteralPath $wsFullPath)) 'update left a stale full-text copy'
     Assert-True ([IO.File]::ReadAllText($wsStubPath).Contains('now short')) 'a command back under the limit is still a stub'
 
     Write-Fixture $longCmd $longText
+    Write-Fixture (Join-Path $commands 'editedfull.md') $longText
     $null = Invoke-Installer $ws @('update')
+    Assert-True ([IO.File]::ReadAllText((Join-Path $ws $forced)) -eq $fullText) 'Stale edit resurfaced after growth'
     Assert-True (Test-Path -LiteralPath $wsFullPath) 'a command over the limit again got no full-text copy'
+    Pass 'Windsurf workflow limit, ownership, modified pairs and targeted reset'
+
+    # Re-init and repeated packs add have no update hash scan.
+    [IO.File]::AppendAllText((Join-Path $ws '.windsurf/commands-1c/reinit.md'), 'local edit')
+    Write-Fixture (Join-Path $commands 'reinit.md') $short
+    $null = Invoke-Installer $ws @('init', '-Tools', 'windsurf,roocode')
+    Assert-KeptWorkflow $ws 'reinit' $wsManifest 'commands-1c'
+    $packCommands = Join-Path $SourceRoot 'content/packs/1c-analyst/commands'
+    foreach ($name in @('process', 'interview')) { Write-Fixture (Join-Path $packCommands "$name.md") $longText }
+    $null = Invoke-Installer $ws @('packs', 'add', '-Packs', '1c-analyst')
+    $packBefore = [IO.File]::ReadAllText((Join-Path $ws '.ai-rules.json')) | ConvertFrom-Json
+    [IO.File]::AppendAllText((Join-Path $ws '.windsurf/commands-1c/process.md'), 'local edit')
+    Write-Fixture (Join-Path $packCommands 'process.md') $short
+    $null = Invoke-Installer $ws @('packs', 'add', '-Packs', '1c-analyst')
+    Assert-KeptWorkflow $ws 'process' $packBefore 'commands-1c'
+    [IO.File]::AppendAllText((Join-Path $ws '.windsurf/workflows/interview.md'), 'local edit')
+    Write-Fixture (Join-Path $packCommands 'interview.md') $short
+    $null = Invoke-Installer $ws @('update')
+    Assert-KeptWorkflow $ws 'interview' $packBefore 'workflows'
+    Assert-KeptWorkflow $ws 'process' $packBefore 'commands-1c'
     $null = Invoke-Installer $ws @('remove', 'windsurf')
     Assert-True (-not (Test-Path -LiteralPath $wsFullPath) -and -not (Test-Path -LiteralPath $wsStubPath)) 'remove windsurf left the stub or the full-text copy'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $ws $foreign)) -eq 'foreign text') 'remove windsurf removed the foreign file'
     Remove-Item -LiteralPath $longCmd -Force
-    Pass 'Windsurf workflows stay within 12000 characters; a longer command is a stub plus full text'
+    Pass 'Windsurf re-init, repeated packs add, pack update and scoped removal'
 
     Write-Host "Passed: $script:Passed"
 }
