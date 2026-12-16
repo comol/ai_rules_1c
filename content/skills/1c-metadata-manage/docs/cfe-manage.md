@@ -75,7 +75,7 @@ Batch: `"Catalog.X ;; CommonModule.Y ;; Document.Z.Attribute.W"`. Every item is 
 
 Creates XML files with `ObjectBelonging=Adopted` and `ExtendedConfigurationObject`, adds to ChildObjects.
 
-**An own object is never treated as borrowed.** An element of the extension that is `Native` (or has no `ObjectBelonging`) is not `Adopted`, even when its name matches the source. An explicit request for an object, subobject, form or constant that an own element already occupies fails **before any write** and asks you to resolve the name conflict. An automatic dependency borrow that hits an own object prints `[WARN]` and skips it; the own object is left untouched. Names are compared case-insensitively, with Ё equal to Е. Subobject, form, parent, nested-subsystem and `-Check` / `-Actualize` lookups consider only `Adopted` elements.
+**An own object is never treated as borrowed.** An element of the extension that is `Native` (or has no `ObjectBelonging`) is not `Adopted`, even when its name matches the source. An explicit request for an object, subobject, form or constant that an own element already occupies fails **before any write** and asks you to resolve the name conflict. An automatic dependency borrow of an object shell or a constant that hits an own object prints `[WARN]` and skips it; an automatic `CommonPicture`, `Enum` or `StyleItem` borrow skips an existing file silently. The own object is left untouched. Names are compared case-insensitively, with Ё equal to Е. Subobject, form, parent, nested-subsystem and `-Check` / `-Actualize` lookups consider only `Adopted` elements.
 
 To add types to a borrowed attribute or property after borrowing, use `meta-edit` `type+=` ([meta-manage.md](meta-manage.md)).
 
