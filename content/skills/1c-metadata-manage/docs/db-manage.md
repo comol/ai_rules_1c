@@ -218,8 +218,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | Extra Parameter | Description |
 |-----------------|-------------|
 | `-UseTemplate <file>` | Create from template (.cf or .dt) |
-| `-AddToList` | Add to 1C infobase list |
-| `-ListName <name>` | Name in the infobase list |
+| `-AddToList` | Add to 1C infobase list (`1cv8` only; under `ibcmd` it prints `[WARN]` and the base is still created) |
+| `-ListName <name>` | Name in the infobase list (`1cv8` only; implies `-AddToList`) |
 
 After creation: offer to register via `1c-db-manage add`.
 

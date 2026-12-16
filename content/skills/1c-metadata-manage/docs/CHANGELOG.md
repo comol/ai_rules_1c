@@ -92,6 +92,15 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Upstream sync 2026-12-16 (5d65818)
+
+[`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `cfe-borrow` v1.69 → **v1.70**, `cfe-validate` v1.41 → **v1.43** (merge bases `168f10a` and `8b65398`; upstream did not touch either file in between).
+
+- **Own objects are not borrowed ones** (4e08ea66). `cfe-borrow` splits the old `Test-ObjectBorrowed` into `Test-ObjectExists` (any element of the extension) and `Test-ObjectAdopted`. An explicit request for an object, subobject, form or constant that a `Native` element occupies fails before any write (`Fail-OwnObjectConflict`); an automatic dependency borrow prints `[WARN]` and skips the own object. Subobject, form, parent, nested-subsystem and actualize lookups go by `Adopted`; names compare case-insensitively with Ё = Е; XML comments are skipped. `cfe-validate` no longer checks a `Native` subobject of a borrowed object as borrowed, and check 18 reports an own top-level object named like a source object.
+- **Borrowed type extension** (3877219f). Check 18 verifies `MultiState` / `xr:ExtendedProperty` / `xr:ExtendValue` consistency, an empty or duplicated `ExtendValue`, and source types repeated in it (the `cfg:` prefix is normalized); an `ExtendedProperty` with only `CheckValue` / `NotifyValue` is accepted. The writer side is `meta-edit type+=` (see `meta-manage.md`).
+- **Local deltas kept.** One conflict only: the referenced-style loop keeps the local `@(...)` snapshot and the platform-style skip and takes upstream's `Test-ObjectExists`. Every documented Configurator-shape deviation, `.dev.env` `NEW_OBJECT_POSITION`, Russian subobject kinds, missing-export failures and both local `cfe-validate` form checks stay. Python `cfe-borrow` / `cfe-validate`, upstream fixtures and test cases are not vendored.
+- **Verified.** Local `cfe-borrow-regression.ps1` 23/23 and `vendored-drift.ps1` clean. All seven new or changed upstream `cfe-borrow` / `cfe-validate` cases pass on the merged scripts. The full upstream `cfe-borrow` and `cfe-validate` suites fail the same 56 and 12 cases before and after the merge; these are the documented local deviations.
+
 ### Local fix `2026-12-14` — extension compatibility and UUID mapping
 
 `cfe-validate.ps1 -ConfigPath` (check 18) compares explicit `Version…` modes numerically. An extension mode above the base configuration's `CompatibilityMode` is an error. With `KeepMappingToExtendedConfigurationObjectsByIDs=false`, a different UUID for a same-name object or subobject raises a warning and property checks continue. Missing objects still fail validation. Keep this local change on the next upstream sync.
@@ -243,6 +252,14 @@ Full description in section 4 above.
 An extension is the **default answer** when a typical object on vendor support needs a change: support state stays untouched and vendor updates keep flowing. The mutating tools of this skill now enforce that — they refuse to edit a locked object directly and point here. See [support-manage.md](support-manage.md).
 
 ## db-manage.md
+
+### Upstream sync 2026-12-16 (5d65818) — `db-create` under `ibcmd`
+
+[`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `db-create` v1.25 → **v1.28** (upstream numbering; the deferred `secret://` resolver of upstream v1.26 is still not taken, see "Upstream review 2026-12-08" below).
+
+- Creating from a `.cf` through `ibcmd` passes `--load … --apply --force`, so the configuration is applied without a confirmation prompt (22d1903c). A `.dt` restore is unchanged.
+- `-AddToList` / `-ListName` are `1cv8`-only: under `ibcmd` they print `[WARN]` and the base is still created (4698330a). `-ListName` alone implies `-AddToList` (5d658188). The guide table in `db-manage.md` says so.
+- Local deltas kept: `.dev.env` precedence, argument validation, masking, `CreateDirectory` temp dir. Upstream `db-create` cases (32) pass on the merged script; local `db-tools-regression.ps1` 34/34.
 
 ### Upstream sync 2026-12-15 (84ea5e1) — database details
 
@@ -583,6 +600,14 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 - **`interface-validate`** — universal validator improvements (one-liner output by default, `-Detailed`, folder path auto-resolution) — see `role-manage.md` → "Recent Additions".
 
 ## meta-manage.md
+
+### Upstream sync 2026-12-16 (5d65818) — `type+=` for borrowed types
+
+[`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `meta-edit` upstream v1.78 → v1.79, downstream v1.80 → **v1.81** (PowerShell and Python; v1.80 was already assigned locally). Merge base `168f10a`; upstream did not touch either runtime in between.
+
+- **`type+=` / `"type+"`** (3877219f) for borrowed attributes, tabular-section attributes and object `Type`: lists only the new types, writes `MultiState` + `xr:ExtendedProperty` + `xr:ExtendValue` (an own element gets a plain `Type`), skips types already added, needs source format 2.19+. `type=` on a borrowed element fails with a hint; an unborrowed reference type gets a `cfe-borrow` hint. Documented in `meta-manage.md`, `tools/1c-meta-edit/child-operations.md`, `json-dsl.md` and `properties-reference.md`.
+- **Local deltas kept**: `add-form` / `add-template` refusal, the auto-validation gate under downstream directory names, `.dev.env` `SUPPORT_GUARD`, `-ExecutionPolicy Bypass` hints, `import-attribute`, `Sequence.Documents` / `FunctionalOptionsParameter.Use`. The only conflicts were the version lines.
+- **Verified**: the three new upstream `meta-edit` cases pass in both runtimes; the full upstream `meta-edit` suite fails the same three cases before and after the merge; local `metadata-tools-regression.ps1 -Filter meta-edit*` 15/15 and `python-ports-regression.py --filter meta-edit*` 9/9.
 
 ### Local changes `2026-12-14` — protected removals and reference lists
 

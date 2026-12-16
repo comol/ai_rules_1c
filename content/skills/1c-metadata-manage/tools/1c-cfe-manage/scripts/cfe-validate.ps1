@@ -1,4 +1,4 @@
-﻿# cfe-validate v1.41 — Validate 1C configuration extension structure (CFE)
+﻿# cfe-validate v1.43 — Validate 1C configuration extension structure (CFE)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: check 11 does not warn about a missing Module.bsl of a borrowed form (object or common):
 #        cfe-borrow writes none, as Configurator 2.20 does; an own form still needs one.
@@ -952,7 +952,11 @@ function Test-BorrowedSubItem {
 	$subProps = $subItem.SelectSingleNode("md:Properties", $nsm)
 	if (-not $subProps) { return $false }
 	$subOb = $subProps.SelectSingleNode("md:ObjectBelonging", $nsm)
-	if ($subOb -and $subOb.InnerText) { return $true }
+	if ($subOb) {
+		$obValue = $subOb.InnerText.Trim()
+		if ($obValue -ceq "Native") { return $false }
+		if ($obValue) { return $true }
+	}
 	$subExt = $subProps.SelectSingleNode("md:ExtendedConfigurationObject", $nsm)
 	return [bool]($subExt -and $subExt.InnerText)
 }
@@ -2141,7 +2145,11 @@ function Get-TypeDesc($typeNode) {
 	$types = @(); $quals = @{}
 	foreach ($c in $typeNode.ChildNodes) {
 		if ($c.NodeType -ne 'Element') { continue }
-		if ($c.LocalName -in @('Type', 'TypeSet', 'TypeId')) { $types += "$($c.LocalName)|$($c.InnerText.Trim())" }
+		if ($c.LocalName -in @('Type', 'TypeSet', 'TypeId')) {
+			$typeText = $c.InnerText.Trim()
+			if ($typeText -match '^(?!xs:|v8:)([A-Za-z_][\w.-]*):(.+)$') { $typeText = 'cfg:' + $Matches[2] }
+			$types += "$($c.LocalName)|$typeText"
+		}
 		elseif ($c.LocalName.EndsWith('Qualifiers')) { $quals[$c.LocalName] = Get-NormOuterXml $c }
 	}
 	return @{ Types = $types; Quals = $quals }
@@ -2177,6 +2185,23 @@ function Test-TypePartFits($part, $src, [bool]$exact) {
 		if ($k -and $exact -and $part.Quals.ContainsKey($k) -ne $src.Quals.ContainsKey($k)) { return $false }
 	}
 	return $true
+}
+
+# Типы части xr:ExtendValue, повторяющие типы источника (с теми же квалификаторами): в ExtendValue
+# пишут только новые типы. Тип с теми же видом, но другими квалификаторами дублем не считаем.
+function Get-TypeDuplicatesVsSource($part, $src) {
+	$dups = @()
+	foreach ($t in $part.Types) {
+		if ($src.Types -cnotcontains $t) { continue }
+		$k = $script:qualKindByType[$t]
+		if ($k) {
+			$pq = if ($part.Quals.ContainsKey($k)) { $part.Quals[$k] } else { '' }
+			$sq = if ($src.Quals.ContainsKey($k)) { $src.Quals[$k] } else { '' }
+			if ($pq -cne $sq) { continue }
+		}
+		$dups += $t
+	}
+	return $dups
 }
 
 # Элементы файла объекта по ключам «Вид.Имя[.Вид.Имя…]» — та же схема, что у индекса UUID
@@ -2267,15 +2292,56 @@ function Compare-AdoptedProperties([string]$key, $extEl, $srcEl) {
 		if ($prop -ceq 'Type') {
 			$sd = Get-TypeDesc $s
 			$xsiType = $c.GetAttribute('type', 'http://www.w3.org/2001/XMLSchema-instance')
-			if ($state -ceq 'MultiState' -or $xsiType -match 'ExtendedProperty') {
+			$isMulti = ($state -ceq 'MultiState')
+			$isExtendedProperty = ($xsiType -match 'ExtendedProperty')
+			if ($isMulti -or $isExtendedProperty) {
 				$propOk = $true
+				if (-not $isMulti) {
+					Report-Error "18. ${key}: Type is xr:ExtendedProperty without PropertyState Type=MultiState in InternalInfo — borrowed type extension requires <xr:PropertyState><xr:Property>Type</xr:Property><xr:State>MultiState</xr:State></xr:PropertyState>; $hint"
+					$ok = $false; $propOk = $false
+				}
+				if (-not $isExtendedProperty) {
+					Report-Error "18. ${key}: Type has PropertyState Type=MultiState but is not xsi:type='xr:ExtendedProperty' — a borrowed property cannot replace its inherited type; use xr:ExtendedProperty with xr:ExtendValue; $hint"
+					$ok = $false; $propOk = $false
+				}
+				$hasPart = $false
 				foreach ($part in $c.ChildNodes) {
-					if ($part.NodeType -ne 'Element' -or $part.LocalName -notin @('CheckValue', 'NotifyValue')) { continue }
-					if (-not (Test-TypePartFits (Get-TypeDesc $part) $sd $false)) {
-						$label = if ($part.LocalName -ceq 'CheckValue') { 'check' } else { 'notify' }
-						Report-Error "18. ${key}: Type ($label part) $(Format-TypeDesc $part) does not match the source configuration ($(Format-TypeDesc $s)) — the platform loads the extension but does not apply it («Значение контролируемого свойства Тип не совпадает»); $hint"
-						$ok = $false; $propOk = $false
+					if ($part.NodeType -ne 'Element') { continue }
+					if ($part.LocalName -in @('CheckValue', 'NotifyValue')) {
+						$hasPart = $true
+						if (-not (Test-TypePartFits (Get-TypeDesc $part) $sd $false)) {
+							$label = if ($part.LocalName -ceq 'CheckValue') { 'check' } else { 'notify' }
+							Report-Error "18. ${key}: Type ($label part) $(Format-TypeDesc $part) does not match the source configuration ($(Format-TypeDesc $s)) — the platform loads the extension but does not apply it («Значение контролируемого свойства Тип не совпадает»); $hint"
+							$ok = $false; $propOk = $false
+						}
+					} elseif ($part.LocalName -ceq 'ExtendValue' -and $isExtendedProperty) {
+						$hasPart = $true
+						$pd = Get-TypeDesc $part
+						if ($pd.Types.Count -eq 0) {
+							Report-Error "18. ${key}: Type (extend part) is empty — xr:ExtendValue must list new types; $hint"
+							$ok = $false; $propOk = $false
+						} else {
+							$seenTypes = @{}
+							$dupInPart = $false
+							foreach ($tt in $pd.Types) {
+								if ($seenTypes.ContainsKey($tt)) { $dupInPart = $true; break }
+								$seenTypes[$tt] = $true
+							}
+							if ($dupInPart) {
+								Report-Error "18. ${key}: Type (extend part) lists the same type more than once — xr:ExtendValue must list each new type once; $hint"
+								$ok = $false; $propOk = $false
+							}
+							$dups = @(Get-TypeDuplicatesVsSource $pd $sd)
+							if ($dups.Count -gt 0) {
+								Report-Error "18. ${key}: Type (extend part) includes $(($dups | ForEach-Object { $_ -replace '^[^|]+\|', '' }) -join ', ') already present in the source configuration ($(Format-TypeDesc $s)) — xr:ExtendValue lists only new types; $hint"
+								$ok = $false; $propOk = $false
+							}
+						}
 					}
+				}
+				if ($isExtendedProperty -and -not $hasPart) {
+					Report-Error "18. ${key}: Type xsi:type='xr:ExtendedProperty' has no xr:ExtendValue, xr:CheckValue or xr:NotifyValue — borrowed type extension must declare at least one type part; $hint"
+					$ok = $false; $propOk = $false
 				}
 				if ($propOk) { $script:check18Props++ }
 				continue
@@ -2409,6 +2475,18 @@ if (-not $script:stopped -and $childObjNode) {
 		$objName18 = $child.InnerText.Trim()
 		if (-not $objName18) { continue }
 		$dirName = $childTypeDirMap[$typeName]
+		if ($srcRoot) {
+			$ownObjFile = Join-Path (Join-Path $configDir $dirName) "$objName18.xml"
+			if ((Test-Path -LiteralPath $ownObjFile) -and -not (Test-ObjectAdopted $typeName $objName18)) {
+				$srcOwnName = Get-SourceObjectName (Join-Path $srcRoot $dirName) $objName18
+				if ($srcOwnName) {
+					Report-Error "18. ${typeName}.${objName18}: own object of the extension, but the source configuration has an object with this name (${typeName}.${srcOwnName}) — the platform loads the extension but does not update the database («Уже существует объект с именем …»). Rename the own object (add the extension prefix)"
+					$check18Ok = $false
+					if ($script:stopped) { break }
+					continue
+				}
+			}
+		}
 		$extIdx = if ($extIdxCache.ContainsKey("$typeName.$objName18")) { $extIdxCache["$typeName.$objName18"] } else { Get-MdIdIndex (Join-Path $configDir $dirName) $typeName $objName18 $true }
 		if (-not $extIdx -or $extIdx.Count -eq 0) { continue }
 		# О дубле сказано выше; советы про переименование к нему неприменимы

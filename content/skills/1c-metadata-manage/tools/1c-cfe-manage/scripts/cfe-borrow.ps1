@@ -1,4 +1,4 @@
-﻿# cfe-borrow v1.69 — Borrow objects from configuration into extension (CFE)
+﻿# cfe-borrow v1.70 — Borrow objects from configuration into extension (CFE)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: Configurator 2.20 shapes kept over upstream —
 #        an element CommandSet keeps its ExcludedCommand list while the element keeps its DataPath
@@ -1190,7 +1190,7 @@ function Borrow-Form {
 	$isCommonForm = $typeName -eq 'CommonForm'
 	# Уже заимствованная общая форма (в т.ч. оболочкой от прежних версий навыка) в Configuration.xml
 	# уже есть — повторно не регистрируем
-	$commonFormRegistered = $isCommonForm -and (Test-ObjectBorrowed $typeName $objName)
+	$commonFormRegistered = $isCommonForm -and (Test-ObjectAdopted $typeName $objName)
 	if ($isCommonForm) {
 		$srcFormDir = Join-Path (Join-Path $cfgDir $dirName) $objName
 		$formMetaFile = Join-Path (Join-Path $extDir $dirName) "${objName}.xml"
@@ -1201,6 +1201,10 @@ function Borrow-Form {
 		$formMetaFile = Join-Path (Join-Path (Join-Path (Join-Path $extDir $dirName) $objName) "Forms") "${formName}.xml"
 		$extFormDir = Join-Path (Join-Path (Join-Path (Join-Path $extDir $dirName) $objName) "Forms") $formName
 		$formMetaTag = 'Form'
+	}
+	if (-not $RenderOnly -and (Test-Path -LiteralPath $formMetaFile) -and -not (Test-XmlFileAdopted $formMetaFile)) {
+		$formLabel = if ($isCommonForm) { "$typeName.$objName" } else { "$typeName.$objName.Form.$formName" }
+		Fail-OwnObjectConflict $formLabel
 	}
 
 	# 1. Read source form UUID
@@ -1453,7 +1457,7 @@ function Borrow-Form {
 		$autoBorrowedPics = @()
 		$renderPics = @{}
 		foreach ($picName in $referencedPictures.Keys) {
-			if (-not (Test-ObjectBorrowed "CommonPicture" $picName)) {
+			if (-not (Test-ObjectExists "CommonPicture" $picName)) {
 				$picSrcFile = Join-Path (Join-Path $cfgDir "CommonPictures") "${picName}.xml"
 				if ($RenderOnly) { if (Test-Path $picSrcFile) { $renderPics[$picName] = $true }; continue }
 				if (Test-Path $picSrcFile) {
@@ -1522,7 +1526,7 @@ function Borrow-Form {
 		}
 
 		foreach ($enumName in $referencedEnumValues.Keys) {
-			if (-not $RenderOnly -and -not (Test-ObjectBorrowed "Enum" $enumName)) {
+			if (-not $RenderOnly -and -not (Test-ObjectExists "Enum" $enumName)) {
 				$enumSrcFile = Join-Path (Join-Path $cfgDir "Enums") "${enumName}.xml"
 				if (Test-Path $enumSrcFile) {
 					# Read source Enum to get UUID and EnumValue UUIDs
@@ -1620,7 +1624,7 @@ function Borrow-Form {
 
 	foreach ($styleName in @($referencedStyles.Keys)) {
 		if ($platformStyleItems.ContainsKey($styleName)) { continue }
-		if (-not $RenderOnly -and -not (Test-ObjectBorrowed "StyleItem" $styleName)) {
+		if (-not $RenderOnly -and -not (Test-ObjectExists "StyleItem" $styleName)) {
 			$styleSrcFile = Join-Path (Join-Path $cfgDir "StyleItems") "${styleName}.xml"
 			if (Test-Path $styleSrcFile) {
 				$src = Read-SourceObject "StyleItem" $styleName
@@ -1958,13 +1962,51 @@ function Register-FormInObject {
 	Info "  Registered form in: $objFile"
 }
 
-# --- 10e. Helper: check if object is already borrowed in extension ---
-function Test-ObjectBorrowed {
+# --- 10e. Helpers: объект в расширении и вид принадлежности (Adopted/Native) ---
+# Файл объекта любого вида (собственного или заимствованного) уже есть в расширении.
+function Test-ObjectExists {
 	param([string]$typeName, [string]$objName)
 
 	$dirName = $childTypeDirMap[$typeName]
 	$objFile = Join-Path (Join-Path $extDir $dirName) "${objName}.xml"
 	return (Test-Path $objFile)
+}
+
+# Метаданные файла принадлежат заимствованному (Adopted) объекту, а не собственному.
+function Test-XmlFileAdopted([string]$xmlFile) {
+	if (-not (Test-Path -LiteralPath $xmlFile)) { return $false }
+	try {
+		$doc = New-Object System.Xml.XmlDocument
+		$doc.PreserveWhitespace = $false
+		$doc.Load($xmlFile)
+		if (-not $doc.DocumentElement) { return $false }
+		$el = $null
+		foreach ($ch in $doc.DocumentElement.ChildNodes) {
+			if ($ch.NodeType -eq 'Element') { $el = $ch; break }
+		}
+		if (-not $el) { return $false }
+		$props = $el.SelectSingleNode("*[local-name()='Properties']")
+		if (-not $props) { return $false }
+		$belonging = $props.SelectSingleNode("*[local-name()='ObjectBelonging']")
+		return [bool]($belonging -and $belonging.InnerText.Trim() -ceq 'Adopted')
+	} catch {
+		return $false
+	}
+}
+
+# Объект расширения заимствован из основной конфигурации (ObjectBelonging=Adopted).
+function Test-ObjectAdopted {
+	param([string]$typeName, [string]$objName)
+
+	if (-not $childTypeDirMap.ContainsKey($typeName)) { return $false }
+	$objFile = Join-Path (Join-Path $extDir $childTypeDirMap[$typeName]) "${objName}.xml"
+	return (Test-XmlFileAdopted $objFile)
+}
+
+# Явный запрос упёрся в собственный объект расширения: заимствовать его как свой нельзя.
+function Fail-OwnObjectConflict([string]$label) {
+	[Console]::Error.WriteLine("Extension object exists but is not borrowed (not Adopted): $label — resolve the name conflict (e.g. add the extension prefix to the own object). Extension not changed")
+	exit 1
 }
 
 # --- 10f. Helper: пометка расширенного свойства (<xr:PropertyState>) ---
@@ -3022,8 +3064,12 @@ function Borrow-ObjectShell([string]$typeName, [string]$objName) {
 		Warn "  Unknown object type: ${typeName}.${objName}"
 		return
 	}
-	if (Test-ObjectBorrowed $typeName $objName) {
+	if (Test-ObjectAdopted $typeName $objName) {
 		Info "  Already borrowed: ${typeName}.${objName}"
+		return
+	}
+	if (Test-ObjectExists $typeName $objName) {
+		Warn "  Extension object exists but is not adopted: ${typeName}.${objName} — skipping auto-borrow"
 		return
 	}
 	$srcFile = Join-Path (Join-Path $cfgDir $childTypeDirMap[$typeName]) "${objName}.xml"
@@ -3157,7 +3203,7 @@ function Borrow-FormConstants {
 				param($mm) $mm.Value + "`r`n" + $mm.Groups['ind'].Value + $cTypeXml
 			}, 1)
 		}
-		if (Test-ObjectBorrowed "Constant" $cName) {
+		if (Test-ObjectAdopted "Constant" $cName) {
 			# Заимствованная раньше оболочкой (-Object Constant.X) — без типа: дописываем, как при
 			# слиянии реквизитов в уже заимствованный объект
 			$extCFile = Join-Path (Join-Path $extDir "Constants") "${cName}.xml"
@@ -3168,6 +3214,10 @@ function Borrow-FormConstants {
 			} else {
 				Info "  Already borrowed: Constant.${cName}"
 			}
+			continue
+		}
+		if (Test-ObjectExists "Constant" $cName) {
+			Warn "  Extension object exists but is not adopted: Constant.${cName} — skipping borrow"
 			continue
 		}
 		$src = Read-SourceObject "Constant" $cName
@@ -3402,7 +3452,7 @@ function Borrow-DeepTargetAttrs {
 	param([string]$targetTypeName, [string]$targetObjName, $subAttrNames)
 
 	Borrow-ObjectShell $targetTypeName $targetObjName
-	if (-not (Test-ObjectBorrowed $targetTypeName $targetObjName)) { return @() }
+	if (-not (Test-ObjectAdopted $targetTypeName $targetObjName)) { return @() }
 
 	$subNames = @{}
 	foreach ($sn in $subAttrNames) { $subNames[$sn] = $true }
@@ -3973,9 +4023,23 @@ function Resolve-SubObjectSource($pi) {
 	return @{ Attr = $attr }
 }
 
+# Прямой дочерний элемент объекта по виду и имени (ChildObjects родителя).
+function Get-ExtChildElement([string]$text, $parentEl, [string]$kind, [string]$name) {
+	$co = Get-XmlChild $text $parentEl 'ChildObjects'
+	if (-not $co) { return $null }
+	$nameKey = Get-QueryKey $name
+	foreach ($c in (Get-XmlChildren $text $co)) {
+		if ($c.Local -cne $kind) { continue }
+		if ((Get-QueryKey (Get-MdElementName $text $c)) -cne $nameKey) { continue }
+		return $c
+	}
+	return $null
+}
+
 # Объект-родитель формы или подобъекта: не заимствован — заимствовать заготовкой
 function Ensure-ParentBorrowed([string]$typeName, [string]$objName) {
-	if (Test-ObjectBorrowed $typeName $objName) { return }
+	if (Test-ObjectAdopted $typeName $objName) { return }
+	if (Test-ObjectExists $typeName $objName) { Fail-OwnObjectConflict "$typeName.$objName (parent object)" }
 	Info "  Parent object ${typeName}.${objName} not yet borrowed — borrowing first..."
 	$src = Read-SourceObject $typeName $objName
 	Info "  Source UUID: $($src.Uuid)"
@@ -3999,9 +4063,15 @@ function Borrow-SubObject($pi, $src) {
 	$typeName = $pi.TypeName; $objName = $pi.ObjName
 	Ensure-ParentBorrowed $typeName $objName
 	$objFile = Join-Path (Join-Path $extDir $pi.DirName) "${objName}.xml"
+	$objText = [System.IO.File]::ReadAllText($objFile)
+	$rootEl = Get-MdRoot $objText
 	if ($pi.SubKind -cne 'TabularSection') {
 		$attr = $src.Attr
-		if ((Get-OwnChildObjectNames $objFile).ContainsKey($attr.Name)) {
+		$existing = Get-ExtChildElement $objText $rootEl $pi.SubKind $attr.Name
+		if ($existing) {
+			if (-not (Test-ElementAdopted $objText $existing)) {
+				Fail-OwnObjectConflict "$typeName.$objName.$($pi.SubKind).$($attr.Name)"
+			}
 			Info "  Already borrowed: $($pi.SubKind) $($attr.Name)"
 		} else {
 			Merge-AttributesIntoObject $typeName $objName @($attr)
@@ -4010,14 +4080,19 @@ function Borrow-SubObject($pi, $src) {
 		return
 	}
 	$ts = $src.TS
-	$style = Detect-XmlStyle $objFile
-	$text = [System.IO.File]::ReadAllText($objFile, (New-Object System.Text.UTF8Encoding($true)))
-	if (Find-OwnTabularSectionSpan $text $ts.Name) {
+	$tsEl = Get-ExtChildElement $objText $rootEl 'TabularSection' $ts.Name
+	$createdTs = $false
+	if ($tsEl) {
+		if (-not (Test-ElementAdopted $objText $tsEl)) {
+			Fail-OwnObjectConflict "$typeName.$objName.TabularSection.$($ts.Name)"
+		}
 		Info "  Already borrowed: TabularSection $($ts.Name)"
 	} else {
-		$text = Insert-OwnChildOrDie $text (Build-AdoptedTabularSectionXml $ts.Name $ts.Uuid $ts.GeneratedTypes @() "`t`t`t") "TabularSection" $typeName $objFile
-		[System.IO.File]::WriteAllText($objFile, $text, (Get-StyleEncoding $style))
+		$style = Detect-XmlStyle $objFile
+		$newText = Insert-OwnChildOrDie $objText (Build-AdoptedTabularSectionXml $ts.Name $ts.Uuid $ts.GeneratedTypes @() "`t`t`t") "TabularSection" $typeName $objFile
+		[System.IO.File]::WriteAllText($objFile, $newText, (Get-StyleEncoding $style))
 		Info "  Borrowed TabularSection $($ts.Name) (no attributes): $objFile"
+		$createdTs = $true
 	}
 	# Собственный реквизит в заимствованную ТЧ этих видов платформа не примет — отказ на обновлении БД.
 	# Предупреждаем, когда ТЧ заимствуется под собственные реквизиты — элемент без реквизита источника
@@ -4029,6 +4104,13 @@ function Borrow-SubObject($pi, $src) {
 		}
 	}
 	if ($src.Col) {
+		if (-not $createdTs) {
+			$tsElNow = Get-ExtChildElement $objText $rootEl 'TabularSection' $ts.Name
+			$colEl = Get-ExtChildElement $objText $tsElNow 'Attribute' $src.Col.Name
+			if ($colEl -and -not (Test-ElementAdopted $objText $colEl)) {
+				Fail-OwnObjectConflict "$typeName.$objName.TabularSection.$($ts.Name).Attribute.$($src.Col.Name)"
+			}
+		}
 		Merge-ColumnsIntoTabularSection $typeName $objName $ts.Name @($src.Col) | Out-Null
 		Borrow-ReferenceTypeShells @($src.Col.TypeXml)
 	}
@@ -4180,6 +4262,18 @@ function Get-XmlChildren([string]$text, $el) {
 	while ($i -lt $el.CloseStart) {
 		$lt = $text.IndexOf('<', $i)
 		if ($lt -lt 0 -or $lt -ge $el.CloseStart) { break }
+		if ($lt + 4 -le $text.Length -and $text.Substring($lt, 4) -ceq '<!--') {
+			$endC = $text.IndexOf('-->', $lt + 4)
+			if ($endC -lt 0 -or $endC -ge $el.CloseStart) { break }
+			$i = $endC + 3
+			continue
+		}
+		if ($lt + 9 -le $text.Length -and $text.Substring($lt, 9) -ceq '<![CDATA[') {
+			$endD = $text.IndexOf(']]>', $lt + 9)
+			if ($endD -lt 0 -or $endD -ge $el.CloseStart) { break }
+			$i = $endD + 3
+			continue
+		}
 		$c = Get-XmlElementAt $text $lt
 		if (-not $c) { break }
 		$res.Add($c)
@@ -4657,7 +4751,7 @@ function Resolve-ItemByLink([string]$item) {
 	if ($pi.Error -or $pi.IsCommonForm) { return $item }
 	if ($pi.IsNestedSubsystem) { return (Resolve-NestedItemByLink $item $pi) }
 	$srcDir = Join-Path $cfgDir $pi.DirName
-	if (-not (Test-ObjectBorrowed $pi.TypeName $pi.ObjName)) {
+	if (-not (Test-ObjectAdopted $pi.TypeName $pi.ObjName)) {
 		$sf = Join-Path $srcDir "$($pi.ObjName).xml"
 		if (-not (Test-Path -LiteralPath $sf)) { return $item }
 		$h = Read-SourceHead $sf
@@ -4700,7 +4794,7 @@ function Resolve-ItemByLink([string]$item) {
 		}
 	}
 	# Форма: заимствована под прежним именем (переименована в источнике) — та же связь
-	if ($pi.FormName -and (Test-ObjectBorrowed $pi.TypeName $pi.ObjName) -and -not (Test-FormBorrowed $pi)) {
+	if ($pi.FormName -and (Test-ObjectAdopted $pi.TypeName $pi.ObjName) -and -not (Test-FormBorrowed $pi)) {
 		$ext = [System.IO.File]::ReadAllText((Join-Path (Join-Path $extDir $pi.DirName) "$($pi.ObjName).xml"))
 		$srcObj = $pi.ObjName
 		$ol = Get-ElementLink $ext (Get-MdRoot $ext)
@@ -5371,7 +5465,7 @@ function Actualize-BorrowedObject([string]$typeName, [string]$objName, $scope) {
 		# двойник подтверждается текущей связью в его файле
 		$twins = @((Get-ExtLinkIndex $typeName)[$objLink.ToLowerInvariant()] | Where-Object {
 			# Имена в 1С без учёта регистра: «goods» в ChildObjects и «Goods» в файле — один объект
-			if ($_ -ieq $objName -or -not (Test-ObjectBorrowed $typeName $_)) { return $false }
+			if ($_ -ieq $objName -or -not (Test-ObjectAdopted $typeName $_)) { return $false }
 			$tt = [System.IO.File]::ReadAllText((Join-Path (Join-Path $extDir $dirName) "$_.xml"))
 			$tl = Get-ElementLink $tt (Get-MdRoot $tt)
 			return [bool]($tl -and $tl.ToLowerInvariant() -eq $objLink.ToLowerInvariant())
@@ -5420,9 +5514,9 @@ function Actualize-BorrowedObject([string]$typeName, [string]$objName, $scope) {
 	foreach ($sh in $ctx.Shells) {
 		$refs = if ($sh.Ref) { @($sh.Ref) } else { @(Collect-ReferenceTypes @($sh.Xml)) }
 		foreach ($rt in $refs) {
-			if (Test-ObjectBorrowed $rt.TypeName $rt.ObjName) { continue }
+			if (Test-ObjectAdopted $rt.TypeName $rt.ObjName) { continue }
 			Borrow-ObjectShell $rt.TypeName $rt.ObjName
-			if (Test-ObjectBorrowed $rt.TypeName $rt.ObjName) { Add-ActNote $sh.Row "borrowed as a shell: $($rt.TypeName).$($rt.ObjName)" $true }
+			if (Test-ObjectAdopted $rt.TypeName $rt.ObjName) { Add-ActNote $sh.Row "borrowed as a shell: $($rt.TypeName).$($rt.ObjName)" $true }
 		}
 	}
 	# Переименованные подобъекты — пути к данным в формах этого объекта
@@ -5632,20 +5726,16 @@ function Get-AllAdoptedItems {
 
 # Подобъект из -Object уже заимствован? (тогда его актуализируем, а не заимствуем)
 function Test-SubBorrowed($pi) {
-	if (-not (Test-ObjectBorrowed $pi.TypeName $pi.ObjName)) { return $false }
+	if (-not (Test-ObjectAdopted $pi.TypeName $pi.ObjName)) { return $false }
 	$objFile = Join-Path (Join-Path $extDir $pi.DirName) "$($pi.ObjName).xml"
 	$text = [System.IO.File]::ReadAllText($objFile)
 	$root = Get-MdRoot $text
-	$co = Get-XmlChild $text $root 'ChildObjects'
-	foreach ($c in (Get-XmlChildren $text $co)) {
-		if ($c.Local -cne $pi.SubKind -or (Get-MdElementName $text $c) -cne $pi.SubName) { continue }
-		if (-not $pi.ColName) { return $true }
-		foreach ($cc in (Get-XmlChildren $text (Get-XmlChild $text $c 'ChildObjects'))) {
-			if ($cc.Local -ceq 'Attribute' -and (Get-MdElementName $text $cc) -ceq $pi.ColName) { return $true }
-		}
-		return $false
-	}
-	return $false
+	$c = Get-ExtChildElement $text $root $pi.SubKind $pi.SubName
+	if (-not $c) { return $false }
+	if (-not (Test-ElementAdopted $text $c)) { return $false }
+	if (-not $pi.ColName) { return $true }
+	$cc = Get-ExtChildElement $text $c 'Attribute' $pi.ColName
+	return [bool]($cc -and (Test-ElementAdopted $text $cc))
 }
 
 # В заимствованной форме нет правок расширения: основная часть совпадает с BaseForm (так её и создаёт
@@ -5665,9 +5755,59 @@ function Test-FormUnedited([string]$formXml) {
 }
 
 function Test-FormBorrowed($pi) {
-	if ($pi.IsCommonForm) { return (Test-ObjectBorrowed $pi.TypeName $pi.ObjName) }
+	if ($pi.IsCommonForm) { return (Test-ObjectAdopted $pi.TypeName $pi.ObjName) }
 	$f = Join-Path (Join-Path (Join-Path (Join-Path $extDir $pi.DirName) $pi.ObjName) "Forms") "$($pi.FormName).xml"
-	return (Test-Path -LiteralPath $f)
+	return [bool]((Test-Path -LiteralPath $f) -and (Test-XmlFileAdopted $f))
+}
+
+# Явный запрос элемента, путь которого занят собственным (не Adopted) объектом/подобъектом/формой.
+function Get-OwnConflictLabel($pi) {
+	if ($pi.Error) { return $null }
+	if ($pi.IsNestedSubsystem) {
+		$prefix = @()
+		foreach ($h in @($pi.Hierarchy)) {
+			$prefix += $h
+			$extFile = Get-SubsystemRelPath $extDir $prefix
+			if (Test-Path -LiteralPath $extFile) {
+				$t = [System.IO.File]::ReadAllText($extFile)
+				$r = Get-MdRoot $t
+				if (-not $r -or -not (Test-ElementAdopted $t $r)) {
+					return ('Subsystem.' + ($prefix -join '.Subsystem.'))
+				}
+			}
+		}
+		return $null
+	}
+	$typeName = $pi.TypeName; $objName = $pi.ObjName
+	if ($pi.IsCommonForm) {
+		$formFile = Join-Path (Join-Path $extDir $pi.DirName) "${objName}.xml"
+		if ((Test-Path -LiteralPath $formFile) -and -not (Test-XmlFileAdopted $formFile)) { return "$typeName.$objName" }
+		return $null
+	}
+	if ($pi.SubKind) {
+		if (-not (Test-ObjectExists $typeName $objName)) { return $null }
+		if (-not (Test-ObjectAdopted $typeName $objName)) { return "$typeName.$objName (parent object)" }
+		$objFile = Join-Path (Join-Path $extDir $pi.DirName) "${objName}.xml"
+		$text = [System.IO.File]::ReadAllText($objFile)
+		$root = Get-MdRoot $text
+		$sub = Get-ExtChildElement $text $root $pi.SubKind $pi.SubName
+		if ($sub) {
+			if (-not (Test-ElementAdopted $text $sub)) { return "$typeName.$objName.$($pi.SubKind).$($pi.SubName)" }
+			if ($pi.ColName) {
+				$col = Get-ExtChildElement $text $sub 'Attribute' $pi.ColName
+				if ($col -and -not (Test-ElementAdopted $text $col)) { return "$typeName.$objName.$($pi.SubKind).$($pi.SubName).Attribute.$($pi.ColName)" }
+			}
+		}
+		return $null
+	}
+	if ($pi.FormName) {
+		if ((Test-ObjectExists $typeName $objName) -and -not (Test-ObjectAdopted $typeName $objName)) { return "$typeName.$objName (parent object)" }
+		$formFile = Join-Path (Join-Path (Join-Path (Join-Path $extDir $pi.DirName) $objName) "Forms") "$($pi.FormName).xml"
+		if ((Test-Path -LiteralPath $formFile) -and -not (Test-XmlFileAdopted $formFile)) { return "$typeName.$objName.Form.$($pi.FormName)" }
+		return $null
+	}
+	if ((Test-ObjectExists $typeName $objName) -and -not (Test-ObjectAdopted $typeName $objName)) { return "$typeName.$objName" }
+	return $null
 }
 
 # С -BorrowMainAttribute реквизиты берутся у объекта из типа основного реквизита формы. Если это не
@@ -5701,6 +5841,14 @@ if ($BorrowMainAttribute) {
 $script:subObjectSources = @{}
 # Элементы, названные именем источника, но заимствованные под прежним, — к имени расширения
 $items = @($items | ForEach-Object { Resolve-ItemByLink $_ })
+# Явный запрос на путь, занятый собственным (не Adopted) объектом/подобъектом/формой — отказ до записи.
+# В режиме -Check это отчёт: собственный объект попадёт в [NOT BORROWED].
+if (-not $Check) {
+	foreach ($item in $items) {
+		$conflict = Get-OwnConflictLabel (Split-BorrowItem $item)
+		if ($conflict) { Fail-OwnObjectConflict $conflict }
+	}
+}
 foreach ($item in $items) {
 	$pi = Split-BorrowItem $item
 	if ($pi.Error) {
@@ -5749,7 +5897,7 @@ if ($Check) {
 		}
 		if ($pi.SubKind) { $borrowed = Test-SubBorrowed $pi }
 		elseif ($pi.FormName) { $borrowed = Test-FormBorrowed $pi }
-		else { $borrowed = Test-ObjectBorrowed $pi.TypeName $pi.ObjName }
+		else { $borrowed = Test-ObjectAdopted $pi.TypeName $pi.ObjName }
 		if (-not $borrowed) {
 			$nb = New-ActRow $item
 			$nb.Status = 'NOT BORROWED'
@@ -5927,7 +6075,7 @@ foreach ($item in $items) {
 				Borrow-FormConstants $cfSrcFormXmlPath $cfOwner.MainName
 			} else {
 				Borrow-ObjectShell $cfOwner.TypeName $cfOwner.ObjName
-				if (Test-ObjectBorrowed $cfOwner.TypeName $cfOwner.ObjName) {
+				if (Test-ObjectAdopted $cfOwner.TypeName $cfOwner.ObjName) {
 					Borrow-MainAttribute $cfOwner.TypeName $cfOwner.ObjName $null $BorrowMainAttribute $cfSrcFormXmlPath
 				}
 			}
@@ -5947,7 +6095,7 @@ foreach ($item in $items) {
 			} else {
 				Info "  Основной реквизит формы — $($maObj.TypeName).$($maObj.ObjName): реквизиты заимствуются у него"
 				Borrow-ObjectShell $maObj.TypeName $maObj.ObjName
-				if (Test-ObjectBorrowed $maObj.TypeName $maObj.ObjName) {
+				if (Test-ObjectAdopted $maObj.TypeName $maObj.ObjName) {
 					Borrow-MainAttribute $maObj.TypeName $maObj.ObjName $null $BorrowMainAttribute $srcFormXmlPath
 				}
 			}
@@ -5961,12 +6109,15 @@ foreach ($item in $items) {
 		# тот же uuid. Собственные реквизиты и модули не переиздаются. Повторный -Object или -Module
 		# дописывает модуль; если источник не изменился, XML остаётся байт-в-байт.
 		$src = $null
-		$isNew = -not (Test-ObjectBorrowed $typeName $objName)
-		if (-not $isNew) {
+		$isNew = $false
+		if (Test-ObjectAdopted $typeName $objName) {
 			Info "Actualizing ${typeName}.${objName}..."
 			$objName = Actualize-BorrowedObject $typeName $objName @{ Kind = 'Object' }
 			$targetFile = Join-Path $targetDir "${objName}.xml"
+		} elseif (Test-ObjectExists $typeName $objName) {
+			Fail-OwnObjectConflict "$typeName.$objName"
 		} else {
+			$isNew = $true
 			Info "Borrowing ${typeName}.${objName}..."
 
 			$src = Read-SourceObject $typeName $objName
@@ -6028,7 +6179,7 @@ foreach ($sw in $script:swapPending.ToArray()) {
 foreach ($dl in $script:dynListForms) {
 	if ($dl.MainTable -match '^(\w+)\.(\w+)(?:\.\w+)*$' -and $childTypeDirMap.ContainsKey($Matches[1])) {
 		$mtKind = $Matches[1]; $mtName = $Matches[2]
-		if (-not (Test-ObjectBorrowed $mtKind $mtName)) {
+		if (-not (Test-ObjectExists $mtKind $mtName)) {
 			Info "Основная таблица динамического списка ${mtKind}.${mtName} — в расширение оболочкой"
 			Borrow-ObjectShell $mtKind $mtName
 		}
@@ -6051,7 +6202,7 @@ while ($true) {
 		foreach ($om in [regex]::Matches($shellText, '<xr:Item[^>]*>(\w+)\.(\w+)</xr:Item>')) {
 			$oType = $om.Groups[1].Value; $oName = $om.Groups[2].Value
 			if (-not $childTypeDirMap.ContainsKey($oType)) { continue }
-			if (Test-ObjectBorrowed $oType $oName) { continue }
+			if (Test-ObjectExists $oType $oName) { continue }
 			if ($newOwners | Where-Object { $_.T -eq $oType -and $_.N -eq $oName }) { continue }
 			$newOwners += @{ T = $oType; N = $oName }
 		}

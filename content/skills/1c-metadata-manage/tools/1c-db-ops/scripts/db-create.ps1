@@ -1,4 +1,4 @@
-﻿# db-create v1.25 — Create 1C information base
+﻿# db-create v1.28 — Create 1C information base
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -29,10 +29,10 @@
     Путь к файлу шаблона (.cf или .dt)
 
 .PARAMETER AddToList
-    Добавить в список баз 1С
+    Добавить в список баз 1С (только 1cv8)
 
 .PARAMETER ListName
-    Имя базы в списке
+    Имя базы в списке (только 1cv8; подразумевает -AddToList)
 
 .PARAMETER AdditionalV8Arguments
     Дополнительные аргументы запуска 1cv8.exe (например /UseHwLicenses+)
@@ -740,12 +740,15 @@ $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_create_$(Get-Random)"
 try {
     if ($engine -eq "ibcmd") {
         # --- ibcmd branch (file infobase only) ---
+        if ($AddToList -or $ListName) {
+            Write-Host "[WARN] -AddToList/-ListName are not supported by ibcmd — the base will not be added to the 1C base list." -ForegroundColor Yellow
+        }
         $arguments = @("infobase", "create", "--db-path=$InfoBasePath", "--create-database")
         if ($UseTemplate) {
             if ([System.IO.Path]::GetExtension($UseTemplate) -ieq ".dt") {
                 $arguments += "--restore=$UseTemplate"
             } else {
-                $arguments += "--load=$UseTemplate", "--apply"
+                $arguments += "--load=$UseTemplate", "--apply", "--force"
             }
         }
         $arguments += "--data=$tempDir"
@@ -785,7 +788,7 @@ try {
     }
 
     # --- Add to list ---
-    if ($AddToList) {
+    if ($AddToList -or $ListName) {
         if ($ListName) {
             $arguments += "/AddToList", (ConvertTo-QuotedText $ListName)
         } else {

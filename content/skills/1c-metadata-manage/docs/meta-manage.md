@@ -296,6 +296,8 @@ Batch via `;;` in all operations. Detailed syntax in linked reference files.
 
 Positional insert: `"Склад: CatalogRef.Склады >> after Организация"`.
 
+**Borrowed (adopted) types — `type+=`.** A borrowed attribute, tabular-section attribute or object `Type` inherits its type from the main configuration. Add your own types with `type+=` (JSON `"type+"`, a string or an array) and list only the new ones: `"Валюта: type+=CatalogRef.НовыеВалюты"`. `meta-edit` writes `MultiState` + `xr:ExtendedProperty` + `xr:ExtendValue` itself; a repeated call skips types already added. `type=` on a borrowed element is refused with a hint. Borrow the referenced objects into the extension with `cfe-borrow` first ([cfe-manage.md](cfe-manage.md)); the sources must be format 2.19+. Details — [child-operations.md](../tools/1c-meta-edit/child-operations.md).
+
 ### Object Properties — [properties-reference.md](../tools/1c-meta-edit/properties-reference.md)
 
 | Operation | Value Format | Example |
