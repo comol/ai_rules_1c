@@ -148,7 +148,7 @@ opencode plugin marketplace install 1c-rules
 - **MiMo Code** (`mimocode`; `.mimocode/rules-1c/`, `.mimocode/agents/`, `.mimocode/commands/`, `.mimocode/skills/`; MCP — корневой `mimocode.json`, ключ `mcp`)
 - **Pi** (`pi`; `.pi/rules-1c/`, `.pi/prompts/` для команд, `.pi/skills/`; без субагентов и без MCP — у Pi нет встроенного MCP)
 - **GitHub Copilot** (`copilot`; `.github/rules-1c/`, `.github/agents/*.agent.md`, `.github/prompts/*.prompt.md`, `.github/skills/`, entry stub `.github/copilot-instructions.md`, MCP в `.vscode/mcp.json` под `servers`)
-- **Windsurf** (`windsurf`; `.windsurf/rules-1c/`, `.windsurf/workflows/`, `.windsurf/skills/`; MCP глобальный)
+- **Windsurf** (`windsurf`; `.windsurf/rules-1c/`, `.windsurf/workflows/`, `.windsurf/skills/`; MCP глобальный; команды длиннее лимита workflow в 12 000 символов ставятся короткой обёрткой, полный текст — в `.windsurf/commands-1c/`)
 - **Roo Code** (`roocode`; `.roo/rules-1c/`, `.roo/commands/`, `.roo/skills/`, MCP в `.roo/mcp.json` под `mcpServers`)
 - **Gemini CLI** (`gemini`; `.gemini/rules-1c/`, `.gemini/skills/`, entry stub `GEMINI.md`, MCP в `.gemini/settings.json` под `mcpServers` с `httpUrl`)
 - **Kiro** (`kiro`; `.kiro/rules-1c/`, `.kiro/skills/`, MCP в `.kiro/settings/mcp.json` под `mcpServers`)

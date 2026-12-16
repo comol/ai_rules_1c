@@ -152,6 +152,49 @@ try {
     }
     Pass 'pack commands, rule and skills placed per adapter and removed'
 
+    # 5. Windsurf / Devin Desktop caps a workflow file at 12000 characters
+    # (adapters/windsurf.yaml `commands.maxChars`). A longer command becomes a
+    # stub workflow pointing to its full text in `.windsurf/commands-1c/`.
+    $longCmd = Join-Path $SourceRoot 'content/commands/longprobe.md'
+    $longText = "---`ndescription: Long fixture command`nargumentHint: input`n---`n# Long probe`n" + (('Step text line for the long probe.' + "`n") * 400)
+    Write-Fixture $longCmd $longText
+    $ws = Join-Path $Work 'windsurf'
+    [void][IO.Directory]::CreateDirectory($ws)
+    $null = Invoke-Installer $ws @('init', '-Tools', 'windsurf,roocode')
+    $wsStubPath = Join-Path $ws '.windsurf/workflows/longprobe.md'
+    $wsFullPath = Join-Path $ws '.windsurf/commands-1c/longprobe.md'
+    foreach ($wf in Get-ChildItem -LiteralPath (Join-Path $ws '.windsurf/workflows') -Filter *.md) {
+        $len = [IO.File]::ReadAllText($wf.FullName).Length
+        Assert-True ($len -le 12000) "Windsurf workflow $($wf.Name) has $len characters, over the 12000 limit"
+    }
+    $stub = [IO.File]::ReadAllText($wsStubPath)
+    Assert-True ($stub -match '(?m)^description:.*Long fixture command') 'long workflow stub lost its description'
+    Assert-True ($stub.Contains('.windsurf/commands-1c/longprobe.md')) 'long workflow stub does not point to the full text'
+    $fullText = [IO.File]::ReadAllText($wsFullPath)
+    Assert-True ($fullText.Length -gt 12000 -and $fullText.Contains('# Long probe') -and $fullText -notmatch '(?m)^argumentHint:') 'full text of the long command is missing or not transformed'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $ws '.windsurf/commands-1c/probe.md'))) 'a short command got a full-text copy'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $ws '.roo/commands/longprobe.md')).Contains('Step text line')) 'the Windsurf limit leaked into another adapter'
+    $wsManifest = Get-Content -LiteralPath (Join-Path $ws '.ai-rules.json') -Raw | ConvertFrom-Json
+    Assert-True ($null -ne $wsManifest.files.'.windsurf/commands-1c/longprobe.md') 'full-text copy is not tracked in the manifest'
+
+    $null = Invoke-Installer $ws @('update')
+    $wsManifest = Get-Content -LiteralPath (Join-Path $ws '.ai-rules.json') -Raw | ConvertFrom-Json
+    Assert-True ((Test-Path -LiteralPath $wsFullPath) -and -not $wsManifest.files.'.windsurf/workflows/longprobe.md'.userModified -and
+        -not $wsManifest.files.'.windsurf/commands-1c/longprobe.md'.userModified) 'update broke the stub or the full-text copy'
+
+    Write-Fixture $longCmd "---`ndescription: Long fixture command`n---`n# Long probe, now short"
+    $null = Invoke-Installer $ws @('update')
+    Assert-True (-not (Test-Path -LiteralPath $wsFullPath)) 'update left a stale full-text copy'
+    Assert-True ([IO.File]::ReadAllText($wsStubPath).Contains('now short')) 'a command back under the limit is still a stub'
+
+    Write-Fixture $longCmd $longText
+    $null = Invoke-Installer $ws @('update')
+    Assert-True (Test-Path -LiteralPath $wsFullPath) 'a command over the limit again got no full-text copy'
+    $null = Invoke-Installer $ws @('remove', 'windsurf')
+    Assert-True (-not (Test-Path -LiteralPath $wsFullPath) -and -not (Test-Path -LiteralPath $wsStubPath)) 'remove windsurf left the stub or the full-text copy'
+    Remove-Item -LiteralPath $longCmd -Force
+    Pass 'Windsurf workflows stay within 12000 characters; a longer command is a stub plus full text'
+
     Write-Host "Passed: $script:Passed"
 }
 finally {

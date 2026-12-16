@@ -7,7 +7,9 @@
 #   - Root `AGENTS.md` as always-on entry point.
 #   - On-demand rules under `.windsurf/rules-1c/` (deliberately NOT `.windsurf/rules/`,
 #     which Windsurf auto-loads eagerly).
-#   - Workflows / slash commands under `.windsurf/workflows/{name}.md`.
+#   - Workflows / slash commands under `.windsurf/workflows/{name}.md`; a command
+#     over the 12000-character workflow limit is a stub there, full text in
+#     `.windsurf/commands-1c/{name}.md`.
 #   - Skills under `.windsurf/skills/{name}/` (Agent Skills standard).
 #   - MCP in Windsurf is user-global (~/.codeium/windsurf/mcp_config.json), so `mcp` is omitted.
 
@@ -26,6 +28,12 @@ rules:
 
 commands:
   copyTo: ".windsurf/workflows/{name}.md"
+  # Workflow files are limited to 12000 characters each
+  # (https://docs.devin.ai/desktop/cascade/workflows, checked 2026-12-16).
+  # A longer command keeps its `/name` workflow as a short stub that points
+  # to the full text under `fullTextTo` (not auto-loaded by the client).
+  maxChars: 12000
+  fullTextTo: ".windsurf/commands-1c/{name}.md"
   frontmatter:
     keep: [description]
     drop: [argumentHint, allowedTools]

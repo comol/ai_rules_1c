@@ -2376,7 +2376,13 @@ function Invoke-PlaceCommandFile {
         [string]$Mode,
         [System.Collections.IDictionary]$Manifest,
         [string]$Tool,
-        [hashtable]$Layouts
+        [hashtable]$Layouts,
+        # `commands.maxChars` / `commands.fullTextTo`: a client that caps a
+        # command file (Windsurf / Devin Desktop workflows, 12 000 characters)
+        # gets a longer command as a short stub; the full text goes to
+        # `fullTextTo`, outside the client's auto-discovered folders.
+        [int]$MaxChars = 0,
+        [string]$FullTextTpl = ''
     )
     $parts = Split-FrontmatterAndBody (Read-TextFile $SourcePath)
     $name = [System.IO.Path]::GetFileNameWithoutExtension($SourcePath)
@@ -2399,6 +2405,33 @@ function Invoke-PlaceCommandFile {
         return
     }
     $targetRaw = Resolve-CopyToPath $CopyTpl $name
+    if ($MaxChars -gt 0 -and $FullTextTpl -and $Mode -eq 'transform') {
+        $fullRel = (Resolve-CopyToPath $FullTextTpl $name).Replace('\', '/')
+        $rendered = Format-TransformedArtifact -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+            -FrontmatterOps $FmOps -Layouts $Layouts
+        if ($rendered.Length -gt $MaxChars) {
+            Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+                -TargetRel $fullRel -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
+                -FrontmatterOps $FmOps -Mode $Mode `
+                -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+            $stubBody = "# /$name`n`n" +
+                "The full text of this workflow is longer than the client's $MaxChars-character workflow limit, so it is installed as ``$fullRel``.`n`n" +
+                "Read ``$fullRel`` in full now and follow it exactly as the ``/$name`` workflow, applying the arguments the user gave with ``/$name``.`n"
+            $stub = Format-TransformedArtifact -SourceFm $parts.Frontmatter -SourceBody $stubBody `
+                -FrontmatterOps $FmOps -Layouts $Layouts
+            Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
+                -TargetRel $targetRaw -SourceBody $stub -Mode 'generated' `
+                -Manifest $Manifest -ContentSource $ContentSource -OwnerTool $Tool -Layouts $Layouts
+            return
+        }
+        # Back under the limit: drop our full-text copy of an earlier install.
+        $fullEntry = if ($Manifest.files.Contains($fullRel)) { $Manifest.files[$fullRel] } else { $null }
+        if (($fullEntry -or $script:PreviousFiles.Contains($fullRel)) -and -not ($fullEntry -and $fullEntry.userModified)) {
+            $fullAbs = Join-Path $Root $fullRel
+            if (Test-Path -LiteralPath $fullAbs) { Remove-Item -LiteralPath $fullAbs -Force }
+            if ($fullEntry) { [void]$Manifest.files.Remove($fullRel) }
+        }
+    }
     Invoke-PlaceArtifactFile -Root $Root -SourcePath $SourcePath `
         -TargetRel $targetRaw -SourceFm $parts.Frontmatter -SourceBody $parts.Body `
         -FrontmatterOps $FmOps -Mode $Mode `
@@ -2640,15 +2673,8 @@ function Invoke-PlaceArtifactFile {
         Write-TextFile -Path $absTarget -Content $SourceBody
     }
     else {
-        $newFm = Invoke-FrontmatterOps -Source $SourceFm -Ops $FrontmatterOps
-        $fmText = Format-Frontmatter $newFm
-        if ($fmText) {
-            $full = $fmText + "`n" + $SourceBody
-        }
-        else {
-            $full = $SourceBody
-        }
-        $full = Convert-AgentsMdPaths -Text $full -Layouts $Layouts
+        $full = Format-TransformedArtifact -SourceFm $SourceFm -SourceBody $SourceBody `
+            -FrontmatterOps $FrontmatterOps -Layouts $Layouts
         Write-TextFile -Path $absTarget -Content $full
     }
     $hash = Get-FileSha256 $absTarget
@@ -2660,6 +2686,20 @@ function Invoke-PlaceArtifactFile {
     $owners = @(Merge-ManifestOwners -Entry $previousEntry -OwnerTool $OwnerTool)
     if ($owners.Count -gt 0) { $entry['owners'] = $owners }
     $Manifest.files[$TargetRel] = $entry
+}
+
+# Text of an artefact placed in the default `transform` mode: adapter
+# frontmatter operations, then source paths rewritten to installed ones.
+function Format-TransformedArtifact {
+    param(
+        [System.Collections.IDictionary]$SourceFm,
+        [string]$SourceBody,
+        $FrontmatterOps,
+        [System.Collections.IDictionary]$Layouts
+    )
+    $fmText = Format-Frontmatter (Invoke-FrontmatterOps -Source $SourceFm -Ops $FrontmatterOps)
+    $full = if ($fmText) { $fmText + "`n" + $SourceBody } else { $SourceBody }
+    return (Convert-AgentsMdPaths -Text $full -Layouts $Layouts)
 }
 
 function Invoke-PlaceSkill {
@@ -3041,7 +3081,8 @@ function Invoke-PlacePhase {
             foreach ($f in Get-ChildItem -File (Join-Path $SourceRoot 'content/commands') -Filter *.md) {
                 Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $f.FullName `
                     -ContentSource ("content/commands/" + $f.Name) -CopyTpl $copyTpl -FmOps $fmOps -Mode $mode `
-                    -Manifest $Manifest -Tool $tool -Layouts $layouts
+                    -Manifest $Manifest -Tool $tool -Layouts $layouts `
+                    -MaxChars ([int]$adapter.commands.maxChars) -FullTextTpl ([string]$adapter.commands.fullTextTo)
             }
         }
 
@@ -3225,7 +3266,8 @@ function Invoke-PlacePacks {
                     $srcKey = ('content/packs/' + $packId + '/' + ($relCmd -replace '\\', '/'))
                     Invoke-PlaceCommandFile -Root $Root -SourceRoot $SourceRoot -SourcePath $srcFile `
                         -ContentSource $srcKey -CopyTpl $adapter.commands.copyTo -FmOps $adapter.commands.frontmatter `
-                        -Mode $cmdMode -Manifest $Manifest -Tool $tool -Layouts $Layouts
+                        -Mode $cmdMode -Manifest $Manifest -Tool $tool -Layouts $Layouts `
+                        -MaxChars ([int]$adapter.commands.maxChars) -FullTextTpl ([string]$adapter.commands.fullTextTo)
                 }
             }
 
