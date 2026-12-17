@@ -14,7 +14,13 @@
         legacy `ownerTool` field), untracked copies left in its folder, a tool
         placed from another version, copies of one source with different
         `sourceHash` and a non-sha version; `remove -Tool` drops such a
-        leftover tool.
+        leftover tool;
+      - untracked copies are matched by name inside the adapter folder (a
+        user file under `.cursor/skills/` is not a copy of a rule named
+        `skills`), with the adapters next to install.ps1 when the recorded
+        source is gone;
+      - `remove -Tool` honours the legacy `ownerTool` in the shared
+        `.claude/skills/` folder of Claude Code and OpenCode (COM-9998).
     No network, client executable or infobase is touched.
 #>
 [CmdletBinding()]
@@ -64,6 +70,8 @@ try {
     Write-Fixture (Join-Path $SourceRoot 'content/rules/probe.md') "---`ndescription: Fixture probe`nalwaysApply: false`ncategory: workflow`n---`n# Shipped probe"
     Write-Fixture (Join-Path $SourceRoot 'content/agents/probe.md') "---`nname: probe`ndescription: Fixture`ntools: [Read, Grep, Glob, MCP]`nisSubagent: true`n---`n# Shipped agent"
     Write-Fixture (Join-Path $SourceRoot 'content/commands/probe.md') "---`ndescription: Fixture`n---`n# Command"
+    # A source named like an adapter folder segment (`.cursor/skills/`).
+    Write-Fixture (Join-Path $SourceRoot 'content/commands/skills.md') "---`ndescription: Fixture`n---`n# Skills command"
     Write-Fixture (Join-Path $SourceRoot 'content/skills/probe/SKILL.md') "---`nname: probe`ndescription: Fixture`n---`n# Skill v1"
 
     $project = Join-Path $Work 'project'
@@ -147,11 +155,46 @@ try {
     foreach ($key in (Get-Keys $m '.cursor/')) { $m.files.PSObject.Properties.Remove($key) }
     $m.tools = @('dsh')
     $m.toolVersions.PSObject.Properties.Remove('cursor')
+    $m.source = Join-Path $Work 'moved-source'
     Save-Manifest $project $m
+    $userFile = Join-Path $project '.cursor/skills/my-own/notes.md'
+    Write-Fixture $userFile '# My notes'
     $out = Invoke-Installer $project @('doctor')
-    Assert-True ($out -match 'cursor is not in tools, but \d+ untracked file') "doctor must report untracked Cursor copies:`n$out"
+    Assert-True ($out -match 'cursor is not in tools, but \d+ untracked file') "doctor must report untracked Cursor copies (adapters next to install.ps1):`n$out"
     Assert-True ($out -notmatch 'OK .+every managed copy') "doctor must not report OK with untracked copies:`n$out"
-    Pass 'doctor reports untracked copies in the folder of a tool outside tools'
+    Pass 'doctor reports untracked copies in the folder of a tool outside tools, source gone'
+
+    Remove-Item -LiteralPath (Join-Path $project '.cursor') -Recurse -Force
+    Write-Fixture $userFile '# My notes'
+    $out = Invoke-Installer $project @('doctor')
+    Assert-True ($out -notmatch 'untracked file') "a user file under .cursor/skills/ is not a copy of the 'skills' command:`n$out"
+    Assert-True ($out -match 'Folder of a tool outside tools: cursor') "doctor must still name the Cursor folder:`n$out"
+    Pass 'doctor matches untracked copies inside the adapter folder only'
+
+    # ------------------------------------------------------------ legacy ownerTool in a shared folder
+    $shared = Join-Path $Work 'shared'
+    Write-Fixture (Join-Path $shared '.dev.env') "EXPORT_PATH=`nINFOBASE_PATH=`nUSE_EDT=false`nCODE_OWNER=user`n"
+    $null = Invoke-Installer $shared @('init', '-Tools', 'claude-code,opencode')
+    $m = Read-Manifest $shared
+    $sharedSkillKey = '.claude/skills/probe/SKILL.md'
+    $sharedSkill = Join-Path $shared $sharedSkillKey
+    Assert-True ((@($m.tools) -join ',') -eq 'claude-code,opencode') "init -Tools claude-code,opencode: tools = $(@($m.tools) -join ',')"
+    Assert-True ((@($m.files.$sharedSkillKey.owners) -join ',') -eq 'claude-code,opencode') "shared skill owners = $(@($m.files.$sharedSkillKey.owners) -join ',')"
+    $legacy = Get-Keys $m '.claude/skills/'
+    foreach ($key in $legacy) {
+        $entry = $m.files.$key
+        $entry.PSObject.Properties.Remove('owners')
+        $entry | Add-Member -NotePropertyName ownerTool -NotePropertyValue 'opencode'
+    }
+    Save-Manifest $shared $m
+    $null = Invoke-Installer $shared @('remove', '-Tool', 'claude-code')
+    $m = Read-Manifest $shared
+    Assert-True ((Test-Path -LiteralPath $sharedSkill) -and $m.files.$sharedSkillKey) 'remove -Tool claude-code deleted a skill the legacy ownerTool gives to OpenCode'
+    Assert-True ((Get-Keys $m '.claude/skills/').Count -eq $legacy.Count) "remove -Tool claude-code dropped shared skill entries: $((Get-Keys $m '.claude/skills/').Count) of $($legacy.Count)"
+    $null = Invoke-Installer $shared @('remove', '-Tool', 'opencode')
+    Assert-True (-not (Test-Path -LiteralPath $sharedSkill)) 'remove -Tool opencode left its skill in .claude/skills/ (legacy ownerTool)'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $shared '.ai-rules.json'))) 'removing the last tool must delete the manifest'
+    Pass 'remove -Tool honours the legacy ownerTool in the shared .claude/skills/ folder'
 
     Write-Host "PASS: $script:Passed installer re-init checks"
 }

@@ -7033,8 +7033,7 @@ function Invoke-Remove {
         foreach ($rel in @($manifest.files.Keys)) {
             $entry = $manifest.files[$rel]
             if ($entry -is [System.Collections.IDictionary] -and
-                $entry.Contains('owners') -and
-                $ScopeTool -in @($entry['owners'])) {
+                $ScopeTool -in @(Merge-ManifestOwners -Entry $entry -OwnerTool '')) {
                 $toRemove += $rel
                 continue
             }
@@ -7047,8 +7046,9 @@ function Invoke-Remove {
         $removedCount = 0
         foreach ($rel in $toRemove) {
             $entry = $manifest.files[$rel]
-            if ($entry -is [System.Collections.IDictionary] -and $entry.Contains('owners')) {
-                $owners = @($entry['owners'])
+            # `owners`, or the legacy singular `ownerTool` of older manifests.
+            $owners = if ($entry -is [System.Collections.IDictionary]) { @(Merge-ManifestOwners -Entry $entry -OwnerTool '') } else { @() }
+            if ($owners.Count -gt 0) {
                 if ($ScopeTool -notin $owners) {
                     # The path is under this tool's directory but belongs to a
                     # different active tool (for example OpenCode skills stored
@@ -7058,6 +7058,7 @@ function Invoke-Remove {
                 $remainingOwners = @($owners | Where-Object { $_ -ne $ScopeTool })
                 if ($remainingOwners.Count -gt 0) {
                     $entry['owners'] = $remainingOwners
+                    if ($entry.Contains('ownerTool')) { $entry.Remove('ownerTool') }
                     continue
                 }
             }
@@ -7244,21 +7245,30 @@ function Test-ManifestAdapterConsistency {
             if ($src -notmatch '^content/(rules|agents|commands|skills|packs)/') { continue }
             $names[[IO.Path]::GetFileNameWithoutExtension($src.Split('/')[-1])] = $true
         }
-        $sourceRoot = [string]$Manifest.source
+        # Adapters from the recorded source, else from the folder of this
+        # installer when that source is gone (a temp download, a moved clone).
         $folderAdapters = $null
-        if ($sourceRoot -and (Test-Path -LiteralPath (Join-Path $sourceRoot 'adapters'))) {
-            try { $folderAdapters = Load-Adapters -SourceRoot $sourceRoot -Tools $folders } catch { $folderAdapters = $null }
+        foreach ($candidate in @([string]$Manifest.source, [string]$PSScriptRoot)) {
+            if (-not $candidate -or (Test-SourceIsUrl $candidate) -or
+                -not (Test-Path -LiteralPath (Join-Path $candidate 'adapters') -PathType Container)) { continue }
+            try { $folderAdapters = Load-Adapters -SourceRoot $candidate -Tools $folders; break } catch { $folderAdapters = $null }
         }
         foreach ($t in $folders) {
             $stale = 0
+            $seen = @{}
             if ($folderAdapters -and $folderAdapters[$t]) {
                 foreach ($d in @(Get-AdapterTargetDirs $folderAdapters[$t])) {
+                    if ([IO.Path]::IsPathRooted($d)) { continue }
                     $abs = Join-Path $Root $d
-                    if ([IO.Path]::IsPathRooted($d) -or -not (Test-Path -LiteralPath $abs -PathType Container)) { continue }
+                    if (-not (Test-Path -LiteralPath $abs -PathType Container)) { continue }
                     foreach ($f in @(Get-ChildItem -LiteralPath $abs -Recurse -File -ErrorAction SilentlyContinue)) {
                         $rel = (Get-InstallerRelativePath -BasePath $Root -ChildPath $f.FullName).Replace('\', '/')
-                        if ($Manifest.files.Contains($rel)) { continue }
-                        $own = @($rel.Split('/') | Where-Object { $names.ContainsKey([IO.Path]::GetFileNameWithoutExtension($_)) })
+                        if ($Manifest.files.Contains($rel) -or $seen.ContainsKey($rel)) { continue }
+                        $seen[$rel] = $true
+                        # Names are matched inside the adapter folder only, so
+                        # `.cursor/skills/...` never matches a rule named `skills`.
+                        $inDir = (Get-InstallerRelativePath -BasePath $abs -ChildPath $f.FullName).Replace('\', '/')
+                        $own = @($inDir.Split('/') | Where-Object { $names.ContainsKey([IO.Path]::GetFileNameWithoutExtension($_)) })
                         if ($own.Count -gt 0) { $stale++ }
                     }
                 }
