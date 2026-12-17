@@ -52,6 +52,7 @@ $commits = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits?si
 
 3. Verdict:
    - `HeadMatches` is `True` (the installed sha is the GitHub `HEAD`) → **up to date**;
+   - `HeadMatches` is `False` with a sha `version` and `CommitsSince` = 0 → the rules came from an older archive or bundle after the last commit date → **update available**; suggest `/updaterules`;
    - more than zero commits → **update available**: show their count and 3–5 recent subjects (`$commits.commit.message` — the first line of each), then suggest `/updaterules`;
    - `version` = `local` or does not look like a sha → nothing to compare with; say so plainly and suggest `/updaterules` as the safe way to align;
    - GitHub is unreachable or answered `403` (anonymous request limit) → say exactly that; it is not "no updates".

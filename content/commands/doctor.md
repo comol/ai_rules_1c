@@ -30,6 +30,7 @@ After the table, list only actionable fixes. Secret values from `.dev.env` appea
 4. If `.ai-rules.json` exists, read it and verify:
    - the `tools` array contains the current tool ID. For DSH, look for `dsh`. Use the generic layout only for an explicit `other` installation;
    - no tool outside `tools` still owns `files` entries (`owners`) or a `toolVersions` key, and every `toolVersions` value equals `version`. Otherwise **WARN**: the copies of that tool are not refreshed by `update`; keep it with `install.ps1 add -Tool <id>` or drop it with `install.ps1 remove -Tool <id>`. `version` that is not a sha (`local`, `<tag>-N-g<sha>`) is a **WARN** too: `/checkupdates` cannot compare it;
+   - copies of one source in several tools carry the same `sourceHash` (the short hash of the source file they were placed from; `installedHash` differs by adapter transforms). A different stamp means one copy is stale or kept as edited → **WARN**, run `install.ps1 update`. Untracked files named after rule copies in the folder of a tool outside `tools` → **WARN**, same remedies as above;
    - every key in `files` points to an existing file relative to the project root;
    - the rules directory referenced by the installed `AGENTS.md` exists.
 5. If `.ai-rules.json` is missing:

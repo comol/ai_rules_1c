@@ -10,9 +10,11 @@
       - the next `update` refreshes the Cursor and the DSH copies alike;
       - `version` and `toolVersions` hold a plain sha: from `.ai-rules-release`
         without `.git`, from `git rev-parse HEAD` in a clone, `local` otherwise;
-      - `doctor` reports managed files of a tool outside `tools`, a tool placed
-        from another version and a non-sha version; `remove -Tool` drops such
-        a leftover tool.
+      - `doctor` reports managed files of a tool outside `tools` (also with the
+        legacy `ownerTool` field), untracked copies left in its folder, a tool
+        placed from another version, copies of one source with different
+        `sourceHash` and a non-sha version; `remove -Tool` drops such a
+        leftover tool.
     No network, client executable or infobase is touched.
 #>
 [CmdletBinding()]
@@ -109,16 +111,27 @@ try {
     Assert-True ($out -match 'OK .+every managed copy') "doctor must be clean after update:`n$out"
     Pass 'cursor -> dsh -> update refreshes both copies and records the clone sha'
 
+    $cursorSkillKey = '.cursor/skills/probe/SKILL.md'
+    Assert-True ($m.files.$cursorSkillKey.sourceHash -and $m.files.$cursorSkillKey.sourceHash -eq $m.files.'.dsh/skills/probe/SKILL.md'.sourceHash) 'copies of one source must share sourceHash'
     # ------------------------------------------------------------ doctor on a manifest left by the old init
     $m.tools = @('dsh')
     $m.version = 'local'
     $m.toolVersions.dsh = 'deadbee'
+    $m.files.$cursorSkillKey.sourceHash = 'feedfacefeed'
+    foreach ($key in (Get-Keys $m '.cursor/')) {
+        $entry = $m.files.$key
+        if ($entry.PSObject.Properties.Name -contains 'owners') {
+            $entry.PSObject.Properties.Remove('owners')
+            $entry | Add-Member -NotePropertyName ownerTool -NotePropertyValue 'cursor'
+        }
+    }
     Save-Manifest $project $m
     $out = Invoke-Installer $project @('doctor')
-    Assert-True ($out -match 'cursor is not in tools, but \d+ managed file') "doctor must report Cursor files outside tools:`n$out"
+    Assert-True ($out -match 'cursor is not in tools, but \d+ managed file') "doctor must report Cursor files outside tools (ownerTool):`n$out"
     Assert-True ($out -match 'dsh copies were placed from deadbee') "doctor must report a tool placed from another version:`n$out"
     Assert-True ($out -match "Version 'local' is not a release sha") "doctor must report a non-sha version:`n$out"
-    Pass 'doctor reports copies outside tools, version drift and a non-sha version'
+    Assert-True ($out -match 'Copies of 1 source file\(s\) differ between adapters' -and $out -match 'content/skills/probe/SKILL\.md: .*feedfacefeed') "doctor must report copies of one source that differ:`n$out"
+    Pass 'doctor reports copies outside tools, version drift, cross-adapter drift and a non-sha version'
 
     # ------------------------------------------------------------ remove drops the leftover tool
     $null = Invoke-Installer $project @('remove', '-Tool', 'cursor')
@@ -126,7 +139,19 @@ try {
     Assert-True ((Get-Keys $m '.cursor/').Count -eq 0) 'remove -Tool cursor left Cursor entries'
     Assert-True (-not ($m.toolVersions.PSObject.Properties.Name -contains 'cursor')) 'remove -Tool cursor left toolVersions.cursor'
     Assert-True (-not (Test-Path -LiteralPath $cursorSkill)) 'remove -Tool cursor left the unchanged Cursor copy'
-    Pass 'remove -Tool drops a tool left outside tools'
+    Pass 'remove -Tool drops a tool left outside tools (legacy ownerTool)'
+
+    # ------------------------------------------------------------ untracked copies an old init + update dropped
+    $null = Invoke-Installer $project @('add', '-Tool', 'cursor')
+    $m = Read-Manifest $project
+    foreach ($key in (Get-Keys $m '.cursor/')) { $m.files.PSObject.Properties.Remove($key) }
+    $m.tools = @('dsh')
+    $m.toolVersions.PSObject.Properties.Remove('cursor')
+    Save-Manifest $project $m
+    $out = Invoke-Installer $project @('doctor')
+    Assert-True ($out -match 'cursor is not in tools, but \d+ untracked file') "doctor must report untracked Cursor copies:`n$out"
+    Assert-True ($out -notmatch 'OK .+every managed copy') "doctor must not report OK with untracked copies:`n$out"
+    Pass 'doctor reports untracked copies in the folder of a tool outside tools'
 
     Write-Host "PASS: $script:Passed installer re-init checks"
 }
