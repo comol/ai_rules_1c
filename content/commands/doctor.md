@@ -29,6 +29,7 @@ After the table, list only actionable fixes. Secret values from `.dev.env` appea
 3. Check that `USER-RULES.md` and `memory.md` exist at the project root. Check `LLM-RULES.md` too, but report a missing `LLM-RULES.md` as **WARN**, not FAIL — older installs predate it; it is placed by `install.ps1 update` or created by the first `/evolve` write.
 4. If `.ai-rules.json` exists, read it and verify:
    - the `tools` array contains the current tool ID. For DSH, look for `dsh`. Use the generic layout only for an explicit `other` installation;
+   - no tool outside `tools` still owns `files` entries (`owners`) or a `toolVersions` key, and every `toolVersions` value equals `version`. Otherwise **WARN**: the copies of that tool are not refreshed by `update`; keep it with `install.ps1 add -Tool <id>` or drop it with `install.ps1 remove -Tool <id>`. `version` that is not a sha (`local`, `<tag>-N-g<sha>`) is a **WARN** too: `/checkupdates` cannot compare it;
    - every key in `files` points to an existing file relative to the project root;
    - the rules directory referenced by the installed `AGENTS.md` exists.
 5. If `.ai-rules.json` is missing:

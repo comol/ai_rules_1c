@@ -157,6 +157,10 @@ jobs:
         shell: powershell
         run: .\tools\tests\installer-update-safety.ps1
 
+      - name: Installer re-init keeps installed tools
+        shell: powershell
+        run: .\tools\tests\installer-init-tools-merge.ps1
+
       - name: Preserve OpenCode configs (PowerShell 5.1)
         shell: powershell
         run: .\tools\tests\opencode-config-preservation.ps1

@@ -25,7 +25,7 @@ A verdict "an update exists" does not authorize `/updatemcp` or `/updaterules`: 
 
 The scripts below are **pure ASCII** (Windows PowerShell 5.1 reads a BOM-less `.ps1` as ANSI and mangles Cyrillic in literals), so the column labels are English; translate them yourself in the report to the user.
 
-1. Read `.ai-rules.json` at the project root: the fields `version` (the result of `git describe --tags --always` of the source at install time) and `updatedAt`. No file — the rules were not installed by this installer; say so and skip Part A.
+1. Read `.ai-rules.json` at the project root: the fields `version` (the release commit sha of the source at install time; installs before December 2026 may hold `git describe` output) and `updatedAt`. No file — the rules were not installed by this installer; say so and skip Part A.
 
 2. Ask GitHub for the current HEAD and the number of commits since the installation — without cloning:
 
@@ -45,12 +45,13 @@ $commits = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits?si
     Installed    = $manifest.version
     UpdatedAt    = $manifest.updatedAt
     Head         = $head.Substring(0, 7)
+    HeadMatches  = ($manifest.version -match '^[0-9a-f]{7,40}$') -and $head.StartsWith($manifest.version)
     CommitsSince = @($commits).Count
 } | Format-List
 ```
 
 3. Verdict:
-   - `version` matches the beginning of `HEAD`, no commits after it → **up to date**;
+   - `HeadMatches` is `True` (the installed sha is the GitHub `HEAD`) → **up to date**;
    - more than zero commits → **update available**: show their count and 3–5 recent subjects (`$commits.commit.message` — the first line of each), then suggest `/updaterules`;
    - `version` = `local` or does not look like a sha → nothing to compare with; say so plainly and suggest `/updaterules` as the safe way to align;
    - GitHub is unreachable or answered `403` (anonymous request limit) → say exactly that; it is not "no updates".
