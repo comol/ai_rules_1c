@@ -475,6 +475,44 @@ try {
     Assert-True ([IO.File]::ReadAllText((Join-Path $optOut '.dev.env')) -notmatch '(?m)^DANGEROUS_COMMANDS_HOOK=on') 'install without -DangerousCommandsHook turned the guard on'
     Pass 'noninteractive install requires explicit hook consent'
 
+    # doctor compares the handlers recorded in the manifest with each tool's config.
+    $script:DoctorRoot = Join-Path $Work 'doctor'
+    New-ProjectFixture $script:DoctorRoot
+    $settings = Join-Path $script:DoctorRoot '.claude/settings.json'
+    function Get-InstallerLog([string[]]$Arguments) {
+        Invoke-Installer $script:DoctorRoot $Arguments
+        return [IO.File]::ReadAllText((Get-ChildItem -LiteralPath $Work -Filter 'install-*.log' | Sort-Object LastWriteTimeUtc, Name | Select-Object -Last 1).FullName)
+    }
+    function Edit-Settings([scriptblock]$Change) {
+        $config = Read-Json $settings
+        & $Change $config
+        Write-Fixture $settings ($config | ConvertTo-Json -Depth 30)
+    }
+    function Get-ClaudeCommands([string]$Event) { return @((Read-Json $settings).hooks.$Event | ForEach-Object { $_.hooks } | ForEach-Object { $_.command }) }
+
+    $logs = @(Get-InstallerLog @('init', '-Tools', 'claude-code,codex,cursor,gemini,qwen,copilot', '-InstallHooks'))
+    $logs += Get-InstallerLog @('add', '-Tool', 'dsh')
+    Assert-True ((Get-InstallerLog @('doctor')) -match ' 21 recorded handler\(s\) registered') 'doctor does not confirm the handlers of a fresh install'
+    Edit-Settings { param($c) $c.hooks.PSObject.Properties.Remove('Stop'); $c.hooks.PostToolUse = @($c.hooks.PostToolUse) + @($c.hooks.PostToolUse) }
+    $before = [IO.File]::ReadAllText($settings)
+    $log = Get-InstallerLog @('doctor')
+    Assert-True ($log -match 'settings\.json: Stop has no handler with the recorded command') 'doctor missed a removed handler'
+    Assert-True ($log -match 'settings\.json: PostToolUse has the recorded command 2 times') 'doctor missed a duplicated handler'
+    Assert-True ($log -match 'Mismatches with the manifest: 2\b' -and $log -notmatch 'foreign-claude') 'doctor reported a foreign handler'
+    Assert-True ([IO.File]::ReadAllText($settings) -ceq $before) 'doctor changed the settings'
+    $logs += Get-InstallerLog @('update')
+    foreach ($event in @('PreToolUse', 'PostToolUse', 'Stop')) { Assert-True (@((Get-ClaudeCommands $event) -match 'agent-guard\.mjs').Count -eq 1) "update did not leave one $event handler" }
+    Assert-True (@(Get-ClaudeCommands 'PreToolUse') -contains 'node foreign-claude.js' -and (Read-Json $settings).theme -eq 'foreign') 'update lost foreign settings'
+    Assert-True ((Get-InstallerLog @('doctor')) -match ' 21 recorded handler') 'doctor still reports a mismatch after update'
+    foreach ($text in @('[]', '{"hooks":[1,"x"]}', '{"hooks":{"Stop":"x","PreToolUse":[null,{"hooks":[1]}]}}', '{"hooks": ')) {
+        Write-Fixture $settings $text
+        Assert-True ((Get-InstallerLog @('doctor')) -match 'WARN:   \.claude/settings\.json: ') "doctor is silent about $text"
+    }
+    Pass 'doctor reports recorded handlers missing from or duplicated in the config'
+
+    Assert-True (@($logs | Where-Object { $_ -cmatch '(?m)^(Checked|Ok|Skipped|Violations)\s' }).Count -eq 0) 'init, add or update prints an internal result table'
+    Pass 'init, add and update print no internal result tables'
+
     Write-Host "$script:Passed checks passed." -ForegroundColor Green
 }
 finally {

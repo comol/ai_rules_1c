@@ -5905,6 +5905,53 @@ function Remove-HookToolRegistration {
     if (@($hooks['tools']).Count -eq 0) { $hooks['enabled'] = $false }
 }
 
+function Get-HookEventCommands {
+    param($Config, [string]$Event, [string]$Tool)
+    if ($Config -isnot [System.Collections.IDictionary] -or $Config['hooks'] -isnot [System.Collections.IDictionary]) { return }
+    foreach ($item in @($Config['hooks'][$Event])) {
+        if ($item -isnot [System.Collections.IDictionary]) { continue }
+        $handlers = if ($Tool -in $script:FlatHookTools) { @($item) } else { @($item['hooks']) }
+        foreach ($handler in $handlers) {
+            if ($handler -isnot [System.Collections.IDictionary]) { continue }
+            if ($handler.Contains('command')) { [string]$handler['command'] } elseif ($handler.Contains('bash')) { [string]$handler['bash'] }
+        }
+    }
+}
+
+# Read-only, for doctor: each command recorded in the manifest (`hooks.configs`)
+# must be registered once per event in the tool's config file. Handlers the
+# installer did not record are foreign and are not reported.
+function Test-HookRegistration {
+    param(
+        [string]$Root,
+        [System.Collections.IDictionary]$Manifest
+    )
+    $result = @{ Checked = 0; Mismatches = @() }
+    if (-not $Manifest.Contains('hooks') -or -not $Manifest['hooks'] -or -not $Manifest['hooks']['configs']) { return $result }
+    $configs = $Manifest['hooks']['configs']
+    foreach ($tool in @($configs.Keys)) {
+        $rel = [string]$configs[$tool]['path']
+        $commands = @($configs[$tool]['commands'])
+        if (-not $rel -or $commands.Count -eq 0) { continue }
+        # The events come from the writer itself, run on an empty config.
+        $expected = [ordered]@{}
+        Add-HookCommandsToConfig -Config $expected -Tool $tool -Command ([string]$commands[0] -replace ' --event \S+$', '')
+        $events = @($expected['hooks'].Keys | Where-Object { @(Get-HookEventCommands -Config $expected -Event $_ -Tool $tool)[0] -in $commands })
+        $result.Checked += $events.Count
+        $path = Resolve-ManifestPath -Root $Root -Rel $rel
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { $result.Mismatches += "${rel}: file is missing, $($events.Count) recorded handler(s) not registered"; continue }
+        try { $config = Read-HookConfig -Path $path -Tool $tool }
+        catch { $result.Mismatches += "${rel}: invalid JSON, recorded handlers cannot be compared; fix it by hand first"; continue }
+        foreach ($event in $events) {
+            $command = @(Get-HookEventCommands -Config $expected -Event $event -Tool $tool)[0]
+            $count = @(Get-HookEventCommands -Config $config -Event $event -Tool $tool | Where-Object { $_ -eq $command }).Count
+            if ($count -eq 0) { $result.Mismatches += "${rel}: $event has no handler with the recorded command" }
+            elseif ($count -gt 1) { $result.Mismatches += "${rel}: $event has the recorded command $count times" }
+        }
+    }
+    return $result
+}
+
 function Invoke-HooksPhase {
     param(
         [string]$Root,
@@ -6398,10 +6445,10 @@ function Assert-OpenCodeAgentFrontmatter {
     param([string]$Root)
 
     $result = Test-OpenCodeAgentFrontmatter -Root $Root
-    if ($result.Skipped) { return $result }
+    if ($result.Skipped) { return }
     if ($result.Ok) {
         Write-Info "OpenCode agent frontmatter OK: $($result.Checked) file(s) under .opencode/agent(s)/"
-        return $result
+        return
     }
 
     Write-Err "OpenCode agent frontmatter INVALID — $($result.Violations.Count) file(s) still have a tools ARRAY:"
@@ -6488,10 +6535,10 @@ function Assert-AgentToolVocabulary {
     param([string]$Root)
 
     $result = Test-AgentToolVocabulary -Root $Root
-    if ($result.Skipped) { return $result }
+    if ($result.Skipped) { return }
     if ($result.Ok) {
         Write-Info "Agent tool vocabulary OK: $($result.Checked) installed agent file(s)"
-        return $result
+        return
     }
 
     Write-Err "Agent tool vocabulary INVALID — $($result.Violations.Count) file(s) kept an abstract tool name:"
@@ -7308,6 +7355,16 @@ function Invoke-Doctor {
     else {
         Write-Warn "Mismatches: $($verify.Mismatches.Count)"
         $verify.Mismatches | ForEach-Object { Write-Warn "  $_" }
+    }
+
+    Write-Section 'Agent hooks'
+    $hookCheck = Test-HookRegistration -Root $Root -Manifest $manifest
+    if ($hookCheck.Checked -eq 0) { Write-Info 'SKIP — no hooks recorded in the manifest.' }
+    elseif ($hookCheck.Mismatches.Count -eq 0) { Write-Info "OK — $($hookCheck.Checked) recorded handler(s) registered." }
+    else {
+        Write-Warn "Mismatches with the manifest: $($hookCheck.Mismatches.Count)"
+        $hookCheck.Mismatches | ForEach-Object { Write-Warn "  $_" }
+        Write-Warn '  install.ps1 update registers the recorded handlers again; an entry edited by hand stays next to them.'
     }
 
     Write-Section 'OpenCode agent frontmatter'
