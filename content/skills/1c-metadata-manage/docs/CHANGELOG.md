@@ -367,6 +367,15 @@ The PowerShell scripts under `tools/1c-db-ops/scripts/` were refreshed from [Nik
 
 ## epf-manage.md
 
+### Local fix `2026-12-18` — common pictures and the stub format version
+
+`stub-db-create` (header stays v1.23; upstream v1.24 has neither change):
+
+- **Common pictures named by forms.** A command or item picture `<xr:Ref>CommonPicture.<Name></xr:Ref>` is resolved by name while `Form.xml` is read — by the configuration loader for the check copy (`-EmbedSourceFile`) and by the external loader for the build itself. The stub had no common pictures, so a correct form failed with «Исключение XDTO произошло при чтении файла …Form.xml» (with the default checks the build stopped at «платформа не приняла исходники при подготовке проверки»; without `-InfoBasePath` the build failed too). The scan now collects those names and the stub gets an empty `CommonPicture` of each name.
+- **Stub format = source format.** The stub took `min(source version, 2.17)`; the check copy keeps the source version, so 2.18+ sources produced a mixed-version configuration. The stub now takes the source version (2.13–2.16 as before, 2.18+ no longer capped); `2.17` only when no version can be read. Compatibility mode is unchanged (`Version8_3_24` from 2.17 up).
+
+Measured with `epf-build` default checks, no infobase, a form with a `CommonPicture` command picture and a `CatalogRef` attribute: 2.20 on 8.3.27.2130 failed before the fix with the XDTO exception and builds after it; 2.16 and 2.17 on 8.3.27.2130 and 2.21 on 8.5.1.1522 build as well.
+
 ### Upstream review 2026-12-08 (6083b02) — nothing taken
 
 `epf-build` and `epf-dump` changed upstream only by the `secret://` password references and the `/@`-file encoding fix; neither is taken, see `db-manage.md` → "Upstream review 2026-12-08". `stub-db-create`, `epf-validate`, `epf-init` and `erf-init` did not change.

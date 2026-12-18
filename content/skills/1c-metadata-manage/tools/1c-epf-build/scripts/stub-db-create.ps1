@@ -3,7 +3,8 @@
 # Local (1c-rules): .dev.env PLATFORM_ARGS / IBCMD_ARGS before v8args / ibcmdargs; /ConfigurationRepositoryP
 #   is masked like /P; /DumpResult on the Designer launches (load, update); common forms named by
 #   DefaultForm / DefaultSettingsForm / DefaultVariantForm (CommonForm.X) get empty managed stubs
-#   (Local fix 2026-10-07).
+#   (Local fix 2026-10-07). Common pictures named by forms (CommonPicture.X) get empty stubs; the
+#   stub takes the format version of the sources (Local fix 2026-12-18).
 param(
 	[Parameter(Mandatory)]
 	[string]$SourceDir,
@@ -362,6 +363,15 @@ foreach ($f in $xmlFiles) {
 	foreach ($m in [regex]::Matches($content, $cfPattern)) {
 		if (-not $typeMap.ContainsKey("CommonForm")) { $typeMap["CommonForm"] = @{} }
 		$typeMap["CommonForm"][$m.Groups[1].Value] = $true
+	}
+
+	# Common pictures named by the forms (<xr:Ref>CommonPicture.Имя</xr:Ref> in a command or an item).
+	# Both loaders — the configuration one for the check copy and the external one for the build —
+	# resolve the name while reading Form.xml and answer «Исключение XDTO» without the object, so an
+	# empty common picture of the same name is enough.
+	foreach ($m in [regex]::Matches($content, '<xr:Ref>CommonPicture\.([A-Za-zЀ-ӿ\d_]+)</xr:Ref>')) {
+		if (-not $typeMap.ContainsKey("CommonPicture")) { $typeMap["CommonPicture"] = @{} }
+		$typeMap["CommonPicture"][$m.Groups[1].Value] = $true
 	}
 }
 
@@ -911,15 +921,16 @@ if ($needCfg) {
 		}
 	}
 
-	# Заглушке нужна САМАЯ НИЗКАЯ работающая версия, а не версия исходников: ограничение платформы
-	# одностороннее — она читает формат не новее себя. Отсюда min(версия исходников, 2.17): на 2.17+
-	# заглушка остаётся 2.17 (как было), а под исходники 2.13-2.16 опускается до их версии, иначе
-	# конфигурация не загрузится платформой, которая эти исходники и выгрузила («Неизвестная версия
-	# формата 2.17 загружаемого файла», замерено на 8.3.20).
+	# Версия заглушки — версия исходников. Платформа читает формат не новее себя, а исходники
+	# выгружены платформой, которая этот формат знает: под исходники 2.13-2.16 заглушка опускается до
+	# их версии (иначе «Неизвестная версия формата 2.17 загружаемого файла», замерено на 8.3.20), под
+	# 2.18+ поднимается до неё. Проверочная копия объекта переносится в заглушку с версией
+	# исходников, а смешанные версии внутри одной конфигурации платформа принимает не всегда (см.
+	# cf-validate, проверка 10). 2.17 — только когда версию прочитать не удалось.
 	#
 	$srcVersion = if ($srcRootVersion) { $srcRootVersion } elseif ($srcAnyVersion) { $srcAnyVersion } else { "2.17" }
 	$srcRank = Get-FormatRank $srcVersion
-	$stubFormatVersion = if ($srcRank -gt 0 -and $srcRank -lt (Get-FormatRank "2.17")) { $srcVersion } else { "2.17" }
+	$stubFormatVersion = if ($srcRank -gt 0) { $srcVersion } else { "2.17" }
 	# Режим совместимости заглушки — по той же логике. Платформа отказывается работать с
 	# конфигурацией, чей режим выше её самой («Для работы с конфигурацией необходима версия
 	# платформы не меньше, чем 8.3.24»), и тогда объекты заглушки в базу не попадают: загрузка
@@ -1011,6 +1022,7 @@ if ($needCfg) {
 		"CalculationRegister"          = @{tag="CalculationRegister";dir="CalculationRegisters"}
 		"DefinedType"                  = @{tag="DefinedType";dir="DefinedTypes"}
 		"CommonForm"                   = @{tag="CommonForm";dir="CommonForms"}
+		"CommonPicture"                = @{tag="CommonPicture";dir="CommonPictures"}
 	}
 
 	# StandardAttribute boilerplate
@@ -1826,10 +1838,19 @@ $stdAttrs			<Characteristics/>
 					$cfFormXml = "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`r`n<Form xmlns=`"http://v8.1c.ru/8.3/xcf/logform`" xmlns:v8=`"http://v8.1c.ru/8.1/data/core`" xmlns:xsi=`"http://www.w3.org/2001/XMLSchema-instance`" version=`"$stubFormatVersion`">`r`n`t<AutoCommandBar name=`"ФормаКоманднаяПанель`" id=`"-1`">`r`n`t`t<Autofill>true</Autofill>`r`n`t</AutoCommandBar>`r`n`t<ChildItems/>`r`n</Form>`r`n"
 					[System.IO.File]::WriteAllText((Join-Path $cfExtDir "Form.xml"), $cfFormXml, $enc)
 				}
+				"CommonPicture" {
+					$propsXml = @"
+			<Name>$objName</Name>
+			<Synonym/>
+			<Comment/>
+			<AvailabilityForChoice>false</AvailabilityForChoice>
+			<AvailabilityForAppearance>false</AvailabilityForAppearance>
+"@
+				}
 			}
 
 			$childObjLine = "`n`t`t<ChildObjects/>"
-		if ($metaType -eq "DefinedType" -or $metaType -eq "CommonForm") {
+		if ($metaType -eq "DefinedType" -or $metaType -eq "CommonForm" -or $metaType -eq "CommonPicture") {
 			$childObjLine = ""
 		} elseif ($metaType -eq "InformationRegister") {
 			# Check if we have actual column names from form scanning

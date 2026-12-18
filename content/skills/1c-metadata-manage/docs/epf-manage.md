@@ -165,7 +165,7 @@ The check runs through 1cv8 only: an `ibcmd` build takes the `1cv8.exe` next to 
 
 ### Reference Types
 
-If the processor/report uses configuration reference types (`CatalogRef.XXX`, `DocumentRef.XXX`), the stub infobase gets metadata stubs for them (catalogs, documents, registers with the record-set columns forms use, defined types…). The stub configuration takes its dump format from the sources (never newer than `2.17`) and the matching compatibility mode (`2.13` → `Version8_3_20` … `2.16` → `Version8_3_23`, otherwise `Version8_3_24`), so sources dumped by an older platform build on that platform. When the stubs cannot describe the configuration well enough, build against an infobase with the target configuration (`-InfoBasePath`).
+If the processor/report uses configuration reference types (`CatalogRef.XXX`, `DocumentRef.XXX`), the stub infobase gets metadata stubs for them (catalogs, documents, registers with the record-set columns forms use, defined types, common forms and the common pictures that forms name as `CommonPicture.<Name>`…). The stub configuration takes its dump format from the sources (`2.17` only when the version cannot be read) and the matching compatibility mode (`2.13` → `Version8_3_20` … `2.16` → `Version8_3_23`, otherwise `Version8_3_24`), so sources dumped by an older platform build on that platform. When the stubs cannot describe the configuration well enough, build against an infobase with the target configuration (`-InfoBasePath`).
 
 ### Common Forms
 
