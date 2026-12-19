@@ -323,6 +323,10 @@ Register-Case 'platform 8.5.4: -Format is not passed, Plain is refused before an
         $exe[$build] = Join-Path $bin '1cv8.exe'
         Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $exe[$build] -Force
     }
+    $relBin = Join-Path $proj '8.5.4.2072\bin'
+    New-Item -ItemType Directory -Path $relBin -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination (Join-Path $relBin '1cv8.exe') -Force
+    $exe['8.5.4.2072-rel'] = '8.5.4.2072\bin\1cv8.exe'
     $out = Join-Path $proj 'dump'
     $tools = @(
         @{ Script = $DumpXml; Args = @('-InfoBasePath', 'ib', '-ConfigDir', $out, '-Mode', 'Full') },
@@ -331,14 +335,14 @@ Register-Case 'platform 8.5.4: -Format is not passed, Plain is refused before an
     )
     foreach ($tool in $tools) {
         $name = Split-Path $tool.Script -Leaf
-        foreach ($build in @('8.5.4.2072', '8.10.1.5')) {
+        foreach ($build in @('8.5.4.2072', '8.5.4.2072-rel', '8.10.1.5')) {
             $run = Invoke-Tool $tool.Script ($tool.Args + @('-Format', 'Plain', '-V8Path', $exe[$build])) $proj
             Assert-Equal 1 $run.ExitCode "$name $build Plain exit code"
             Assert-Equal 0 $run.Launches.Count "$name $build Plain launches"
             Assert-True ($run.StdOut -match 'no Plain') "$name $build refusal text: $($run.StdOut)"
             Assert-True (-not (Test-Path -LiteralPath $out)) "$name $build refusal created the dump directory"
         }
-        foreach ($build in @('8.5.4.2072', '8.10.1.5')) {
+        foreach ($build in @('8.5.4.2072', '8.5.4.2072-rel', '8.10.1.5')) {
             $run = Invoke-Tool $tool.Script ($tool.Args + @('-V8Path', $exe[$build])) $proj @{ FAKE1C_DUMP_SAMPLE = '1' }
             Assert-Equal 0 $run.ExitCode "$name $build exit code (stdout: $($run.StdOut))"
             Assert-Equal 1 $run.Launches.Count "$name $build launches"

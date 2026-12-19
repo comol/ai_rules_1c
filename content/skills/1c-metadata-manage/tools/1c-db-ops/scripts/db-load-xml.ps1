@@ -1128,7 +1128,7 @@ function Invoke-UpdateRun {
 # with the flat format (1C release notes V8Update 8.5.4). The build is read from the platform path;
 # a path without a build number keeps the earlier behaviour.
 function Test-FormatKeyRemoved([string]$Exe) {
-    $builds = [regex]::Matches($Exe, '(?<=[\\/])\d+\.\d+\.\d+\.\d+(?=[\\/])')
+    $builds = [regex]::Matches($Exe, '(?<=^|[\\/])\d+\.\d+\.\d+\.\d+(?=[\\/])')
     if ($builds.Count -eq 0) { return $false }
     return ([version]$builds[$builds.Count - 1].Value) -ge ([version]'8.5.4')
 }
