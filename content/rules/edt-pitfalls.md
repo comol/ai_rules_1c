@@ -6,7 +6,7 @@ category: tooling
 
 # 1C:EDT Operational Pitfalls and Plugin Variants
 
-Load **only** when `USE_EDT=true` (or editing an MDO tree) and performing BSL/metadata writes, DB updates, exports, storage refreshes, or diagnosing EDT errors. Entry and routing: `content/rules/edt-workflow.md`.
+Load **only** when `USE_EDT=true` (or editing an MDO tree) and performing BSL/metadata writes, DB updates, exports, storage refreshes, or diagnosing EDT errors — or when `/update1cbase` sends you to §2 about a foreign Configurator lock. Entry and routing: `content/rules/edt-workflow.md`.
 
 ## 1. Safe BSL Writes (`write_module_source`)
 
@@ -16,9 +16,20 @@ Load **only** when `USE_EDT=true` (or editing an MDO tree) and performing BSL/me
 
 ## 2. Thick-Client Monopoly and `.cf` / `.cfe` Export
 
-- An open EDT workspace holds an active Configurator (`AgentMode`) lock on its attached file infobase. **Never** run raw `1cv8 DESIGNER` batch commands against that infobase — they block or hang waiting for the lock.
+- An open EDT workspace works with its attached file infobase through a service Configurator (`/AgentMode`) that can hold the lock. **Never** run raw `1cv8 DESIGNER` batch commands against that infobase — they block or hang waiting for the lock.
 - Run DB updates, `.cf`/`.cfe` exports, and extension admin exclusively through the EDT MCP server so EDT releases and reclaims its session cleanly.
 - **Export reads the infobase, not the workspace:** run `update_database` *before* exporting `.cf` / `.cfe`, otherwise the archive contains the pre-edit configuration.
+- **An `/AgentMode` process is not a user session.** EDT starts such a service Configurator itself (other tools can too). The agent takes its infobase on `connect-ib` and releases it on `disconnect-ib` while the process keeps running; `/Visible` only adds a window for quitting the agent. The process alone does not prove that the user opened the Configurator, that the infobase is free, or that a lock may be ignored. Before you report an open Configurator or stop work, check:
+  1. **Target** — is the process's infobase (`/F`, `/S`, `/IBName`) the one you are about to change? Extract only the PID, the `/AgentMode` flag and that switch; never print the full command line, it can carry a password. A process on another infobase is not an obstacle.
+  2. **Conflict** — did the permitted operation itself return a lock or exclusive-access error for that infobase? Do not launch a second Designer just to test it.
+
+| Configurator on the target infobase | What to do |
+|---|---|
+| Only `/AgentMode` | Service process: do not ask the user to close the Configurator. Continue through EDT (EDT-MCP, or the user in EDT). If EDT returns a lock error, report that error. |
+| Without `/AgentMode` and not started by you | Someone's session or job, usually the user's own Configurator: do not start the operation, report it and ask the user to close it. |
+| Both, or the mode or infobase cannot be read | Unresolved: state what is known and what is not, name no lock owner, and ask the user before the operation. |
+
+In all three cases leave the processes running and the lock in place.
 
 ## 3. Incremental `zip:///` Export and Metadata Traps
 
