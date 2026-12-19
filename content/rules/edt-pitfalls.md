@@ -25,7 +25,7 @@ Load **only** when `USE_EDT=true` (or editing an MDO tree) and performing BSL/me
 
 | Configurator on the target infobase | What to do |
 |---|---|
-| Only `/AgentMode` | Service process: do not ask the user to close the Configurator. Continue through EDT (EDT-MCP, or the user in EDT). If EDT returns a lock error, report that error. |
+| Only `/AgentMode` | Service process: do not ask the user to close the Configurator. With `USE_EDT=true`, continue through EDT (EDT-MCP, or the user in EDT); if EDT returns a lock error, report that error. Outside EDT mode, or when another tool started the agent, do not propose EDT: if the operation has already returned a lock error, report that error and the service process, and ask the user. |
 | Without `/AgentMode` and not started by you | Someone's session or job, usually the user's own Configurator: do not start the operation, report it and ask the user to close it. |
 | Both, or the mode or infobase cannot be read | Unresolved: state what is known and what is not, name no lock owner, and ask the user before the operation. |
 
