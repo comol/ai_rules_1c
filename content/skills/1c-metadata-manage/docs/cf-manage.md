@@ -15,7 +15,7 @@ Creates minimal configuration structure: `Configuration.xml`, `Languages/Рус�
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `CompatibilityMode` | `Version8_3_24` | Set it to the target platform (`Version8_3_27` for 8.3.27) unless the task needs an older mode. `DontUse` only warns: the platform stores it as `Version8_3_8` |
-| `FormatVersion` | `2.17` | Dump format, **not above** the target platform's: 8.3.20 — `2.13`, 8.3.23 — `2.16`, 8.3.24 — `2.17`, 8.3.25 — `2.18`, 8.3.26 — `2.19`, 8.3.27 — `2.20`, 8.5 — `2.21`. The mobile-capability list is the one measured on that platform (`2.13` is shorter than `2.17`; `2.14` / `2.15` use the `2.13` list). Outside 2.17–2.21 the scaffold is still written, with a warning; a non-numeric value is an error. `2.21` adds the 8.5 root properties and the `xmlns:pal` namespace |
+| `FormatVersion` | `2.17` | Dump format, **not above** the target platform's: 8.3.20 — `2.13`, 8.3.23 — `2.16`, 8.3.24 — `2.17`, 8.3.25 — `2.18`, 8.3.26 — `2.19`, 8.3.27 — `2.20`, 8.5.1 — `2.21`, 8.5.4 — `2.22` (it also loads `2.21`, the newest format checked here). The mobile-capability list is the one measured on that platform (`2.13` is shorter than `2.17`; `2.14` / `2.15` use the `2.13` list). Outside 2.17–2.21 the scaffold is still written, with a warning; a non-numeric value is an error. `2.21` adds the 8.5 root properties and the `xmlns:pal` namespace |
 
 ---
 

@@ -28,6 +28,7 @@ Curated list of projects with rules / skills for AI assistants targeting 1C deve
 - [cursor-1c-skills](https://github.com/Desko77/cursor-1c-skills) — Desko77
 - [edt1c-ai-template](https://github.com/vandalsvq/edt1c-ai-template) — vandalsvq / Alex Aniskov (MIT): source for managed-form interface modes and requirements mockups in `content/rules/forms-add.md` and the analyst handoff command `content/commands/analyst-doc.md` (notice: `content/skills/1c-platform-help/NOTICE.md`).
 - [form-ordinary](https://github.com/dreamadv81/form-ordinary) — dreamadv81 (MIT): vendored as `content/skills/form-ordinary/` at `a0f5294` (2026-11-16; notice: `content/skills/form-ordinary/NOTICE.md`), the primary route for ordinary forms (`Form.bin`, `form.frm`). Extended locally with read-only `tools/bindings_lint.py` (data-binding and BSL handler checks) and `tools/browser_preview.py` (interactive offline HTML preview). Its platform pictures belong to 1C and are not under MIT.
+- [onec-ops](https://github.com/guesto/onec-ops) — Guesto (MIT): CLI for 1C batch operations. `v1.2.0` documentation referenced for observed 8.5.4.2072 behaviour of Designer and `ibcmd` batch keys in `content/rules/platform-versions.md` (no code copied, no dependency).
 - [opencode_1c_rules](https://github.com/colVEEEN/opencode_1c_rules) — colVEEEN
 - [partial-load-config](https://github.com/Nikolay-Shirokov/partial-load-config) — Nikolay-Shirokov
 - [Pauk_1C](https://github.com/Mempemp/Pauk_1C) — Mempemp

@@ -463,7 +463,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `V8Path` | Platform path (`1cv8.exe`, `ibcmd.exe`, `bin`, or version install dir) | `.dev.env` `PLATFORM_PATH` → auto-detect |
 | `Extension` | Expected extension name; refuses if `.cfe` internal `<Name>` differs (unless `-Force`). On `1cv8`, omitting it for a fresh import auto-detects the name from `.cfe` via temporary slot `TempCfeImport`; pass explicitly when asserting a name or using `ibcmd` | existing `<Name>` or auto from `.cfe` |
 | `ConfigPath` | Base configuration XML sources passed to `cfe-validate.ps1` | `.dev.env` `EXPORT_PATH` when valid |
-| `Format` | XML dump format: `Hierarchical` or `Plain` | `Hierarchical` |
+| `Format` | XML dump format: `Hierarchical` or `Plain` (refused on platform 8.5.4+) | `Hierarchical` |
 | `DryRun` | Stage `.cfe`, check identity, print `Added` / `Modified` / `Removed` / `Unchanged` plan without writing | off |
 | `Force` | Allow replacing an extension whose `<Name>` or root `uuid` changed (still refuses overwriting a main configuration) | off |
 | `NoValidate` | Skip post-update `cfe-validate.ps1` check | off |

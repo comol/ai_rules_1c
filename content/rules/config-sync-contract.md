@@ -14,7 +14,7 @@ Before a transfer, establish the direction, target and scope from the task and c
 
 ## Export modes — `/DumpConfigToFiles`
 
-- **Full:** export into a new directory or deliberately refresh a full snapshot. `-Format Hierarchical` is the default; `Plain` must match the project's existing format.
+- **Full:** export into a new directory or deliberately refresh a full snapshot. `-Format Hierarchical` is the default; `Plain` must match the project's existing format. Platform 8.5.4 removed the key and the flat format: omit `-Format` there (`content/rules/platform-versions.md → Batch Configuration Commands by Version`).
 - **Changes:** `-update` compares object versions with the destination's `ConfigDumpInfo.xml`, exports changed objects and updates that file. A missing version file or a different dump-format version is an error. Preserve the baseline; do not regenerate it from the infobase merely to suppress the error.
 - **Full fallback:** `-force` with `-update` permits a full dump on a dump-format version mismatch; outside `-update` it is ignored. Use only when the full overwrite is within the authorized scope. The bundled `db-dump-xml -Mode Changes` runs `-update` without `-force` and fails on a dump-format version mismatch instead of silently dumping everything; `-Mode Full` is the deliberate full overwrite.
 - **Selected objects:** `-listFile <object-list>` exports listed objects regardless of whether they changed. Separate development objects (for example a form) must be listed explicitly when needed; selecting a root does not guarantee every child form or template was exported. Use the minimal closure of `getconfigfiles.md`.
@@ -26,7 +26,7 @@ Use separate files for the object selection, change report and baseline. The scr
 
 ## Import modes — `/LoadConfigFromFiles`
 
-For a partial load, use **one** selector: `-files "<file1>,<file2>"` or `-listFile <file-list>`, plus explicit `-Format Hierarchical` / `Plain`. Import lists contain **file paths**, absolute or relative to the source directory, unlike export lists of metadata names. Write list files in UTF-8, one path per line, no blank lines; `REM` starts an ignored line. Check every selected file exists and belongs to the intended source tree. Use `-updateConfigDumpInfo` to update the dump baseline after loading; it does not apply the database configuration.
+For a partial load, use **one** selector: `-files "<file1>,<file2>"` or `-listFile <file-list>`, plus explicit `-Format Hierarchical` / `Plain` (before 8.5.4 only). Import lists contain **file paths**, absolute or relative to the source directory, unlike export lists of metadata names. Write list files in UTF-8, one path per line, no blank lines; `REM` starts an ignored line. Check every selected file exists and belongs to the intended source tree. Use `-updateConfigDumpInfo` to update the dump baseline after loading; it does not apply the database configuration.
 
 The separate `-partial` flag limits restoration of an object's description to the supplied pieces (including a form module alone); it is not a replacement for a file selector. The bundled `db-load-xml -Mode Partial` and `db-load-git` add it. Verify support in the target platform version before use. Keep integrity checks enabled.
 

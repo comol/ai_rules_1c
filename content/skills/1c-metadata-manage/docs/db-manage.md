@@ -317,7 +317,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `-ObjectsFile <path>` | UTF-8 file with one object name per line (`#` comments allowed) — e.g. the list a repository `update` reported; merged with `-Objects` |
 | `-Extension <name>` | Dump extension |
 | `-AllExtensions` | Dump all extensions |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 
 #### Dump Modes
 
@@ -360,7 +360,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `-ListFile <path>` | File with path list (alternative to `-Files`) |
 | `-Extension <name>` | Load into extension |
 | `-AllExtensions` | Full load only. Supply one subdirectory per extension, each with a `Configuration.xml` declaring a unique name. `ibcmd` imports them individually. |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 | `-UpdateDB` | Update after loading. Designer combines the main load and update. Both engines update extensions separately by name. Omit for `/update1cbase` (section 3). |
 | `-ApplyCheck` / `-NoApplyCheck` | Extension applicability check after the load — off by default (section 3) |
 | `-StrictLog` | Exit 1 when the log holds silent rejections (otherwise a warning) |
@@ -515,7 +515,7 @@ Dumps the infobase configuration (or extension) into an **isolated directory und
 | `-AllExtensions` | Fetch all extensions into `.build/snapshots/cfe-all` |
 | `-Objects <list>` / `-ObjectsFile <path>` | Partial snapshot of selected metadata objects (`scope: partial`) |
 | `-Incremental` | Reuse existing snapshot `ConfigDumpInfo.xml` via `db-dump-xml -Mode Changes` (falls back to full staging if absent) |
-| `-Format <format>` | `Hierarchical` (default) / `Plain` |
+| `-Format <format>` | `Hierarchical` (default) / `Plain`. On platform 8.5.4+ the removed key is not passed and `Plain` is refused |
 | `-Json` | Emit machine-readable JSON metadata (`snapshotDir`, `target`, `scope`, `fileCount`, `descriptorName`, `descriptorUuid`, ...) to stdout |
 
 Connection parameters (`-InfoBasePath` or `-InfoBaseServer` + `-InfoBaseRef`, `-UserName`, `-Password`) may be omitted when `.dev.env` defines `INFOBASE_PATH` / `INFOBASE_KIND` (plus optional `IB_USER` / `IB_PASSWORD`); explicit flags always override `.dev.env`.

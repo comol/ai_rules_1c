@@ -15,7 +15,8 @@ This skill owns whole binaries and distribution archives. One ordinary form is n
 
 Use this skill when the 1C:Enterprise platform is not at hand. When the configuration
 lives in an infobase, extract it through the platform instead — see the
-`getconfigfiles` rule.
+`getconfigfiles` rule. With platform 8.5.4+ installed, `ibcmd` converts CF / CFE to XML and back without
+an infobase — `content/rules/platform-versions.md → Batch Configuration Commands by Version`.
 
 ## Dependencies
 

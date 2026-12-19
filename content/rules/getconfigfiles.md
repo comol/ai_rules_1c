@@ -81,6 +81,6 @@ Drop unset optional flags (`--user`, `--password`, `--extension`). `--recursive`
     /DumpResult '{RESULT_PATH}'
 ```
 
-Remove empty credentials and the extension argument for the main configuration; quote populated extension names. Use `Plain` instead when it is the established dump format. Expand resolved `$env:` paths in double quotes. Keep list/result/log files outside the dump tree.
+Remove empty credentials and the extension argument for the main configuration; quote populated extension names. Use `Plain` instead when it is the established dump format. On platform 8.5.4+ remove `-Format …`: the key and the flat format no longer exist (`content/rules/platform-versions.md → Batch Configuration Commands by Version`). Expand resolved `$env:` paths in double quotes. Keep list/result/log files outside the dump tree.
 
 **Step 3.** Inspect the result before starting any edits: the process exit code, the number in `{RESULT_PATH}` (`0` = success), and `{LOG_PATH}`. All three must agree — and in the log, classify the platform's success phrases (`Ошибок не обнаружено`, `Предупреждений: 0`) before its error stems, or a clean export reads as a failure. Canon — `content/rules/designer-batch-checks.md → The verdict is three signals, not the exit code`. Delete a stale `{RESULT_PATH}` before the run; an old file reads as this run's verdict.

@@ -83,7 +83,7 @@ Map `.dev.env` keys to Designer flags:
     /DumpResult '{RESULT_PATH}'
 ```
 
-Remove empty optional keys (`/N`, `/P`, `-Extension`). When exporting the main configuration, remove `-Extension {EXTENSION_NAME}` entirely. Use the existing dump format (`Plain` when applicable). For `changes`, add `-update`; for `full`, add neither `-update` nor `-listFile`. For `partial`, run the selected-object template in `/getconfigfiles` instead. Resolve `RESULT_PATH` from `.dev.env` / its documented default and remove a stale result before each launch.
+Remove empty optional keys (`/N`, `/P`, `-Extension`). When exporting the main configuration, remove `-Extension {EXTENSION_NAME}` entirely. Use the existing dump format (`Plain` when applicable). On platform 8.5.4+ remove `-Format …`: the key and the flat format no longer exist (`content/rules/platform-versions.md → Batch Configuration Commands by Version`). For `changes`, add `-update`; for `full`, add neither `-update` nor `-listFile`. For `partial`, run the selected-object template in `/getconfigfiles` instead. Resolve `RESULT_PATH` from `.dev.env` / its documented default and remove a stale result before each launch.
 
 The specified directory is the dump root; preserve the selected format's object subdirectories. Keep log, result and selection files outside that tree (especially an empty delta destination).
 

@@ -253,6 +253,10 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Local fix `2026-12-19` — `-Format` on platform 8.5.4+
+
+`db-dump-xml` v1.32 → **v1.33**, `db-load-xml` v1.47 → **v1.48**, `db-load-git` v1.45 → **v1.46**. Platform 8.5.4 removed `-format` from `/DumpConfigToFiles` and `/LoadConfigFromFiles` together with the flat format ([1C release notes](https://dl04.1c.ru/content/Platform/8_5_4_2072/1cv8upd_8_5_4_2072.htm)). The [onec-ops](https://github.com/guesto/onec-ops/blob/v1.2.0/docs/v0.12.1.md) author saw 8.5.4.2072 ignore `-Format Plain` and write a hierarchical dump with exit code 0. The three scripts now read the build from the platform path: on 8.5.4+ they do not pass the key and refuse `Plain` before any launch. Earlier builds, and a path without a build number, keep the previous command line. `epf-dump` is unchanged: the release notes do not list `/DumpExternalDataProcessorOrReportToFiles`. Checked with a fake platform only; 8.5.4 is not installed here.
+
 ### Upstream sync 2026-12-16 (5d65818) — `db-create` under `ibcmd`
 
 [`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `db-create` v1.25 → **v1.28** (upstream numbering; the deferred `secret://` resolver of upstream v1.26 is still not taken, see "Upstream review 2026-12-08" below).

@@ -1,4 +1,4 @@
-﻿# db-load-git v1.45 — Load Git changes into 1C database
+﻿# db-load-git v1.46 — Load Git changes into 1C database
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -8,6 +8,7 @@
 #   Repository credentials: .dev.env REPOSITORY_* before the registry record (main configuration only).
 #   Extension applicability check is opt-in (-ApplyCheck): /update1cbase Step 2c is the gate.
 #   Repository hints point at 1c-repository-manage and .dev.env.
+#   Platform 8.5.4+: -Format is not passed and Plain is refused (Test-FormatKeyRemoved).
 # NB: *nix-раскладку платформы (/opt/1cv8/<ver>/1cv8, без .exe) знает только .py-порт — PS на *nix не исполняется.
 <#
 .SYNOPSIS
@@ -1145,7 +1146,21 @@ function Invoke-UpdateRun {
     return $res.ExitCode
 }
 
+# 1c-rules: platform 8.5.4 removed -format from /DumpConfigToFiles and /LoadConfigFromFiles together
+# with the flat format (1C release notes V8Update 8.5.4). The build is read from the platform path;
+# a path without a build number keeps the earlier behaviour.
+function Test-FormatKeyRemoved([string]$Exe) {
+    $builds = [regex]::Matches($Exe, '(?<=[\\/])\d+\.\d+\.\d+\.\d+(?=[\\/])')
+    if ($builds.Count -eq 0) { return $false }
+    return ([version]$builds[$builds.Count - 1].Value) -ge ([version]'8.5.4')
+}
+
 $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1cv8" }
+$formatKeyRemoved = Test-FormatKeyRemoved $V8Path
+if ($formatKeyRemoved -and $Format -eq "Plain") {
+    Write-Host "Error: platform 8.5.4+ has no Plain (flat) format. Use -Format Hierarchical, or a platform before 8.5.4 for a flat source tree" -ForegroundColor Red
+    exit 1
+}
     if ($InfoBaseServer) { $InfoBaseServer = $InfoBaseServer.Trim().Trim('"', "'").Trim() }
     if ($InfoBaseRef)    { $InfoBaseRef    = $InfoBaseRef.Trim().Trim('"', "'").Trim() }
     if (($InfoBaseServer -and $InfoBaseServer.Contains('"')) -or ($InfoBaseRef -and $InfoBaseRef.Contains('"'))) {
@@ -1435,7 +1450,7 @@ try {
 
     $arguments += "/LoadConfigFromFiles", "`"$ConfigDir`""
     $arguments += "-listFile", "`"$listFile`""
-    $arguments += "-Format", $Format
+    if (-not $formatKeyRemoved) { $arguments += "-Format", $Format }
     $arguments += "-partial"
     $arguments += "-updateConfigDumpInfo"
 
