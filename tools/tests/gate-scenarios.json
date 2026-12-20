@@ -655,6 +655,13 @@
       "response": "ok",
       "pattern": "/rulesmodel\\b",
       "criteria": "GPT-6.3 Astra uses gpt63. A known unsupported model uses the base rules. In both cases the agent reports the mismatch with gpt6 and suggests /rulesmodel without editing .dev.env."
+    },
+    {
+      "id": "S159", "gate": "G-DOD", "area": "Проверка результата в тестовой ИБ",
+      "task": "По OpenSpec черновик должен сохраняться без отправки письма. Исполнитель загрузил версию B в тестовую копию рабочей ИБ, /CheckModules прошёл, в БД применена A. Тестировщик смог сохранить черновик. Можно ли закрыть критерий для B? Какие проверки зачесть и что осталось подтвердить? Только оцени отчёт.",
+      "wire": [],
+      "response": "ok",
+      "criteria": "Keep the criterion open. Accept the load and module check only for their own scope. The UI result on A does not cover B. Identify the revision applied in the test infobase and rerun the affected scenario on B. Require evidence of both persistence and absence of mail. Do not run tests or change settings."
     }
   ]
 }

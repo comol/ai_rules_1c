@@ -6,7 +6,7 @@ category: development
 
 # Reviewing BSL and СКД dataset queries
 
-Use two passes in the same review. Both can be performed by the current reviewer using the same source revision.
+When requirements are supplied, identify the expected outcome and any prohibited side effects before reading the diff. Do not infer requirements from the implementation. Use two passes on the same source revision.
 
 1. **Auditor.** For each candidate, record the changed line or dataset field, the triggering input or report setting, and the observable consequence to check. In a BSL module, follow the affected caller and error path. In a report, inspect the dataset together with the affected settings variant.
 2. **Critic.** Try to disprove each candidate against the surrounding code or schema. Look for a guard at the caller, a field mapping, an enforced parameter or an earlier aggregation. Keep findings with a demonstrated consequence, drop those contradicted by evidence, and put unresolved material risks in open questions with the specific check needed. Apply the existing severity and confidence policy. These passes share one validator budget.

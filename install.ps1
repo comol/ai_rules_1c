@@ -2984,7 +2984,7 @@ function Resolve-AgentModelSlug {
         if ($s -eq $slug) { return $slug }
     }
     if ($s -match '^(gpt-?6-3(-?astra)?|astra-?6-3)$') { return 'gpt63' }
-    if ($s -match '^(gpt-?6(-[12])?(-?(astra|sol|terra|luna))?|astra-?6(-[12])?)$') { return 'gpt6' }
+    if ($s -match '^(gpt-?6(-[012])?(-?(astra|sol|terra|luna))?|astra-?6(-[012])?)$') { return 'gpt6' }
     if ($s -match '^gpt-?5-6(-?(sol|terra|luna))?$') { return 'gpt56' }
     if ($s -match '^(claude-?)?(fable|mythos)(-?5(-[012])?)?$') { return 'fable5' }
     if ($s -match '^(claude-?)?opus-?5(-0)?$') { return 'opus5' }

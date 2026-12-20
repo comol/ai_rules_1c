@@ -27,7 +27,7 @@ Match the entire name case-insensitively. Ignore provider prefixes, separators a
 | `fable5` | `fable5`, `fable 5`, `claude-fable-5`, `Claude Fable 5`, `fable 5.1`, `claude-fable-5-1`, `fable 5.2`, `claude-fable-5-2`, `mythos5`, `claude-mythos-5`, `claude-mythos-5-1`, `claude-mythos-5-2`, `фейбл 5`, `фейбл 5.2`, `фабл 5`, `мифос 5` |
 | `gpt56` | `gpt56`, `gpt5.6`, `gpt-5.6`, `GPT 5.6`, `openai gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `гпт 5.6`, `гпт-5.6` |
 | `gpt63` | `gpt63`, `GPT-6.3 Astra`, `gpt-6.3-astra`, `openai/gpt-6.3-astra`, `гпт 6.3 астра`, `астра 6.3`, `gpt-6.3` |
-| `gpt6` | GPT-6, 6.1 and 6.2 with optional Astra, Sol, Terra or Luna, e.g. `gpt6`, `gpt-6-astra`, `astra6`, `gpt-6.1-terra`, `openai/gpt-6.2-sol`, `гпт 6.2`, `астра 6` |
+| `gpt6` | GPT-6 (including 6.0), 6.1 and 6.2 with optional Astra, Sol, Terra or Luna, e.g. `gpt6`, `gpt-6-astra`, `astra6`, `gpt-6.1-terra`, `openai/gpt-6.2-sol`, `гпт 6.2`, `астра 6` |
 | `deepseekglmqwen` | `deepseekglmqwen`, `deepseek`, `deepseek-v4`, `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4.1-flash`, `deepseek-flash`, `deepseek/deepseek-v4-pro`, `glm`, `glm-5`, `glm-5.1`, `glm-5.2`, `glm-5.3`, `glm-5.4`, `zai-coding-plan/glm-5.4`, `z-ai/glm-latest`, `qwen`, `qwen3.6-plus`, `qwen3.7-max`, `qwen3.8-max`, `qwen3.8-flash`, `qwen4`, `qwen4-max`, `alibaba/qwen4-max`, `дипсик`, `дипсик v4`, `глм 5`, `квен`, `квен 4` |
 
 ## Setting the profile (`auto`, a slug, or a free-form name)

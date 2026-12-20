@@ -25,12 +25,12 @@ The profile follows **the model you know you are running**. `AGENT_MODEL` in `.d
 | Claude Fable 5, 5.1, 5.2 (and Claude Mythos of the same versions) | `fable5` | `content/rules/model-fable5.md` |
 | GPT-5.6 | `gpt56` | `content/rules/model-gpt56.md` |
 | GPT-6.3 Astra (`gpt-6.3-astra`) | `gpt63` | `content/rules/model-gpt63.md` |
-| GPT-6, GPT-6.1, GPT-6.2 (Astra, Sol, Terra, Luna) | `gpt6` | `content/rules/model-gpt6.md` |
+| GPT-6 (6.0), GPT-6.1, GPT-6.2 (Astra, Sol, Terra, Luna) | `gpt6` | `content/rules/model-gpt6.md` |
 | DeepSeek V4 (V4, V4 Pro, V4.1 Flash), GLM 5 (5.1–5.4), Qwen 3.6–3.8 and Qwen4 — one shared profile | `deepseekglmqwen` | `content/rules/model-deepseekglmqwen.md` |
 | any other model | — | *no profile — the base ruleset applies as written* |
 
 1. `AGENT_MODEL=off` disables the layer for every agent, including subagents.
-2. If you know your model, use its row, including the base-only row. A different configured slug is a fallback for another session. Mention the mismatch and suggest `/rulesmodel` without rewriting `.dev.env`.
+2. If you know your model, use its row. If a configured profile does not apply, report the mismatch and suggest `/rulesmodel` without rewriting `.dev.env`. This includes a known unsupported model with a configured profile: use base rules and flag the mismatch.
 3. Only a parent unable to identify its model uses the configured profile. Empty, missing or unrecognised values give that parent the base rules. Subagents rely on their own identity (`content/rules/subagent-core.md`). `SUBAGENT_MODEL_*` controls placement independently.
 4. Read at most one profile before the first non-trivial task. Never ask at task time or borrow a neighbouring profile. Re-evaluate after an explicit configuration or model change. Stop applying the old profile before switching.
 
