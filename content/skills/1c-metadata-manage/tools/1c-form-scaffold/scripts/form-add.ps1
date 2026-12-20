@@ -1037,6 +1037,7 @@ $xmlText = [regex]::Replace($xmlText, '(?s)<!\[CDATA\[.*?\]\]>|<!--.*?-->|<\?.*?
 $targetEol = if ((Test-Path -LiteralPath $objectXmlFull.ProviderPath) -and ([System.IO.File]::ReadAllText($objectXmlFull.ProviderPath) -notmatch "`r`n")) { "`n" } else { "`r`n" }
 $xmlText = ($xmlText -replace "`r`n", "`n") -replace "`n", $targetEol
 [System.IO.File]::WriteAllText($objectXmlFull.ProviderPath, $xmlText, $encBom)
+if ($RegisterExisting) { Write-Host "Записан XML владельца: $($objectXmlFull.ProviderPath)" }
 
 # --- Фаза 5: Вывод ---
 
