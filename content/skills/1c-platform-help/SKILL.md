@@ -1,6 +1,6 @@
 ---
 name: 1c-platform-help
-description: "External 1C knowledge — platform syntax reference, the platform-capability check before a custom specialized mechanism, БСП / SSL APIs, routed standards, file-format specs, ITS docs — via the docs, SSL and code-check MCP. Use only when such a fact affects the task."
+description: "Verify 1C platform syntax and capabilities, standards, formats, ITS and БСП APIs via MCP. For standard БСП features check surveys, private notes, reminders, home page counters, startup notices, admin panels or manual ordering. Skip prose edits."
 argument-hint: "<name | capability description> [version]"
 allowed-tools: mcp__1C-docs-mcp__docsearch, mcp__1C-docs-mcp__docinfo, mcp__1C-docs-mcp__standards, mcp__1C-docs-mcp__formatspec, mcp__1c-ssl-mcp__ssl_search, mcp__1c-code-check-mcp__its_help, mcp__1c-code-check-mcp__fetch_its, mcp__1c-code-check-mcp__search_1c_documentation, mcp__1c-code-check-mcp__config_help, mcp__1c-code-metadata-mcp__helpsearch
 ---
@@ -39,6 +39,20 @@ There is no `corpus` argument on the docs server; `scope` never reaches `standar
 ## Platform-capability check (hard gate, `mcp-policy.md → A.7`)
 
 Before a custom implementation in a specialized domain (cryptography, СЛАУ, data analysis, collaboration system / bots, integration bus / queues, full-text search, regex, archives, geo, background work): `docsearch` by capability, 1–2 reformulations → `docinfo` for every exact name found → `ssl_search` where a БСП solution is plausible. Found and usable → build on it, custom code for glue only. Partial fit → `CONFUSION`. Rejecting a found mechanism needs doc-confirmed incompatibility, stated in the answer.
+
+## Choosing a БСП subsystem
+
+Use the task and the project's installed subsystems together. These БСП 3.1.11 examples guide lookup even when the user says «стандартные подсистемы». A matching word alone never selects a subsystem. Confirm the feature and its prerequisites in the project's release before proposing changes.
+
+| User goal | Start with | What to verify | Skip this route for |
+|---|---|---|---|
+| Assign a survey to external respondents | `Анкетирование` | Trace the assignment to the external user. Check that each respondent sees only their own surveys. | Drafting interview questions |
+| Keep a private note on a document | `ЗаметкиПользователя` | Check the subject type, feature option and standard command. Test visibility as two ordinary users. | Shared document comments |
+| Set a personal reminder at a fixed time or relative to a document date | `НапоминанияПользователя` | For a moving deadline, check the link to the date field and reschedule the document to test it. | Calculating a time offset only |
+| Open pending orders from a home page counter | `ТекущиеДела` | Find the registered provider and compare the count with the linked list under the same user's rights. | A count in a report |
+| Show a dated HTML notice at sign-in | `ИнформацияПриЗапуске` | Check the start file at the archive root, display period, mode and priority. | An application startup handler |
+| Expose a setting on a standard administration panel | `НастройкиПрограммы` | Trace the panel callback and check option and role visibility. | Personal form preferences |
+| Let users move catalog items up and down within a group | `НастройкаПорядкаЭлементов` | Check the object type, order field and list commands. Reopen the group to verify persistence. | Sorting query results |
 
 ## Reading the answers
 

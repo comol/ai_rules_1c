@@ -6,10 +6,40 @@ This file accompanies the installed rules, reviewer and analyst workflows. The p
 
 The БСП public interface and execution-context checks in the platform help skill draw on the upstream fundamentals guide. [Source revision](https://github.com/brake71/1c-ssl-skills/tree/579d8a49d1a125ce3cb424ede8032118d798d8f3)
 
+The workplace scenarios adapt the [v0.20 guides](https://github.com/brake71/1c-ssl-skills/tree/bb1f9066e73f7bf07d3a9ef0d2803218447a0ef9/skills/bsp/references) on surveys, notes, reminders, current tasks, startup notices, administration panels and manual ordering.
+
 ```text
 MIT License
 
 Copyright (c) 2026 Чекменев Дмитрий Алексеевич
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## yellow-hammer/skills-data-conversion (MIT)
+
+The optional `data-exchange` pack adapts diagnostic steps from `1c-kd2`, `1c-kd3`, `1c-exchange-registration` and their Cursor rules by Ivan Karlo. [Source revision](https://github.com/yellow-hammer/skills-data-conversion/tree/eb426f776c7f28fcaa53f9fa259346c8aea55677)
+
+```text
+# MIT License
+
+Copyright (c) 2026 Ivan Karlo
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

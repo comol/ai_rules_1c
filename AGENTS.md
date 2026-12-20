@@ -118,6 +118,7 @@ Only a user-requested `/evolve` writes `LLM-RULES.md`. Friction → `rule-fricti
 
 Load `content/rules/<name>.md` only on its trigger, then routed companions and standards.
 
+- КД2/3, EnterpriseData, exchange nodes → `exchange-kd-patterns` if present
 - settings, platform/ИБ, UI-test policy → `dev-standards-env`
 - typical-code changes, metadata naming → `dev-standards-change-markers`
 - new or restructured module / query / form → `module-structure` / `query-design` / `forms`
