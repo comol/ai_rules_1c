@@ -12,7 +12,7 @@ Whether a UI check runs at all is gated by `UI_TESTING` — canon: `dev-standard
 
 ## Route order (hard)
 
-For a changed feature, bind the result to the test infobase and the revision actually applied there, including relevant extensions. A source fingerprint, successful load or module check alone cannot establish what the client ran. If the applied revision is unknown or differs, keep the affected scenario unverified for the requested change.
+For a changed feature, bind the result to the test infobase. Verify which revisions of the configuration and relevant extensions were applied there and which the tested client session used. After a dynamic update, an existing session may still use an earlier revision. A source fingerprint, successful load or module check alone cannot establish what the client ran. If any revision is unknown or differs from the requested one, keep the affected scenario unverified.
 
 1. **QA MCP (`1c-qa`)** — the main route for checks in the 1C interface. It drives the thin client's forms through the platform testing model and reads structured state. With `TOOL_QA` enabled, interactive checks use the session's `qa_*` / `ui_*` tools and saved pytest tests use the runner below. Both need the project infobase (`INFOBASE_PATH`, `INFOBASE_ROLE`). Load `content/skills/1c-qa-testing/SKILL.md` and `content/rules/qa-testclient.md` (starting the test client, visible / hidden window, screenshots, data confirmation).
 2. **Web client** — the fallback when QA MCP is absent, disabled, cannot connect or cannot cover a step, and the primary route for web-client-specific behaviour or a requested web screenshot. Needs `INFOBASE_PUBLISH_URL`; runs the preflight and driver order below, then `web-client-driving.md`.
