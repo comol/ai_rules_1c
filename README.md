@@ -221,7 +221,7 @@ opencode plugin marketplace install 1c-rules
 & C:\path\to\ai_rules_1c\install.ps1 update -DangerousCommandsHook
 ```
 
-Хуки плагина действуют только в проекте с установленными правилами, то есть там, где есть `.ai-rules.json`. Если установщик уже подключил хуки проекта для того же агента, хуки плагина молчат, и проверка не срабатывает дважды.
+Хуки плагина действуют только в проекте с установленными правилами, то есть там, где есть `.ai-rules.json`. Если установщик уже подключил хуки проекта для того же агента, хуки плагина молчат, и проверка не срабатывает дважды. Проверить состояние записанных в манифесте хуков относительно файлов настроек инструментов (например, `.claude/settings.json` для Claude Code) можно командой `install.ps1 doctor` — раздел **«Agent hooks»** показывает `OK — N recorded handler(s) registered.`, `SKIP — no hooks recorded in the manifest.` или предупреждения (обработчика нет, команда изменена, запись повторяется, файла нет, JSON битый; `timeout` и `matcher` не сверяются, чужие хуки не упоминаются, файлы не правятся). Вернуть записанные хуки можно командой `install.ps1 update` (изменённая вручную запись останется рядом).
 
 **Опасные команды** (полный список с причинами — [`plugins/1c-rules/hooks/dangerous-commands.json`](plugins/1c-rules/hooks/dangerous-commands.json)).
 
@@ -282,7 +282,7 @@ pwsh -NoProfile -File /tmp/1c-rules/install.ps1 init -Source /tmp/1c-rules -Proj
 .\install.ps1 init -Source https://github.com/comol/ai_rules_1c
 ```
 
-Команды: `init` / `update` / `add <tool>` / `remove [<tool>]` / `doctor` / `eject`.
+Команды: `init` / `update` / `add <tool>` / `remove [<tool>]` / `doctor` (включая раздел «Agent hooks» для сверки записанных хуков) / `eject`. Команды `init`, `add` и `update` больше не печатают служебную таблицу `Checked / Ok / Skipped / Violations`. Для платформы 1С 8.5.4+ скрипты `db-dump-xml`, `db-load-xml` и `db-load-git` не передают удалённый ключ `-Format` и отклоняют `-Format Plain` до запуска (сводная таблица пакетных команд Конфигуратора и `ibcmd` по версиям — в `content/rules/platform-versions.md`).
 
 При первом `init` установщик предлагает задать запасной профиль правил (`AGENT_MODEL`) — он применяется, только если агент не может определить свою модель сам. GPT-6.3 Astra — пункт `[9]` меню или `-AgentModel gpt63`, GPT-6, 6.1 и 6.2 — пункт `[5]` (`gpt6`). Установщик распознаёт суффикс даты снимка как через дефисы (`YYYY-MM-DD`), так и через точки (`YYYY.MM.DD`), например `-AgentModel gpt-6.3-astra-2026.12.12` запишет `AGENT_MODEL=gpt63` в новый `.dev.env` (действующие настройки не перезаписываются). С `-NonInteractive` без `-AgentModel` значение остаётся пустым. `update` сохраняет существующий `.dev.env`.
 
