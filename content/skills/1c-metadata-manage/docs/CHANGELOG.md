@@ -1062,6 +1062,10 @@ Scripts refreshed from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikola
 
 ## web-manage.md
 
+### Upstream review 2026-12-20 (69a6715) — HTML presentations in `web-test`
+
+The three commits in [`5d65818...69a6715`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/5d658188f1e9...69a6715f99f0) add the `deck` command to `web-test` for offline HTML presentations. This skill does not ship `web-test`, so no files were imported. The merge bases in `NOTICE.md` stay unchanged.
+
 ### Upstream review 2026-12-08 (6083b02) — nothing taken
 
 `web-publish` v1.17 → v1.21 upstream is not taken: the `secret://` resolver waits for the decision recorded under `db-manage.md` → "Upstream review 2026-12-08". Upstream's new `ConvertTo-VrdValue` (a quote doubled, then XML-escaped) is not needed: the local `ConvertTo-VrdIbPart` already XML-escapes the `default.vrd` values and refuses a quote, the same as the Python port.

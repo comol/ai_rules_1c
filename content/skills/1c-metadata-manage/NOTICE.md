@@ -19,6 +19,7 @@ and travels with every copy of this skill, including installed ones
 - Upstream review at [`17c3b52`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/17c3b527ae630dcabe69444e243b88afac60f4a4) (2026-12-15): no vendored files changed. All merge bases above stay unchanged (see `docs/CHANGELOG.md` → `support-manage.md` → "Upstream review 2026-12-15").
 - Database registry guide (`db-list` in `docs/db-manage.md`) only: [`84ea5e1`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/84ea5e14e9dcd17ef433973321d1521d8ce525a9) (2026-12-15). Use this revision for the next comparison of the guide. All script merge bases stay unchanged (see `docs/CHANGELOG.md` → `db-manage.md`).
 - PowerShell `cfe-borrow`, `cfe-validate`, `meta-edit` and `db-create`, plus Python `meta-edit`, only: [`5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/5d658188f1e9eada2328d5a92f62cc0f18f19bbc) (2026-12-16). Use this revision as the next merge base for these five files. `db-create` still omits the deferred `secret://` resolver (see `docs/CHANGELOG.md` → `db-manage.md`, `cfe-manage.md`, `meta-manage.md`).
+- Upstream review at [`69a6715`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/69a6715f99f09f06aa7d29c17f184c806a408d79) (2026-12-20): only `web-test` changed. All merge bases stay unchanged (see `docs/CHANGELOG.md` → `web-manage.md` → "Upstream review 2026-12-20").
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
