@@ -13,7 +13,7 @@ Manages optional domain packs shipped under `content/packs/` in the `1c-rules` s
 | Pack ID | Title | Contents |
 |---|---|---|
 | `zup-hr` | 1С:ЗУП 3.1 (кадровый учёт и расчёт зарплаты) | `rules/zup-hr-patterns.md` |
-| `data-exchange` | Обмены 1С (КД 2.0, КД 3.1, EnterpriseData) | `rules/exchange-kd-patterns.md` |
+| `data-exchange` | Обмены 1С (КД 2.0, КД 3.1, EnterpriseData) | `rules/exchange-kd-patterns.md` and three on-demand rules for КД2, EnterpriseData and registration |
 | `1c-compatible` | Аудит «1С:Совместимо» и словарь терминов 1С | `rules/1c-compatible-audit.md` |
 | `meeting-to-tasks` | Разбор встреч в задачи и OpenSpec | `skills/meeting-to-tasks/SKILL.md` |
 | `1c-analyst` | Режим аналитика 1С (интервью, процессы, ТЗ, инструкции, приёмка) | `rules/analyst-contract.md`, 8 commands (`/analyst-init`, `/interview`, `/process`, `/tz`, `/manual`, `/acceptance`, `/humanize`, `/export-doc`), 9 skills (`1c-analyst-*`, `humanizer-ru`, `diagram-design`) |

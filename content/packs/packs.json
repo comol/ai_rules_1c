@@ -12,7 +12,7 @@
       "id": "data-exchange",
       "title": "Обмены 1С (КД 2.0, КД 3.1, EnterpriseData)",
       "description": "Data Conversion 2.0/3.1 rules, EnterpriseData XDTO extensions, exchange plans and sync traps.",
-      "rules": ["rules/exchange-kd-patterns.md"],
+      "rules": ["rules/exchange-kd-patterns.md", "rules/exchange-kd2-trace.md", "rules/exchange-ed-trace.md", "rules/exchange-registration-trace.md"],
       "skills": []
     },
     {
