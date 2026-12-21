@@ -38,4 +38,4 @@ The model tracks its remaining context, and its tokenizer emits ~30 % more token
 
 - Do not wrap up early because context feels tight: finish; when the window genuinely runs short, save state (`content/skills/handoff`, `remember`) and continue or hand off cleanly.
 - Load the always-on layer plus what triage selects — nothing "for context", while every read a gate mandates still loads; an obligation restated in several files is one obligation.
-- Keep MCP queries narrow (`detail_level="L0"`, `names_only`, `project_name` / category filters) instead of pulling whole modules. `ORCHESTRATION=economy` fits well; delegation criteria are unchanged.
+- Keep MCP queries narrow (`detail_level="L2"` / `"L3"` for `search_code` overviews or `"L1"` for signatures — `"L0"` returns full routine code; `detail_level="outline"` / `"compact"`, `names_only`, `project_id` / category filters) instead of pulling whole modules. `ORCHESTRATION=economy` fits well; delegation criteria are unchanged.
