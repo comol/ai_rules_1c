@@ -18,9 +18,11 @@ Classify the question first. Analysis includes locating unknown source paths and
 
 **Analysis** needs 1C semantics the text lacks: a call told apart from its declaration, a comment or a namesake; an extension interceptor (`&Вместо` …) bound to its base target; object structure merged with an adopted copy; typed usages, movements, impact; a routine's exact bounds; search by description — the hard rule below. **Text** — the text rows of the *Quick first-pick table* — goes to `rg` (or a ripgrep-based host `Grep`) first, with no MCP attempt or note. Declarations: `rg -n -i "^\s*(Асинх\s+|Async\s+)?(Процедура|Функция|Procedure|Function)\s+<Имя>\b" <roots>`; without `<Имя>\b`, on one file, it lists the routines. A count that must mean calls or usages, or hits that must be told apart, merged or bound, are analysis.
 
-**Scope.** For project-wide text pass the base and every extension root explicitly (contour catalog or `.dev.env`). Attribute hits by root. For a named file pass just that path. Claim zero only after a complete, error-free search. Check missing roots, ignored/hidden files, encoding and output caps. A full-text index hit needs source confirmation.
+**Scope.** Pass only the named file or, project-wide, explicitly pass the base and all extension roots (catalog or `.dev.env`). Keep hits distinct by root and path. Claim zero only after a complete, error-free search. Check missing roots, ignored/hidden files, encoding and output caps. Confirm full-text index hits in source.
 
-Quote the pattern as one shell argument. Preserve Cyrillic, punctuation and case. Add `-i` only for case-insensitive text and `--crlf` for regex line anchors on CRLF files. For example, `A[1].B` matches `A1xB` as a regex but only the original text with `-F`. Use the same match mode for counts and file lists.
+Quote the pattern as one argument. Preserve Cyrillic, punctuation and case. Use `-i` only to ignore case, `--crlf` for regex line anchors on CRLF. Regex `A[1].B` finds `A1xB`. `-F` finds the literal.
+
+For broad searches needing detail in only some files, try `-l` or `-c`, then read those hits. Otherwise go straight to `-n`. Keep the same match mode.
 
 ---
 
@@ -69,7 +71,7 @@ Select the contour and verify route coverage first. The table names tool roles; 
 | Find BSL code by behaviour / description | `search_code` (`semantic`, `detail_level=L1`) | `search_code` (`hybrid`) → `codesearch` |
 | Literal text or identifier | `rg -n -F -- '<text>' <paths>` | No local roots → `search_code` (`fulltext`) for candidates only |
 | Intentional regex | `rg -n -- '<regex>' <paths>` | Check scope above |
-| Text counts, file lists | `rg -c` / `rg --count-matches` / `rg -l` | — |
+| Text counts, file lists | `rg -c` matching lines / `rg --count-matches` occurrences / `rg -l` paths | — |
 | Declaration (first hit is enough); routine list of a known module | declaration pattern (*Route by question*) | — |
 | Changed files | `git diff --name-status <ref>` | — |
 | Find a routine body by name | `search_function(name, exact=true)` | Refine name / `module_path` once when useful, then scoped `Grep` |
