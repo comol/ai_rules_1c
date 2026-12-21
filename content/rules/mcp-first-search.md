@@ -6,9 +6,7 @@ category: tooling
 
 # MCP-first search discipline
 
-For any 1C **project-source search** (code, metadata, usages, call chains, structure, forms, layouts, **and locating source files**) classify the question first (*Route by question*): text goes to `rg`; for analysis MCP project-index tools come **first** and native discovery is the **last resort**, gated by a justification note (*Hard rule*).
-
-**What counts as search.** Any attempt to *locate* code, metadata, or files without an exact path or qualified name, including initial "getting oriented" sweeps (globbing, listing directories, sequential module reads), falls under the hard rule below unless it is a text question. Reading a specific file **already located via MCP** for editing or full context is normal work and needs no justification.
+Classify the question first. Analysis includes locating unknown source paths and initial orientation by listing, globbing or scanning modules. Reading a known file is a direct lookup subject to *Full-file `Read` — fragment first*.
 
 **Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`) and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
 
@@ -20,7 +18,9 @@ For any 1C **project-source search** (code, metadata, usages, call chains, struc
 
 **Analysis** needs 1C semantics the text lacks: a call told apart from its declaration, a comment or a namesake; an extension interceptor (`&Вместо` …) bound to its base target; object structure merged with an adopted copy; typed usages, movements, impact; a routine's exact bounds; search by description — the hard rule below. **Text** — the text rows of the *Quick first-pick table* — goes to `rg` (or a ripgrep-based host `Grep`) first, with no MCP attempt or note. Declarations: `rg -n -i "^\s*(Асинх\s+|Async\s+)?(Процедура|Функция|Procedure|Function)\s+<Имя>\b" <roots>`; without `<Имя>\b`, on one file, it lists the routines. A count that must mean calls or usages, or hits that must be told apart, merged or bound, are analysis.
 
-**Roots:** pass the base and **every** extension root explicitly (one call may list several; from the contour catalog or `.dev.env`) and attribute hits by root; a base-only run drops callers and handlers living in extensions.
+**Scope.** For project-wide text pass the base and every extension root explicitly (contour catalog or `.dev.env`). Attribute hits by root. For a named file pass just that path. Claim zero only after a complete, error-free search. Check missing roots, ignored/hidden files, encoding and output caps. A full-text index hit needs source confirmation.
+
+Quote the pattern as one shell argument. Preserve Cyrillic, punctuation and case. Add `-i` only for case-insensitive text and `--crlf` for regex line anchors on CRLF files. For example, `A[1].B` matches `A1xB` as a regex but only the original text with `-F`. Use the same match mode for counts and file lists.
 
 ---
 
@@ -67,7 +67,8 @@ Select the contour and verify route coverage first. The table names tool roles; 
 | Need | First call | If empty — next |
 |---|---|---|
 | Find BSL code by behaviour / description | `search_code` (`semantic`, `detail_level=L1`) | `search_code` (`hybrid`) → `codesearch` |
-| Text: identifier, literal, regex | `rg -n -i "<regex>" <roots>` | Empty over all roots = absent; no local roots → `search_code` (`fulltext`) |
+| Literal text or identifier | `rg -n -F -- '<text>' <paths>` | No local roots → `search_code` (`fulltext`) for candidates only |
+| Intentional regex | `rg -n -- '<regex>' <paths>` | Check scope above |
 | Text counts, file lists | `rg -c` / `rg --count-matches` / `rg -l` | — |
 | Declaration (first hit is enough); routine list of a known module | declaration pattern (*Route by question*) | — |
 | Changed files | `git diff --name-status <ref>` | — |
@@ -78,6 +79,7 @@ Select the contour and verify route coverage first. The table names tool roles; 
 | Metadata search by Russian description / synonym | `search_metadata_by_description(query, filter_type="Документы")` — category in Russian plural; `business_search` only when `list_graph_capabilities` shows the lane enabled | `metadatasearch` |
 | Usages of an object | `find_usages_of_object(object_name=...)` / `find_objects_using_object(object_name=...)` | `graph_dependencies(object_name=..., direction="reverse")` |
 | Impact of an object change | `trace_impact(object_name=..., direction="downstream", depth=3)` | `graph_dependencies(object_name=...)` (single-level) |
+| Event subscriptions | `content/skills/1c-impact/SKILL.md` | Same skill for source checks |
 | Call graph (who calls / who is called) | `trace_call_chain(routine_name=..., object_name=..., direction="callers" \| "callees", depth=3)` | `get_method_call_hierarchy(method_name=...)` |
 | Locate the source files / modules of an object | `get_object_dossier(object_name=...)` (paths in the passport) → `get_module_structure(module_path)` | `search_metadata` / `metadatasearch(names_only=true)` |
 | "Get oriented" in an unfamiliar configuration | `search_metadata` (list by category) / `business_search` | `metadatasearch(names_only=true)` — **not** `Glob **/*.bsl` |

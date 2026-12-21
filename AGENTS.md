@@ -121,7 +121,8 @@ Load `content/rules/<name>.md` only on its trigger, then routed companions and s
 - КД2/3, EnterpriseData, exchange nodes → `exchange-kd-patterns` if present
 - settings, platform/ИБ, UI-test policy → `dev-standards-env`
 - typical-code changes, metadata naming → `dev-standards-change-markers`
-- new or restructured module / query / form → `module-structure` / `query-design` / `forms`
+- new or restructured module / form → `module-structure` / `forms`
+- writing or changing a query → `content/rules/query-design.md`
 - code, review, debug, refactor, performance, metadata work → `tooling-playbooks`, except quick-fix (see `verification-policy`)
 - `USE_EDT=true` → `edt-workflow`; several source contours → `multi-contour-search`
 - applying a configuration/extension, missing MCP validators → `designer-batch-checks`

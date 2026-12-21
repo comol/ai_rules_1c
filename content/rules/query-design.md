@@ -1,5 +1,5 @@
 ---
-description: Entry point for 1C queries — routes writing, optimization, anti-patterns, virtual-table rules and pre-flight checks. Load first for any non-trivial query task.
+description: Entry point for 1C queries — routes writing, optimization, anti-patterns, virtual-table rules and pre-flight checks. Load before writing or changing a query.
 alwaysApply: false
 category: development
 ---
@@ -14,10 +14,24 @@ Router for query work: load it first, then only the companions the table selects
 |---|---|
 | Project hard rules (formatting, `КАК`, parameters, no queries in loops, intermediate result variable, virtual-table filters) | `standards(name="dev-standards-architecture") §3 → "Queries"` |
 | Write a new query from scratch (skeleton, virtual tables, temp tables, joins, totals) | `content/skills/1c-metadata-manage/docs/query-writing.md` |
+| Modify an existing query | *Changing a query* below, including small field and filter changes |
 | Tune an existing query (joins vs subqueries, temp-table indexing, index alignment, composite-type deref, DCS specifics) | `content/skills/1c-metadata-manage/docs/query-optimization.md` — **mandatory for any «оптимизируй запрос» task**; walk its *Mandatory Optimization Checklist* item by item |
 | Anti-patterns and severity (query in loop, correlated subquery, VT filter in WHERE, missing `ПЕРВЫЕ N`, unindexed temp table, redundant `РАЗЛИЧНЫЕ`, batch + temp table) | `standards(name="anti-patterns")` (§1, §3a, §4, §5, §5a, §7b, Optimized Patterns → Batch Query with Temp Table) |
 | Query inside a DCS / SKD report | `standards(name="dcs-design")` + `content/skills/1c-metadata-manage/docs/query-optimization.md` (DCS section) |
 | Query against a register being designed / restructured | `standards(name="registers-design")` first, then this router |
+
+## Changing a query
+
+Before editing, define what one row represents, its key (including line or dimensions where needed), and exactly which rows and fields may change. Record expected results independently of the proposed rewrite. Preserve unrelated query text. If the query is a single string literal, keep it that way unless asked to split it. Verify both in the diff.
+
+| Change | What to establish |
+|---|---|
+| Add a field reached through two references | Resolve business synonyms to metadata names. From the actual source confirm both reference types and the final field, resolving ambiguous names and checking each possible type of a composite reference. For example, follow a row's employee to the person and verify the tax ID there. Check missing links as well as a known value. |
+| Filter by a related field | Confirm the same path and parameter type. Predict the retained keys and their multiplicities for matching, nonmatching and missing values. Compare with this subset of the original. |
+| Left join a register | Match the register dimensions to the row key. For `СрезПоследних` verify periodicity, the as-of parameter and the selected value before, on and after the boundary. Test missing history and competing dimensions such as price types. Resolve multiple matches according to the task before joining. Never hide them with `РАЗЛИЧНЫЕ`. |
+| Add a condition on the right | To retain unmatched rows restrict matches in `ПО` or the right input. A right-side equality in `ГДЕ` drops unmatched rows. Check both no match and only disallowed matches. Distinguish the latest eligible record from testing eligibility **after** the slice. Test an older eligible record followed by an ineligible one. |
+
+Under `content/rules/verification-gates.md → Gate 3a`, compare before and after on the same data, parameters, date and rights. For each key compare the multiset of old field values including duplicates, subtotals and overall sums, then check new values on the corresponding rows. Distinguish `NULL`, empty references and defaults. Cover 0, 1 and 2 matches. Losing one line and duplicating another of equal amount preserves both count and total. Report missing, extra and changed rows or the untested cases. Parsing alone cannot verify results.
 
 ## Pre-flight (every non-trivial query)
 

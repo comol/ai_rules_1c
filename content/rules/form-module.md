@@ -54,7 +54,9 @@ Do not confuse the client form event `AfterWrite` / `ПослеЗаписи` wit
 
 ### Getting the full event list
 
-For the complete and authoritative list of available events, do **not** rely on the table above. Use:
+Check XML event and property names against an exported `Form.xml` for the same element type and target version. If only platform help is available, report the XML spelling as unverified.
+
+To find events beyond the table above, use:
 
 - `bsl_scope_members` with `member_type="events"` and the relevant context (e.g. `"УправляемаяФорма"`, `"ПолеФормы"`, `"ТаблицаФормы"`, `"КнопкаФормы"`).
 - `inspect_form_layout` on a similar existing form — every wired-up event is listed under each element with its handler name.

@@ -1,8 +1,8 @@
 ---
 name: 1c-impact
-description: "Usages, dependencies, call chains and change impact of 1C objects and routines — callers, downstream breakage, register movements, extension changes — via the graph MCP with code-metadata fallback. Mandatory before renames, removals, refactoring and public-contract changes (Gate 4)."
-argument-hint: "<Kind.Name | routine> [callers | callees | downstream] [depth]"
-allowed-tools: mcp__1c-graph-metadata-mcp__trace_impact, mcp__1c-graph-metadata-mcp__trace_call_chain, mcp__1c-graph-metadata-mcp__find_usages_of_object, mcp__1c-graph-metadata-mcp__find_objects_using_object, mcp__1c-graph-metadata-mcp__find_register_movement_docs, mcp__1c-graph-metadata-mcp__get_register_writers, mcp__1c-graph-metadata-mcp__find_object_referrers, mcp__1c-graph-metadata-mcp__affected_subgraph, mcp__1c-graph-metadata-mcp__list_graph_projects, mcp__1c-graph-metadata-mcp__resolve_effective_entity, mcp__1c-graph-metadata-mcp__compare_base_and_extension, mcp__1c-code-metadata-mcp__graph_dependencies, mcp__1c-code-metadata-mcp__get_method_call_hierarchy
+description: "Find callers, usages, event subscriptions and change impact in 1C source and extensions. Check completeness with available indexes or files. Mandatory before renames, removals, refactoring and public-contract changes (Gate 4)."
+argument-hint: "<Kind.Name | routine> [callers | callees | subscriptions | downstream] [depth]"
+allowed-tools: mcp__1c-graph-metadata-mcp__get_event_subscriptions, mcp__1c-code-metadata-mcp__compact_symbol, mcp__1c-code-metadata-mcp__compact_call, mcp__1c-graph-metadata-mcp__trace_impact, mcp__1c-graph-metadata-mcp__trace_call_chain, mcp__1c-graph-metadata-mcp__find_usages_of_object, mcp__1c-graph-metadata-mcp__find_objects_using_object, mcp__1c-graph-metadata-mcp__find_register_movement_docs, mcp__1c-graph-metadata-mcp__get_register_writers, mcp__1c-graph-metadata-mcp__find_object_referrers, mcp__1c-graph-metadata-mcp__affected_subgraph, mcp__1c-graph-metadata-mcp__list_graph_projects, mcp__1c-graph-metadata-mcp__resolve_effective_entity, mcp__1c-graph-metadata-mcp__compare_base_and_extension, mcp__1c-code-metadata-mcp__graph_dependencies, mcp__1c-code-metadata-mcp__get_method_call_hierarchy
 ---
 
 # 1c-impact — usages, call graph, change impact
@@ -17,6 +17,7 @@ All graph project-data calls require the explicit returned `project_id` bound to
 |---|---|---|
 | What breaks if the object changes | `trace_impact(object_name, direction="downstream", depth=3, relationship_types?)` | `graph_dependencies(object_name, direction="both" \| "forward" \| "reverse", limit=50)` |
 | Who calls / what is called | `trace_call_chain(routine_name, object_name?, direction="callers" \| "callees", depth=3)` | `get_method_call_hierarchy(method_name, direction="both", depth=3)` |
+| Event subscriptions | `get_event_subscriptions(source_object, event)` | Check subscription sources, types and handlers in metadata |
 | Attributes that reference an object | `find_usages_of_object(object_name)` | `graph_dependencies(..., direction="reverse")` |
 | Objects that use a type | `find_objects_using_object(object_name)` | same |
 | Documents declaring movements into a register | `find_register_movement_docs(register_name)` or `get_register_writers(register, direction="incoming")` | `codesearch(query="Движения.<Регистр>")` (source evidence only) |
@@ -44,10 +45,23 @@ When the graph covers the relevant base/extension layers: `list_graph_projects`,
 
 For separate indexes or missing graph layers, use each contour's mapped code tools or own files. Account for base, primary, secondary and relevant infrastructure contours before project-wide impact/absence claims; disclose missing coverage. Routing and runtime-evidence boundaries — `content/rules/multi-contour-search.md`.
 
-## Rules
+## All results and zero results
 
-- Read `truncated`, `exhaustive` (including `data.exhaustive`), `degraded` and `warnings`; an exhaustive claim needs a complete page set, verified scope and current sources. `source_refresh.drift` invalidates a Graph freshness claim even when tasks are `completed`; removed metadata/forms can survive an incremental refresh. See the graph catalog's refresh boundaries before relying on an old hit or requesting maintenance.
-- Callers of a public `Экспорт` routine are a promotion trigger (`content/rules/verification-policy.md`); the caller list belongs in the delivery evidence. A complete caller list: `trace_call_chain(..., response_format="compact_graph")`, then `continue_from=data.frontier` until `data.stop_reason` is `complete` — paging the cursor completes the answer, not the walk. A routine started by a name computed at run time has no caller edge, so `no_calls` does not prove dead code.
-- Typed answers map to actions by code — `content/rules/mcp-policy.md → C. Server answers → actions`.
+Use `content/rules/mcp-first-search.md` for available routes. Verify the exact target, current generation and layer coverage. Confirm old hits against source after incremental updates that may retain deleted objects. Check `truncated`, `truncation_reason`, `exhaustive` (including `data.exhaustive`), `degraded` and warnings. Follow each `cursor` or `next_cursor` with the same query, project and generation. Stop on a repeated cursor or page loop and treat the result as incomplete. A final page can still end at `limit_reached`. Split by source and event where possible, then merge by identity.
+
+For zero, stale data (`source_refresh.drift` even if `completed`), timeout, error, unavailable method or incomplete coverage, cross-check current files or an independent verified index. If that cannot close the gap, name the unchecked layers, relations or limits. Follow `content/rules/mcp-policy.md → C. Server answers → actions` for recovery. Never count a partial result as exhaustive.
+
+### Callers
+
+1. Resolve the owning object, module and routine. For namesakes use the returned Graph `node_id` or Code `compact_symbol(name, module_path)` → `compact_call(item_id=…, direction="callers")` when exposed. In `get_method_call_hierarchy`, `module_path` filters the caller. For example, distinguish `УправлениеПечатью.НастройкиСохранения` from the same name in `УправлениеПечатьюКлиент`.
+2. Check each call site and receiver, including local scope, qualified calls, aliases and chains through `ОбщийМодуль`. Inspect `via` and literal targets of notifications, wait handlers and background jobs. Verify calls to platform methods in source. Use case-insensitive identifier matching and check relevant language variants. Exclude declarations, comments and unrelated strings. Report unresolved receivers and computed names separately. Even with `no_calls`, check platform entry points such as `ПередЗаписью` in the object module, form event bindings and extension interceptors. List handlers separately from BSL callers.
+3. For direct callers use one hop. For transitive callers track the requested depth separately from page size. When supported, request `response_format="compact_graph"` and read nodes and edges even with empty `items`. For a full walk follow `continue_from=data.frontier` beyond depth or node limits until `data.stop_reason` is `complete`. If no continuation is available or progress stops, apply the incomplete coverage rule above.
+4. For “who” count unique (layer, file, routine) callers. For “where” keep all file and line locations. Separate direct and transitive results. Include callers in delivery for public `Экспорт` contract changes (`content/rules/verification-policy.md`).
+
+### Write subscriptions
+
+1. Verify subscriptions were loaded for the layer. Qualify `source_object` by kind. For example, `Документ.БухучетЗарплатыСотрудников` and the same-named information register are different sources. For a write, unless narrowed, query each event separately and union `BeforeWrite` (`ПередЗаписью`) and `OnWrite` (`ПриЗаписи`). Keep object-module handlers separate.
+2. Match the exact source type directly, through defined types and through shared type sets. For file checks start from all subscription declarations in scope and expand source types, including broad sets that never spell out the object name. Check the relevant Designer or EDT export and each uncovered extension. A base dossier alone cannot close this check.
+3. Count each effective subscription once across matching paths. Keep its name, layer, event, source path and handler. Different subscriptions may share a handler. Distinguish declared bindings from observed execution.
 
 Evidence-first tools (`find_graph_path`, `explain_graph_evidence`, `compare_graph_scope`), domain relations (rights, subscriptions, DCS lineage): `content/skills/mcp-1c-tools/docs/1c-graph-metadata-mcp.md`.

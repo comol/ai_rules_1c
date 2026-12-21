@@ -17,7 +17,7 @@ Load the skill for the operation, not this whole catalogue. Each skill lists the
 |---|---|---|
 | Locate or read BSL code, module layout, members of a context | `content/skills/1c-code-search/SKILL.md` | graph, code |
 | Facts about a metadata object: passport, attributes, tabular-part columns, objects by category or description | `content/skills/1c-meta-info/SKILL.md` | graph, code |
-| Usages, call chains, downstream impact, register writers, extension layers | `content/skills/1c-impact/SKILL.md` | graph, code |
+| Callers, usages, event subscriptions, impact, register writers, extension layers | `content/skills/1c-impact/SKILL.md` | graph, code |
 | Read forms, form artifacts, XSD / format specs before a form change | `content/skills/1c-form-inspect/SKILL.md` | code, graph, docs |
 | Validate changed BSL and metadata XML (Gates 1–3, 5) | `content/skills/1c-validate/SKILL.md` | syntax, checker, code |
 | Platform reference, capability check, БСП API, routed standards, ITS, configuration docs | `content/skills/1c-platform-help/SKILL.md` | docs, ssl, checker, code |
@@ -34,7 +34,7 @@ The operation table above is sufficient for ordinary routing. Read [server-catal
 
 ## Fallback chain
 
-**Project source** (code, metadata, usages, forms, file locations): text and counts — `rg` first; analysis — within verified contour coverage, graph → mapped code-metadata → scoped native `Grep` / `Glob` / `Read` after a bounded miss, with a one-line fallback note. Skip uncovered lanes; no eligible exposed index means native search in that contour immediately. Owner: `content/rules/mcp-first-search.md`; multiple roots, catalog/scope selectors and acceptance: `content/rules/multi-contour-search.md`.
+**Project source** — `content/rules/mcp-first-search.md`. Text and counts go to `rg`. For analysis use graph → mapped code → scoped files, skipping unavailable or uncovered routes. Without an eligible index use files immediately. Note the gap once. Multiple roots and selectors — `content/rules/multi-contour-search.md`.
 
 **External knowledge** has no interchangeable fallback chain. Select only the relevant eligible provider. Missing templates: disclose no template check; memory: `project-memory.md`; routed standards: `help-corpus-retrieval.md`; validators/live IB: `verification-gates.md`. An unavailable source never proves API absence or a passed check; block dependent design when authoritative facts are missing.
 
