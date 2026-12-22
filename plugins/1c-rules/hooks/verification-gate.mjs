@@ -9,6 +9,7 @@ const SOURCE = /\.(?:bsl|xml)$/iu;
 const EDIT = /^(?:edit|write|multiedit|strreplace|editfile|write_file|edit_file|apply_patch)$/iu;
 const SHELL = /^(?:bash|shell|powershell|exec_command|shell_command)$/iu;
 const NATIVE_SHELL_SNAPSHOT = /^shell-native-\d+\.json$/u;
+const DEFERRED_SHELL_SNAPSHOT = 'shell-deferred.json';
 const blocking = (severity) => /^(?:1|blocker|critical|error)$/iu.test(String(severity));
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -67,6 +68,43 @@ function sourceStamps(root, envFile) {
 function parseJson(value) {
   if (typeof value !== 'string') return value;
   try { return JSON.parse(value); } catch { return null; }
+}
+
+function hasShellOutput(value) {
+  if (value == null) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (Array.isArray(value)) return value.some(hasShellOutput);
+  if (typeof value === 'object') {
+    if (value.isImage || value.type === 'image' || value.persistedOutputPath) return true;
+    return ['stdout', 'stderr', 'output', 'text', 'content', 'result', 'data', 'message',
+      'structuredContent', 'structured_content', 'value'].some(field => hasShellOutput(value[field]));
+  }
+  return Boolean(value);
+}
+
+// Claude Code v2.1.352+ can background a long shell command and deliver an
+// early empty successful PostToolUse before late BSL/XML writes land on disk.
+function mayContinueInBackground(input) {
+  if (input.error_message || input.failure_type) return false;
+  let raw = input.tool_response ?? input.tool_output ?? input.output;
+  if (raw === false) return false;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) raw = null;
+    else if (trimmed[0] === '{' || trimmed[0] === '[') {
+      const parsed = parseJson(trimmed);
+      if (parsed !== null) raw = parsed;
+    }
+  }
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (raw.isError || raw.is_error || raw.error || raw.success === false || raw.ok === false ||
+        raw.status === 'error' || raw.interrupted === true) return false;
+    if ((raw.exitCode != null && raw.exitCode !== 0) || (raw.exit_code != null && raw.exit_code !== 0)) return false;
+    if (raw.backgroundTaskId || raw.background_task_id || raw.backgrounded === true ||
+        raw.isBackground === true || raw.background === true) return true;
+  }
+  if (input.tool_input?.run_in_background === true) return true;
+  return !hasShellOutput(raw);
 }
 
 // Only unwrap host/MCP envelopes. Arbitrary message text and a successful
@@ -147,8 +185,9 @@ export function verificationGate(input, event, host, root, envFile) {
   const entries = () => existsSync(dir) ? readdirSync(dir) : [];
   const paths = () => entries().filter(n => /^file-[a-f0-9]+\.json$/u.test(n)).map(n => readJson(join(dir, n)).path);
   const shellCall = 'shell-' + (input.tool_use_id ? digest(String(input.tool_use_id)) : process.pid) + '.json';
-  const snapshots = (includeNative = false) => entries().filter(n =>
-    /^shell-[a-f0-9]+\.json$/u.test(n) || (includeNative && NATIVE_SHELL_SNAPSHOT.test(n)));
+  const snapshots = (includeDeferred = false) => entries().filter(n =>
+    /^shell-[a-f0-9]+\.json$/u.test(n) ||
+    (includeDeferred && (NATIVE_SHELL_SNAPSHOT.test(n) || n === DEFERRED_SHELL_SNAPSHOT)));
   const checkedPath = path => resolveChecked(path, root, cwd, devEnvValue(envFile, 'EXPORT_PATH'));
   const beforeFile = path => join(dir, 'before-' + digest(JSON.stringify([path, input.tool_use_id || ''])) + '.json');
   const edits = [...new Set(editTargets(input, event).filter(p => typeof p === 'string' && SOURCE.test(p))
@@ -194,9 +233,10 @@ export function verificationGate(input, event, host, root, envFile) {
   }
 
   // A shell call can finish while another generator is still writing.
-  // Consume only its own snapshot. Stop reconciles interrupted calls.
+  // Consume only its own snapshot. Stop reconciles interrupted and deferred calls.
   function reconcileShell(endBatch, inspect = false, saved = snapshots(true)) {
-    if (!saved.length || (!endBatch && existsSync(scanned))) return;
+    const hasDeferred = saved.includes(DEFERRED_SHELL_SNAPSHOT);
+    if (!saved.length || (!endBatch && !hasDeferred && existsSync(scanned))) return null;
     const now = sourceStamps(root, envFile);
     const seen = new Set();
     for (const name of saved) {
@@ -213,7 +253,8 @@ export function verificationGate(input, event, host, root, envFile) {
       }
       if (endBatch) rmSync(baseline, { force: true });
     }
-    if (!endBatch) save(scanned, true);
+    if (!endBatch && !hasDeferred) save(scanned, true);
+    return now;
   }
 
   if (event === 'beforeshellexecution') {
@@ -250,7 +291,16 @@ export function verificationGate(input, event, host, root, envFile) {
       const saved = SHELL.test(name) ? snapshots() : [];
       if (saved.length) {
         const paired = input.tool_use_id ? saved.filter(n => n === shellCall) : saved;
-        reconcileShell(!!input.tool_use_id || paired.length === 1, true, paired);
+        const consumed = !!input.tool_use_id || paired.length === 1;
+        const now = reconcileShell(consumed, true, paired);
+        if (consumed && now && host === 'claude-code' && event === 'posttooluse' && mayContinueInBackground(input)) {
+          // Keep the earliest post-call baseline until Stop so late writes from
+          // an auto-backgrounded command are caught without re-reporting files
+          // already tracked above or masking an earlier backgrounded call.
+          const deferred = join(dir, DEFERRED_SHELL_SNAPSHOT);
+          if (!existsSync(deferred)) save(deferred, now);
+          rmSync(scanned, { force: true });
+        }
         if (!paired.length) for (const target of edits) track(target, undefined, true);
       } else {
         for (const target of edits) track(target, undefined, event === 'posttooluse' || event === 'afterfileedit');
@@ -308,6 +358,7 @@ export function verificationGate(input, event, host, root, envFile) {
   }
 
   reconcileShell(true);
+  rmSync(scanned, { force: true });
   for (const name of entries().filter(n => /^(check|before)-.*\.json$/u.test(n))) {
     rmSync(join(dir, name), { force: true });
   }

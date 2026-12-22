@@ -346,6 +346,102 @@ try {
         Assert-True (Test-Blocked (Invoke-Hook $tool 'Stop' $interrupted @{})) "$tool lost shell changes without a post-event"
         Pass "$tool interrupted shell write"
 
+        if ($tool -eq 'claude-code') {
+            $lateExistingBsl = Join-Path $Project 'src/cf/late-existing.bsl'
+            $lateExistingXml = Join-Path $Project 'src/cf/late-existing.xml'
+            $lateUntouched = Join-Path $Project 'src/cf/late-untouched.bsl'
+            Write-Fixture $lateExistingBsl 'initial bsl'
+            Write-Fixture $lateExistingXml '<initial/>'
+            Write-Fixture $lateUntouched 'untouched bsl'
+
+            $lateCleanBsl = @{ structuredContent = @{ diagnostics = @(); summary = @{ total = 0; returned = 0; truncated = $false } } }
+            $lateCleanXml = @{ content = @(@{ type = 'text'; text = '{"status":"success","data":{"status":"valid","errors":[]}}' }) }
+
+            # Late created .bsl after early empty PostToolUse (empty string response).
+            $lateCreatedBsl = Join-Path $Project 'src/cf/late-created.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-bsl-create' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-bsl-create' @{ command = '.\bg.ps1' } 'Bash' '' -CallId 'late-1')
+            Write-Fixture $lateCreatedBsl 'late created bsl'
+            $lateStop = Invoke-Hook 'claude-code' 'Stop' 'late-bsl-create' @{}
+            Assert-True ((Test-Blocked $lateStop) -and $lateStop.Raw.Contains('late-created.bsl') -and -not $lateStop.Raw.Contains('late-untouched.bsl')) 'Claude Code missed late created BSL after early empty PostToolUse'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-bsl-create' @{ file_path = 'late-created.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-chk-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-bsl-create' @{ file_path = 'late-created.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-chk-1')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-bsl-create' @{} -Round 1))) 'Claude Code did not clear verified late BSL'
+
+            # Late modified .bsl after early empty PostToolUse ({stdout:"", stderr:"", interrupted:false}).
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-bsl-mod' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-2')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-bsl-mod' @{ command = '.\bg.ps1' } 'Bash' @{ stdout = ''; stderr = ''; interrupted = $false } -CallId 'late-2')
+            Write-Fixture $lateExistingBsl 'modified late bsl'
+            $lateStop = Invoke-Hook 'claude-code' 'Stop' 'late-bsl-mod' @{}
+            Assert-True ((Test-Blocked $lateStop) -and $lateStop.Raw.Contains('late-existing.bsl') -and -not $lateStop.Raw.Contains('late-untouched.bsl')) 'Claude Code missed late modified BSL after early empty PostToolUse'
+
+            # Late created and modified .xml after early empty PostToolUse ({} and omitted response).
+            $lateCreatedXml = Join-Path $Project 'src/cf/late-created.xml'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-xml-create' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-3')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-xml-create' @{ command = '.\bg.ps1' } 'Bash' @{} -CallId 'late-3')
+            Write-Fixture $lateCreatedXml '<late-created/>'
+            $lateStop = Invoke-Hook 'claude-code' 'Stop' 'late-xml-create' @{}
+            Assert-True ((Test-Blocked $lateStop) -and $lateStop.Raw.Contains('late-created.xml') -and -not $lateStop.Raw.Contains('late-untouched.bsl')) 'Claude Code missed late created XML after early empty PostToolUse'
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-xml-create' @{ object_type = 'Fixture'; xml_content = '<late-created/>' } 'mcp__onec_code__verify_xml' $lateCleanXml -CallId 'late-chk-3')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-xml-create' @{} -Round 1))) 'Claude Code did not clear verified late XML'
+
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-xml-mod' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-4')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-xml-mod' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-4')
+            Write-Fixture $lateExistingXml '<modified-late/>'
+            $lateStop = Invoke-Hook 'claude-code' 'Stop' 'late-xml-mod' @{}
+            Assert-True ((Test-Blocked $lateStop) -and $lateStop.Raw.Contains('late-existing.xml')) 'Claude Code missed late modified XML after omitted-response PostToolUse'
+
+            # PowerShell tool late write + sequential backgrounded then synchronous command.
+            $latePsBsl = Join-Path $Project 'src/cf/late-ps.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-ps-seq' @{ command = '.\bg.ps1' } 'PowerShell' -CallId 'late-5a')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-ps-seq' @{ command = '.\bg.ps1' } 'PowerShell' @{ stdout = ''; stderr = ''; exitCode = 0 } -CallId 'late-5a')
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-ps-seq' @{ command = 'echo ok' } 'Bash' -CallId 'late-5b')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-ps-seq' @{ command = 'echo ok' } 'Bash' @{ stdout = "ok`n"; stderr = '' } -CallId 'late-5b')
+            Write-Fixture $latePsBsl 'late powershell bsl'
+            $lateStop = Invoke-Hook 'claude-code' 'Stop' 'late-ps-seq' @{}
+            Assert-True ((Test-Blocked $lateStop) -and $lateStop.Raw.Contains('late-ps.bsl')) 'Claude Code lost deferred baseline after a subsequent synchronous shell command'
+
+            # Empty success with no writes passes and does not flag pre-existing files.
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-noop' @{ command = 'true' } 'Bash' -CallId 'late-6')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-noop' @{ command = 'true' } 'Bash' @{ stdout = ''; stderr = ''; interrupted = $false } -CallId 'late-6')
+            $noopStop = Invoke-Hook 'claude-code' 'Stop' 'late-noop' @{}
+            Assert-True (-not (Test-Blocked $noopStop) -and -not $noopStop.StdErr) 'Claude Code falsely blocked an empty shell command with no file changes'
+
+            # Post-Stop external modification in the same session is not flagged after deferred baseline cleanup.
+            Write-Fixture $lateUntouched 'external edit after stop'
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-noop' @{}))) 'Claude Code kept deferred shell baseline across Stop'
+
+            # Normal synchronous write with empty stdout is tracked once and verified cleanly.
+            $syncOnce = Join-Path $Project 'src/cf/sync-once.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-sync-once' @{ command = '.\gen.ps1' } 'Bash' -CallId 'late-7')
+            Write-Fixture $syncOnce $objectExample.bad
+            $syncPost = Invoke-Hook 'claude-code' 'PostToolUse' 'late-sync-once' @{ command = '.\gen.ps1' } 'Bash' @{ stdout = ''; stderr = '' } -CallId 'late-7'
+            Assert-True (([regex]::Matches([string]$syncPost.Json.hookSpecificOutput.additionalContext, 'get-object-in-loop')).Count -eq 1) 'Claude Code did not report normal shell write finding exactly once'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-sync-once' @{ file_path = 'sync-once.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-7-chk')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-sync-once' @{ file_path = 'sync-once.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-7-chk')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-sync-once' @{}))) 'Claude Code re-blocked a verified synchronous shell write'
+
+            # Late write verified before Stop (even after an earlier validator call) passes cleanly.
+            $latePreVerified = Join-Path $Project 'src/cf/late-preverified.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-preverify' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-8')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-preverify' @{ command = '.\bg.ps1' } 'Bash' '' -CallId 'late-8')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-preverify' @{ file_path = 'late-untouched.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-8-early')
+            Write-Fixture $latePreVerified 'verified before stop'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-preverify' @{ file_path = 'late-preverified.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-8-chk')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-preverify' @{ file_path = 'late-preverified.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-8-chk')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-preverify' @{}))) 'Claude Code failed to credit validation of a late-written BSL before Stop'
+
+            # Abandoned session deferred baseline never leaks into the next session.
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-abandoned-a' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-9')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-abandoned-a' @{ command = '.\bg.ps1' } 'Bash' '' -CallId 'late-9')
+            $lateLeaked = Join-Path $Project 'src/cf/late-leaked.bsl'
+            Write-Fixture $lateLeaked 'written after session A'
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-next-b' @{ file_path = $lateLeaked } 'Read')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-next-b' @{}))) 'Claude Code leaked deferred shell state to the next session'
+
+            Pass 'Claude Code late BSL/XML writes after early empty PostToolUse (COM-12991)'
+        }
+
         $race = "race-$tool"
         $racePath = Join-Path $Project 'src/cf/race.bsl'
         $checkArgs = @{ file_path = 'race.bsl' } # relative to EXPORT_PATH
