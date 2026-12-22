@@ -1021,10 +1021,16 @@ if (Test-Path -LiteralPath $claudeOpsxDir) {
     foreach ($f in (Get-ChildItem -LiteralPath $claudeOpsxDir -Filter '*.md' -File)) {
         $opsxCount++
         $fm = Get-Frontmatter -Path $f.FullName
+        $dmi = ($null -ne $fm -and $fm.Keys.Contains('disable-model-invocation') -and ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -eq 'true')
         if ($null -eq $fm) {
             Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code opsx command missing YAML frontmatter'
         }
-        elseif (-not $fm.Keys.Contains('disable-model-invocation') -or ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -ne 'true') {
+        elseif ($f.Name -eq 'sync.md') {
+            if ($dmi) {
+                Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code opsx/sync.md must not set disable-model-invocation: true (opsx/archive.md invokes /opsx:sync inline)'
+            }
+        }
+        elseif (-not $dmi) {
             Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code opsx command must set disable-model-invocation: true to avoid startup context bloat'
         }
     }
