@@ -6,11 +6,11 @@ category: tooling
 
 # MCP-first search discipline
 
-Classify the question first. Analysis includes locating unknown source paths and initial orientation by listing, globbing or scanning modules. Reading a known file is a direct lookup subject to *Full-file `Read` — fragment first*.
+Classify the question first. Analysis includes finding callers/usages/impact, extension bindings, code by behaviour, or orienting in unknown source trees. Exact literal text and locating a named routine's declaration go straight to `rg` with no MCP attempt or note. Reading a known edit target or small file is direct work (*Full-file `Read` — fragment first*).
 
-**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` (`content/rules/mcp-policy.md → Tool availability`) and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
+**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` directly per `content/rules/tool-policy.md` and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
 
-**Explicit project on scoped calls.** For extensions or a multi-project graph, map current roots to `list_graph_projects`' returned base `project_id`, state it once and pass it on every supported project-data call (retries, comparisons, cursors included). Never omit scope or substitute list order, display name, `EXTENSION_NAME` or legacy `project_name`. Extensions are layers of one base `project_id`, never separate projects; follow each server's live schema (`content/rules/multi-contour-search.md`, `content/rules/extension-workspace.md`). Resolve ambiguity from descriptors before asking; local work with known scope continues.
+**Explicit project on scoped calls.** For extensions or a multi-project graph, map current roots to the base `project_id` via `list_graph_projects` and pass it on every project-data call; never invent selectors or treat an extension as a separate project (`content/rules/multi-contour-search.md`, `content/rules/extension-workspace.md`).
 
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: img-grid-analysis
-description: "Overlay a numbered grid on an image to determine column proportions for layout generation. Use when creating MXL spreadsheet layouts from screenshots or scanned print forms."
+description: "Overlay a numbered grid on an image/screenshot to measure column proportions for MXL layout generation."
 ---
 
 # Image Grid Analysis — Grid Overlay for Layout Design

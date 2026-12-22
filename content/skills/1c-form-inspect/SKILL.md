@@ -1,6 +1,6 @@
 ---
 name: 1c-form-inspect
-description: "Read 1C managed and ordinary forms — similar forms, element trees, bindings, commands, handlers, form / role / report artifacts, form XSD or format spec — via the code-metadata, graph and docs MCP. Use before generating or changing a form; mutations go through 1c-metadata-manage."
+description: "Read 1C forms (trees, bindings, commands, handlers, XSD/format specs) via code/graph/docs MCP before form changes; mutations use 1c-metadata-manage."
 argument-hint: "<Kind.Name> [form name]"
 allowed-tools: mcp__1c-code-metadata-mcp__search_forms, mcp__1c-code-metadata-mcp__inspect_form_layout, mcp__1c-code-metadata-mcp__get_form_artifact, mcp__1c-code-metadata-mcp__get_xsd_schema, mcp__1c-graph-metadata-mcp__get_form_structure, mcp__1c-graph-metadata-mcp__find_form_links, mcp__1C-docs-mcp__formatspec
 ---

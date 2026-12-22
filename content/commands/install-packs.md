@@ -8,7 +8,7 @@ userOnly: true
 
 Manages optional domain packs shipped under `content/packs/` in the `1c-rules` source repository. Packs are **not** installed by default so core context stays lean; users may opt in during initial setup (`install.ps1 init -Packs ...`) or add/remove them at any time with this command.
 
-## Catalog (`content/packs/packs.json`)
+## Catalog (`packs.json` in the `1c-rules` source repository)
 
 | Pack ID | Title | Contents |
 |---|---|---|

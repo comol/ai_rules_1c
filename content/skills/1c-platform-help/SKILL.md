@@ -1,6 +1,6 @@
 ---
 name: 1c-platform-help
-description: "Verify 1C platform syntax and capabilities, standards, formats, ITS and БСП APIs via MCP. For standard БСП features check surveys, private notes, reminders, home page counters, startup notices, admin panels or manual ordering. Skip prose edits."
+description: "Verify 1C platform syntax/capabilities, routed standards, format specs, ITS and БСП APIs via MCP. Skip prose-only edits."
 argument-hint: "<name | capability description> [version]"
 allowed-tools: mcp__1C-docs-mcp__docsearch, mcp__1C-docs-mcp__docinfo, mcp__1C-docs-mcp__standards, mcp__1C-docs-mcp__formatspec, mcp__1c-ssl-mcp__ssl_search, mcp__1c-code-check-mcp__its_help, mcp__1c-code-check-mcp__fetch_its, mcp__1c-code-check-mcp__search_1c_documentation, mcp__1c-code-check-mcp__config_help, mcp__1c-code-metadata-mcp__helpsearch
 ---

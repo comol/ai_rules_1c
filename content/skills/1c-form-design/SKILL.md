@@ -1,6 +1,6 @@
 ---
 name: 1c-form-design
-description: "Design or review the visible layout of a 1C managed form, a DCS (СКД) report variant or an MXL print form. Use for field order, captions, table widths, totals and pagination."
+description: "Design or review layout of a 1C managed form, DCS (СКД) variant or MXL print form — field order, captions, table widths, totals, pagination."
 ---
 
 # Design a 1C form, report or print layout

@@ -1,13 +1,13 @@
 ---
 name: mcp-1c-tools
-description: "Router for non-memory 1C MCP operations: select the server, operation skill with exact arguments, and fallback. Load before choosing a 1C tool; memory-only work enters through project-memory.md."
+description: "Router for non-memory 1C MCP operations: server selection, operation skill and fallback. Load when 1C MCP is exposed; memory-only uses project-memory.md."
 ---
 
 # MCP tools for 1C — router
 
-Apply `content/rules/mcp-policy.md → Tool availability` before routing: `.dev.env` `TOOL_*` policy plus callable tools and verified scope. Config entries alone prove nothing. The same policy owns obligations, budgets and typed-error recovery. Search: `content/rules/mcp-first-search.md`; task sequences: `content/rules/tooling-playbooks.md`.
+Apply `content/rules/tool-policy.md` before routing (`.dev.env` `TOOL_*` policy plus callable tools and verified scope). Obligations and typed-error recovery: `content/rules/mcp-policy.md`; validator budgets: `content/rules/verification-policy.md`; search: `content/rules/mcp-first-search.md`; full-cycle playbooks (not quick-fix): `content/rules/tooling-playbooks.md`.
 
-**Project scope is part of the call.** For extensions or a multi-project graph, first match the current source roots to a returned base `project_id` through `list_graph_projects` (`content/rules/multi-contour-search.md`). Supply it explicitly on every graph project-data call that exposes it, including paging and evidence. Resolve extension-layer coverage separately. Use each other server's actual selector (`configurationId` or another field only if exposed); its identifiers are not interchangeable with graph IDs. If a tool has no explicit selector, require a verified fixed/session/entity scope or use a suitable scoped tool/fallback. Never invent unsupported parameters or accept a default/foreign project as the current one. Reuse a valid mapping until the workspace/server context changes.
+**Project scope.** For extensions or a multi-project graph, resolve the base `project_id` / server selector per `content/rules/multi-contour-search.md` and pass it on every scoped call; reuse a valid mapping until the workspace or server context changes.
 
 ## Need → operation skill
 
@@ -15,7 +15,7 @@ Load the skill for the operation, not this whole catalogue. Each skill lists the
 
 | Need | Skill | Servers |
 |---|---|---|
-| Locate or read BSL code, module layout, members of a context | `content/skills/1c-code-search/SKILL.md` | graph, code |
+| Analysis search for BSL code (by behaviour, module layout, context members; literal text & exact declarations → `rg`) | `content/skills/1c-code-search/SKILL.md` | graph, code |
 | Facts about a metadata object: passport, attributes, tabular-part columns, objects by category or description | `content/skills/1c-meta-info/SKILL.md` | graph, code |
 | Callers, usages, event subscriptions, impact, register writers, extension layers | `content/skills/1c-impact/SKILL.md` | graph, code |
 | Read forms, form artifacts, XSD / format specs before a form change | `content/skills/1c-form-inspect/SKILL.md` | code, graph, docs |

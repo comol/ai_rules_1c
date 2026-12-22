@@ -1,7 +1,7 @@
 ---
 description: Show the active rules profile or set AGENT_MODEL in .dev.env. Does not switch the client model.
 userOnly: true
-argumentHint: "[opus5|sonnet5|fable5|gpt56|gpt6|gpt63|deepseekglmqwen|<model name>|auto|status|off|reset]"
+argumentHint: "[opus56|opus5|sonnet5|fable5|gpt56|gpt6|gpt63|deepseekglmqwen|<model name>|auto|status|off|reset]"
 ---
 
 # /rulesmodel — adapt the rules to the active model
@@ -16,14 +16,15 @@ Load `content/rules/model-adaptation.md` first. This command edits only `AGENT_M
 - `reset` / `clear` / `сброс` — clear the value and resume selection by model identity.
 - For other input use the table. On unsupported or ambiguous input keep the file unchanged and ask for a supported choice only in this explicit configuration flow. Never offer a neighbour as a match.
 
-Match the entire name case-insensitively. Ignore provider prefixes, separators and client decorations (`#xhigh`, `-high-fast`, `-thinking`, dated snapshots). Keep the version and tier. A bare `astra` / `астра`, `sol`, `terra`, `luna` or number is ambiguous. GPT-6.3 alone denotes Astra. Other 6.3 tiers and later GPT versions have no match. Bare DeepSeek, GLM and Qwen select the current shared line. Older generations remain unsupported.
+Match the entire name case-insensitively. Ignore provider prefixes, separators and client decorations (`#xhigh`, `-high-fast`, `-thinking`, dated snapshots including `YYYYMMDD`). Keep the minor version and tier for every vendor. A bare `astra` / `астра`, `sol`, `terra`, `luna`, `fable`, `mythos` or number is ambiguous. GPT-6.3 alone denotes Astra; other 6.3 tiers, later GPT versions and unlisted Claude minors (such as Opus 5.5) have no match. Bare DeepSeek, GLM and Qwen select the current shared line. Older generations remain unsupported.
 
 ### Accepted spellings
 
 | Slug | Recognised as |
 |---|---|
-| `opus5` | `opus5`, `opus 5`, `opus-5`, `claude-opus-5`, `claude opus 5`, `Claude Opus 5.0`, `клод опус 5`, `опус 5` |
-| `sonnet5` | `sonnet5`, `sonnet 5`, `claude-sonnet-5`, `Claude Sonnet 5`, `сонет 5`, `соннет 5` |
+| `opus56` | `opus56`, `opus 5.6`, `opus-5.6`, `claude-opus-5-6`, `Claude Opus 5.6`, `anthropic/claude-opus-5-6`, `клод опус 5.6`, `опус 5.6` |
+| `opus5` | `opus5`, `opus 5`, `opus-5`, `claude-opus-5`, `claude opus 5`, `Claude Opus 5.0`, `клод опус 5`, `опус 5` (5.0 only; not 5.5 or 5.6) |
+| `sonnet5` | `sonnet5`, `sonnet 5`, `claude-sonnet-5`, `Claude Sonnet 5.0`, `сонет 5`, `соннет 5` (5.0 only) |
 | `fable5` | `fable5`, `fable 5`, `claude-fable-5`, `Claude Fable 5`, `fable 5.1`, `claude-fable-5-1`, `fable 5.2`, `claude-fable-5-2`, `mythos5`, `claude-mythos-5`, `claude-mythos-5-1`, `claude-mythos-5-2`, `фейбл 5`, `фейбл 5.2`, `фабл 5`, `мифос 5` |
 | `gpt56` | `gpt56`, `gpt5.6`, `gpt-5.6`, `GPT 5.6`, `openai gpt-5.6`, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`, `гпт 5.6`, `гпт-5.6` |
 | `gpt63` | `gpt63`, `GPT-6.3 Astra`, `gpt-6.3-astra`, `openai/gpt-6.3-astra`, `гпт 6.3 астра`, `астра 6.3`, `gpt-6.3` |

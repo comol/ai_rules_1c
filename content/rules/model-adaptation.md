@@ -12,7 +12,7 @@ Load for `/rulesmodel`, a profile edit, mismatch or conflict. Ordinary tasks nee
 
 Profiles tune initiative and communication for a specific model. Verification, tools and delivery requirements are shared.
 
-Sources of the deltas: the Anthropic prompting best-practices set (`platform.claude.com/docs/en/build-with-claude/prompt-engineering/…`, including the per-model pages for Opus 5 / Sonnet 5 / Fable 5 / Fable 5.2), the Anthropic context-engineering guide for the Claude 5 generation (`claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models`, July 2026 — lean context, judgement over hard style constraints, described interfaces over worked examples, progressive disclosure, code-form references), the OpenAI prompting guides for [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices) and [GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices), [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra), and for the shared DeepSeek / GLM / Qwen profile the vendor API guides (`api-docs.deepseek.com`, `docs.z.ai`, `alibabacloud.com/help/en/model-studio`) plus the per-model results of the 1C benchmark (`vibecoding1c.ru/bench`). Only the **model-specific** parts of those guides are allowed into profiles; everything a guide states for all models belongs to §5 below and is always in force.
+Sources of the deltas: the Anthropic prompting best-practices set (`platform.claude.com/docs/en/build-with-claude/prompt-engineering/…`, including the per-model pages for Opus 5.6 / Opus 5.0 / Sonnet 5 / Fable 5 / Fable 5.2, [Claude Opus 5.6 overview](https://platform.claude.com/docs/en/models/opus-5-6/overview), and [Effort](https://platform.claude.com/docs/en/build-with-claude/effort)), the Anthropic context-engineering guide for the Claude 5 generation (`claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models`, July 2026 — lean context, judgement over hard style constraints, described interfaces over worked examples, progressive disclosure, code-form references), the OpenAI prompting guides for [GPT-6.3 Astra](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices) and [GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices), [Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra), and for the shared DeepSeek / GLM / Qwen profile the vendor API guides (`api-docs.deepseek.com`, `docs.z.ai`, `alibabacloud.com/help/en/model-studio`) plus the per-model results of the 1C benchmark (`vibecoding1c.ru/bench`). Only the **model-specific** parts of those guides are allowed into profiles; everything a guide states for all models belongs to §5 below and is always in force.
 
 ## 2. Selecting the profile
 
@@ -20,14 +20,15 @@ The profile follows **the model you know you are running**. `AGENT_MODEL` in `.d
 
 | Model you run | Slug | Profile file |
 |---|---|---|
-| Claude Opus 5 | `opus5` | `content/rules/model-opus5.md` |
-| Claude Sonnet 5 | `sonnet5` | `content/rules/model-sonnet5.md` |
+| Claude Opus 5.6 (`claude-opus-5-6`) | `opus56` | `content/rules/model-opus56.md` |
+| Claude Opus 5 (5.0) | `opus5` | `content/rules/model-opus5.md` |
+| Claude Sonnet 5 (5.0) | `sonnet5` | `content/rules/model-sonnet5.md` |
 | Claude Fable 5, 5.1, 5.2 (and Claude Mythos of the same versions) | `fable5` | `content/rules/model-fable5.md` |
 | GPT-5.6 | `gpt56` | `content/rules/model-gpt56.md` |
 | GPT-6.3 Astra (`gpt-6.3-astra`) | `gpt63` | `content/rules/model-gpt63.md` |
 | GPT-6 (6.0), GPT-6.1, GPT-6.2 (Astra, Sol, Terra, Luna) | `gpt6` | `content/rules/model-gpt6.md` |
 | DeepSeek V4 (V4, V4 Pro, V4.1 Flash), GLM 5 (5.1–5.4), Qwen 3.6–3.8 and Qwen4 — one shared profile | `deepseekglmqwen` | `content/rules/model-deepseekglmqwen.md` |
-| any other model | — | *no profile — the base ruleset applies as written* |
+| any other model (including Claude Opus 5.5 and unlisted minors) | — | *no profile — the base ruleset applies as written* |
 
 1. `AGENT_MODEL=off` disables the layer for every agent, including subagents.
 2. If you know your model, use its row. If a configured profile does not apply, report the mismatch and suggest `/rulesmodel` without rewriting `.dev.env`. This includes a known unsupported model with a configured profile: use base rules and flag the mismatch.
@@ -36,7 +37,7 @@ The profile follows **the model you know you are running**. `AGENT_MODEL` in `.d
 
 ## 3. Accepted spellings (normalisation)
 
-Match the full model and version, including the GPT minor and tier where specified. For manual values and `/rulesmodel` use `content/commands/rulesmodel.md → Accepted spellings`. Store the dot-free slug. Unsupported or ambiguous input has no match.
+Match the full model and minor version for every vendor, including the tier where specified. For manual values and `/rulesmodel` use `content/commands/rulesmodel.md → Accepted spellings`. Store the dot-free slug. Unsupported or ambiguous input (including unlisted Claude minors such as Opus 5.5) has no match.
 
 ## 4. Precedence — what a profile may and may not change
 

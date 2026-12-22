@@ -370,7 +370,16 @@ function ConvertFrom-Scalar {
     $c = $Raw[0]
     if ($c -eq '"' -and $Raw.EndsWith('"')) {
         $inner = $Raw.Substring(1, $Raw.Length - 2)
-        return $inner -replace '\\"', '"'
+        return [regex]::Replace($inner, '\\([\\nrt"])', {
+            param($m)
+            switch ($m.Groups[1].Value) {
+                'n' { "`n" }
+                'r' { "`r" }
+                't' { "`t" }
+                '"' { '"' }
+                '\' { '\' }
+            }
+        })
     }
     if ($c -eq "'" -and $Raw.EndsWith("'")) {
         return $Raw.Substring(1, $Raw.Length - 2)
@@ -2951,8 +2960,9 @@ function Resolve-ModelTiers {
 
 $script:AgentModelKey = 'AGENT_MODEL'
 $script:AgentModelProfiles = [ordered]@{
-    opus5   = 'Claude Opus 5'
-    sonnet5 = 'Claude Sonnet 5'
+    opus56  = 'Claude Opus 5.6'
+    opus5   = 'Claude Opus 5.0'
+    sonnet5 = 'Claude Sonnet 5.0'
     fable5  = 'Claude Fable 5 / Mythos 5'
     gpt56   = 'GPT-5.6'
     gpt6    = 'GPT-6 / 6.1 / 6.2 (Astra, Sol, Terra, Luna)'
@@ -2976,7 +2986,7 @@ function Resolve-AgentModelSlug {
     # Remove known decorations only. Preserve the minor version and tier:
     # a future id containing 'gpt6' or 'astra' is not a supported model.
     $s = $s -replace '^.*[\\/]','' -replace '^(openai|anthropic)[ _-]*',''
-    $s = $s -replace '([ #_-](thinking|low|medium|high|xhigh|max|fast|\d{4}-\d{2}-\d{2}|\d{4}\.\d{2}\.\d{2}))+$',''
+    $s = $s -replace '([ #_-](thinking|low|medium|high|xhigh|max|fast|\d{4}-\d{2}-\d{2}|\d{4}\.\d{2}\.\d{2}|\d{8}))+$',''
     # Keep version boundaries: gpt63 is a slug, gpt-6.3 is a model, gpt-63 is neither.
     $s = $s -replace '\s+|[._‐‑–]', '-'
 
@@ -2986,7 +2996,8 @@ function Resolve-AgentModelSlug {
     if ($s -match '^(gpt-?6-3(-?astra)?|astra-?6-3)$') { return 'gpt63' }
     if ($s -match '^(gpt-?6(-[012])?(-?(astra|sol|terra|luna))?|astra-?6(-[012])?)$') { return 'gpt6' }
     if ($s -match '^gpt-?5-6(-?(sol|terra|luna))?$') { return 'gpt56' }
-    if ($s -match '^(claude-?)?(fable|mythos)(-?5(-[012])?)?$') { return 'fable5' }
+    if ($s -match '^(claude-?)?(fable|mythos)-?5(-[012])?$') { return 'fable5' }
+    if ($s -match '^(claude-?)?opus-?5-6$') { return 'opus56' }
     if ($s -match '^(claude-?)?opus-?5(-0)?$') { return 'opus5' }
     if ($s -match '^(claude-?)?sonnet-?5(-0)?$') { return 'sonnet5' }
     # Bare families select the shared profile. Match explicit versions in full,
@@ -3002,8 +3013,8 @@ function Read-AgentModelChoice {
     if ($NonInteractive) { return '' }
     Write-Info ''
     Write-Info '  Профиль правил на случай, если агент не определит свою модель (модель клиента не меняется):'
-    Write-Info '    [1] Claude Opus 5               (opus5)'
-    Write-Info '    [2] Claude Sonnet 5             (sonnet5)'
+    Write-Info '    [1] Claude Opus 5.0             (opus5)'
+    Write-Info '    [2] Claude Sonnet 5.0           (sonnet5)'
     Write-Info '    [3] Claude Fable 5 / Mythos 5   (fable5)'
     Write-Info '    [4] GPT-5.6                     (gpt56)'
     Write-Info '    [5] GPT-6 / 6.1 / 6.2           (gpt6: Astra, Sol, Terra, Luna)'
@@ -3011,6 +3022,7 @@ function Read-AgentModelChoice {
     Write-Info '    [7] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
     Write-Info '    [8] ввести название модели или off (выключить профили)'
     Write-Info '    [9] GPT-6.3 Astra               (gpt63)'
+    Write-Info '    [10] Claude Opus 5.6            (opus56)'
     $choice = Read-Required '  Выбор модели головного агента' '7'
     switch ($choice) {
         '1' { return 'opus5' }
@@ -3020,6 +3032,7 @@ function Read-AgentModelChoice {
         '5' { return 'gpt6' }
         '6' { return 'deepseekglmqwen' }
         '9' { return 'gpt63' }
+        '10' { return 'opus56' }
         '8' { return Resolve-RequestedAgentModel -Raw (Read-Required '  Название модели или off (Enter — не задавать)' '') }
         default { return '' }
     }

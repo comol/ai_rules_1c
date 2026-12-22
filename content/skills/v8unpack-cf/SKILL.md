@@ -1,6 +1,6 @@
 ---
 name: v8unpack-cf
-description: "Read/write whole 1C binaries (CF/CFE/EPF via `v8unpack`) and unpack `.efd` distributions/updates to `.cf`/`.cfu` headless (Python stdlib, no platform). One ordinary form (`Form.bin`) is `form-ordinary`."
+description: "Unpack/rebuild 1C binaries (CF/CFE/EPF via v8unpack) and headless .efd distributions to .cf/.cfu. Single ordinary Form.bin uses form-ordinary."
 ---
 
 # v8unpack-cf — read and write 1C binary artifacts

@@ -1,10 +1,6 @@
 ---
 name: caveman
-description: >
-  Terse "caveman" reply style, full technical accuracy. CAVEMAN=auto
-  (default): on for development (write / fix / refactor / deploy), off for
-  analysis / docs / review; on / off override. Force on: /caveman, "коротко";
-  off: "stop caveman", "обычный режим". Levels lite / full / ultra.
+description: "Terse caveman reply style with exact code/evidence. CAVEMAN=auto (dev on, analysis/review/docs off), on/off override; /caveman, «коротко», «обычный режим»; levels lite/full/ultra."
 ---
 
 # caveman — terse output style

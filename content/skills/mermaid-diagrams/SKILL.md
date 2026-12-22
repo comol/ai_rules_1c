@@ -1,6 +1,6 @@
 ---
 name: mermaid-diagrams
-description: "Mermaid diagrams that render across viewers and stay agent-parseable. Use when drawing a flowchart, sequence, state or other diagram in Markdown or docs."
+description: "Author Mermaid diagrams (flowcharts, sequence, state, ER) that render cleanly across viewers in Markdown or docs."
 ---
 
 # Mermaid Diagrams Skill

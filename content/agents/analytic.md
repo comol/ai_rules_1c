@@ -1,6 +1,6 @@
 ---
 name: 1c-analytic
-description: "1C business analyst: analyzes existing code and metadata, writes PRDs and specifications, answers architectural questions in 1C terms without writing code. Use PROACTIVELY for requirements analysis or specifications."
+description: "1C business analyst: analyzes code and metadata, writes PRDs, specs and architectural answers without editing code. Use for requirements analysis or specifications."
 modelTier: analysis
 tools: ["Read", "Write", "Edit", "Grep", "Glob", "MCP"]
 isSubagent: true

@@ -1,6 +1,6 @@
 ---
 name: powershell-windows
-description: "PowerShell scripting rules for Windows environment. Use when running shell commands, Docker operations, or HTTP requests on Windows PowerShell."
+description: "Windows PowerShell 5.1 scripting rules (UTF-8, escaping, Docker, HTTP) for shell commands on Windows."
 ---
 
 # PowerShell Windows — Scripting Rules

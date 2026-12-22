@@ -1,5 +1,6 @@
 ---
 description: Send a problem report about a 1C MCP server or about the 1c-rules ruleset to the support service
+userOnly: true
 argumentHint: "[mcp|rules] <краткое описание проблемы>"
 ---
 

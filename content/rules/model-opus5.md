@@ -1,12 +1,12 @@
 ---
-description: Claude Opus 5 profile — only when running as that model; reports, narration, delegation, effort
+description: Claude Opus 5.0 only (opus5) — reports, narration, delegation, effort
 alwaysApply: false
 category: workflow
 ---
 
-# Model profile — Claude Opus 5
+# Model profile — Claude Opus 5.0
 
-**Load:** you know you run as Claude Opus 5, or cannot tell and `AGENT_MODEL=opus5`; never with `AGENT_MODEL=off`; once per session, before the first non-trivial task. Contract and invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate stays as written. The model runs the ruleset well; these are the behaviours that most often need tuning.
+**Load:** you know you run as Claude Opus 5.0 (`claude-opus-5`), or cannot tell and `AGENT_MODEL=opus5`; never with `AGENT_MODEL=off` (Claude Opus 5.6 uses `model-opus56.md`, Opus 5.5 uses base rules); once per session, before the first non-trivial task. Contract and invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate stays as written. The model runs the ruleset well; these are the behaviours that most often need tuning.
 
 ## 1. Verbosity and the delivery report
 

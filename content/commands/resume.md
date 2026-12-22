@@ -1,5 +1,6 @@
 ---
 description: Continue an active task from its handoff after checking current workspace state, remaining work and evidence freshness
+userOnly: true
 argumentHint: "[handoff path or task focus]"
 ---
 

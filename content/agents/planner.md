@@ -1,6 +1,6 @@
 ---
 name: 1c-planner
-description: "1C planning specialist: turns complex features and refactoring into actionable implementation plans — task breakdown, dependencies, risks. Use PROACTIVELY for feature implementation, architectural changes or complex refactoring."
+description: "1C planning specialist: turns complex features and refactoring into actionable plans — breakdown, dependencies, risks. Use for multi-step features or architectural changes."
 modelTier: analysis
 tools: ["Read", "Write", "Edit", "Grep", "Glob", "MCP"]
 isSubagent: true

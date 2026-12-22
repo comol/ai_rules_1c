@@ -1,5 +1,5 @@
 ---
-description: when writing code that integrates 1C with another system (HTTP services, REST, message queues, webhooks)
+description: 1C integrations with external systems — HTTP services, REST, SOAP/OData, message queues, webhooks; load for integration code
 alwaysApply: false
 category: integrations
 ---

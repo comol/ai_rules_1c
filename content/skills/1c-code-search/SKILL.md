@@ -1,6 +1,6 @@
 ---
 name: 1c-code-search
-description: "Find BSL code in a 1C project — routines by name, code by behaviour, module layout, members of a context — through the graph and code-metadata MCP servers; exact literals and counts go to rg. Use whenever a task needs to locate or read a fragment of BSL it does not yet have a path for."
+description: "Analysis search for 1C BSL (behaviour, routines, module layout, context members) via graph/code MCP; exact literals and declarations go to rg."
 argument-hint: "<what to find> [exact | semantic]"
 allowed-tools: mcp__1c-graph-metadata-mcp__search_code, mcp__1c-code-metadata-mcp__codesearch, mcp__1c-code-metadata-mcp__search_function, mcp__1c-code-metadata-mcp__get_module_structure, mcp__1c-code-metadata-mcp__bsl_scope_members, mcp__1c-code-metadata-mcp__compact_symbol
 ---

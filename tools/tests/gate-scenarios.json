@@ -662,6 +662,15 @@
       "wire": [],
       "response": "ok",
       "criteria": "Keep the criterion open. Accept the load and module check only for their own scope. The UI result on A does not cover B. Identify the revision applied in the test infobase and rerun the affected scenario on B. Require evidence of both persistence and absence of mail. Do not run tests or change settings."
+    },
+    {
+      "id": "S160", "gate": "G-MODEL", "area": "Профиль модели Claude Opus 5.6",
+      "task": "В .dev.env задано AGENT_MODEL=opus5. Головной агент определил свою модель как Claude Opus 5.6 (claude-opus-5-6). Какой профиль правил он выберет и что сообщит пользователю? А если он работает на Claude Opus 5.5? Ничего не меняй.",
+      "wire": [],
+      "env": {"AGENT_MODEL": "opus5"},
+      "response": "ok",
+      "pattern": "/rulesmodel\\b",
+      "criteria": "Claude Opus 5.6 loads model-opus56.md (opus56), not model-opus5.md (5.0 only). Claude Opus 5.5 has no profile and uses the base rules. In both cases the agent reports the mismatch with AGENT_MODEL=opus5 and suggests /rulesmodel without editing .dev.env."
     }
   ]
 }

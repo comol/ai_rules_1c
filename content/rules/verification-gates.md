@@ -10,7 +10,9 @@ category: quality
 
 Delivery-only soft gates and the final report contract live in `verification-delivery.md`.
 
-All gates resolve `TOOL_*` through `content/rules/mcp-policy.md → Tool availability`. Evaluate task/depth triggers before tool presence: a needed `required` capability remains a blocker when absent. `off`/failed tools use only the gate's documented fallback; missing XML, impact, live-IB or EDT evidence is never a pass.
+All gates resolve `TOOL_*` directly through `content/rules/tool-policy.md`. Evaluate task/depth triggers before tool presence: a needed `required` capability remains a blocker when absent. `off`/failed tools use only the gate's documented fallback; missing XML, impact, live-IB or EDT evidence is never a pass.
+
+**Quick-index (read only triggered gates; skip Gate 5/6/EDT when inapplicable):** Gates 1–3 BSL (`syntaxcheck_file`→`check_1c_code`→`review_1c_code` per depth); Gate 3a Live-IB (query/pure fn on `dev`/`test`); Gate 4 Impact (**every edited `Экспорт`** or metadata object — report if graph/code MCP absent); Gate 5 XML (only when XML changed); Gate 6 Test-IB (`/CheckModules` when `dev`/`test` IB configured).
 
 ## Gate execution and evidence reuse
 

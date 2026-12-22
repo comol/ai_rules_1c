@@ -1,6 +1,6 @@
 ---
 name: 1c-validate
-description: "Validate changed 1C artifacts — BSL by path (BSL Language Server), logic and performance (1С:Напарник check), style and ITS review, metadata XML against XSD — within the verification-policy budget. Use after every BSL or metadata edit."
+description: "Validate final saved 1C artifacts — BSL syntax (syntaxcheck_file), logic (check_1c_code), style/ITS (review_1c_code), metadata XML (verify_xml) — within verification-policy budget."
 argument-hint: "<module path | xml> [lines]"
 allowed-tools: mcp__1c-syntax-checker-mcp__syntaxcheck_file, mcp__1c-syntax-checker-mcp__syntaxcheck, mcp__1c-code-check-mcp__check_1c_code, mcp__1c-code-check-mcp__review_1c_code, mcp__1c-code-metadata-mcp__verify_xml
 ---
@@ -13,8 +13,8 @@ Select BSL validators from the depth table in `content/rules/verification-policy
 
 | Gate | Call | Arguments |
 |---|---|---|
-| 1 Syntax — saved file (default) | `syntaxcheck_file` | `file_path` relative to the mounted sources root, optional `lines="5, 10-20"` — save first; retry a failed path once, then fall back to text |
-| 1 Syntax — text (fallback) | `syntaxcheck` | `code` — only when the file tool is not exposed or the fragment has no file yet; confirm by path once written |
+| 1 Syntax — saved file (default) | `syntaxcheck_file` | `file_path` relative to the mounted sources root, optional `lines="5, 10-20"` — save first; retry once only with a corrected path (never repeat an identical failing path) |
+| 1 Syntax — text (fallback) | `syntaxcheck` | `code` — only when `syntaxcheck_file` is unexposed, the fragment has no file yet, or the file sits outside the mounted root (note that index checks do not run; confirm by path once written inside root) |
 | 2 Logic & performance | `check_1c_code` | exactly one of `code` or `files` (saved paths under declared workspace roots) |
 | 3 Style & ITS | `review_1c_code` | same shape as `check_1c_code` |
 | 5 Metadata XML | `verify_xml` | `xml_content`, `object_type` = the file's kind (descriptor — its type; `Форма`, `СКД`, `Макет`, `ПраваРоли` for `Rights.xml`); `xml_path`: `CODE_PATH` only, never copy files there |

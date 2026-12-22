@@ -1,5 +1,6 @@
 ---
 description: Review the current diff or selected files for unnecessary complexity; report evidence-backed simplifications without applying fixes
+userOnly: true
 argumentHint: "[<file-or-directory> ...]"
 ---
 

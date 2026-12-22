@@ -271,7 +271,7 @@ Read `<TARGET>\INSTALL.md` **fully** — this is the canonical source of truth. 
 - `<TARGET>\servers\01_HelpSearchServer.md` … `<TARGET>\servers\07_1CCodeChecker.md` — per-server `docker run` commands.
 - `<TARGET>\Graph_metadata_search\docker-compose.yml` and `<TARGET>\Graph_metadata_search\.env` — Compose stack for GraphMetadata + Neo4j.
 
-The source of truth at this step is **only files inside `<TARGET>`**. Do not replace them with instructions from `/checkmcp`, `https://docs.onerpa.ru/mcp-servery-1c`, `https://vibecoding1c.ru/`, `content/mcp-servers.json`, etc. Those sources may only be used to cross-check an already executed step.
+The source of truth at this step is **only files inside `<TARGET>`**. Do not replace them with instructions from `/checkmcp`, `https://docs.onerpa.ru/mcp-servery-1c`, `https://vibecoding1c.ru/`, etc. Those sources may only be used to cross-check an already executed step.
 
 ### 3. Ask for installation mode
 

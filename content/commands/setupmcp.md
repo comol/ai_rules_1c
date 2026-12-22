@@ -23,7 +23,7 @@ Apply `TOOL_*` policy from `content/rules/mcp-policy.md`. Preserve existing valu
 
 ## 2. Collect endpoints in one question
 
-Show the discovered connections with their purpose, scope (global/project), and whether their addresses are confirmed for this repository. Use `content/mcp-servers.json` only as a server-purpose catalog when available. An installer-generated localhost URL is a candidate, not evidence that this server is installed or serves the new project.
+Show the discovered connections with their purpose, scope (global/project), and whether their addresses are confirmed for this repository. Use *Target server catalog* in `content/commands/checkmcp.md` (or `mcp-servers.json` in the `1c-rules` source repository when available) only as a server-purpose catalog. An installer-generated localhost URL is a candidate, not evidence that this server is installed or serves the new project.
 
 Ask only for missing or ambiguous choices, in one compact question in the user's language. For a new project without confirmed connections, use this shape:
 

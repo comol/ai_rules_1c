@@ -6,7 +6,7 @@ category: development
 
 # Coding Standards — index
 
-Load only the matching owner. Fetch routed `standards(name="…")` from `1C-docs-mcp` (`AGENTS.md → Path convention`). Under `CODE_OWNER=user` (default), edited code wins on pure style (`AGENTS.md → Core Principles`; `CODE_OWNER=agent` → `dev-standards-env-process.md → CODE_OWNER`); ВерблюжьяНотация and non-style rules never yield.
+Load only the matching owner. Fetch routed `standards(name="…")` from `1C-docs-mcp` (`AGENTS.md → Path convention`). Under `CODE_OWNER=user` (default), edited code wins on pure formatting/naming style (`AGENTS.md → Core Principles`; `CODE_OWNER=agent` → `dev-standards-env-process.md → CODE_OWNER`); ВерблюжьяНотация, forbidden constructs and non-style rules never yield.
 
 | Topic | Owner |
 |---|---|
@@ -20,8 +20,8 @@ Load only the matching owner. Fetch routed `standards(name="…")` from `1C-docs
 | Architecture patterns, extensions, `COMОбъект` ban (XLSX → below), client-server interaction, **query hard rules** (no queries in loops, parameters, `КАК` aliases, equivalent virtual-table filters, `РезультатЗапроса = Запрос.Выполнить()`) | `standards(name="dev-standards-architecture") §2–§3` |
 | Reference attributes — no dot notation (`Контрагент.ИНН`); `ОбщегоНазначения.ЗначениеРеквизитаОбъекта` and batch variants **[Project rule — stricter than ITS standard]** | `standards(name="dev-standards-architecture") §4` |
 | Performance, anti-patterns, review defects, platform pitfalls | `standards(name="dev-standards-architecture") §5`, `standards(name="anti-patterns")`, `standards(name="review-defect-catalog")`, `standards(name="platform-solutions")` |
-| Queries — pre-flight | `query-design.md` (load first for non-trivial queries) |
-| Forms (managed/ordinary) | `forms.md` (load first; ordinary → `form-ordinary`) |
+| Queries — pre-flight and change contract | `query-design.md` (load before writing or changing any query) |
+| Forms (managed/ordinary) | `forms.md` (or `form-module.md` directly for pure `Form.Module.bsl` logic; ordinary → `form-ordinary`) |
 | Locks/transactions · logging · extensions · registers · СКД · БСП rights | `standards(name="locks-and-transactions")` · `standards(name="logging-strategy")` · `standards(name="extension-patterns")` · `standards(name="registers-design")` · `standards(name="dcs-design")` (two-pass — `standards(name="dcs-advanced-composition")`) · `standards(name="bsp-access-rights")` |
 | Data separation (SaaS) · performant BSP RLS · ЖР/ТЖ log analysis · localization (`НСтр`) · 8.3/8.5 compatibility | `data-separation.md` · `rls-performant-bsp.md` · `log-analysis.md` · `localization.md` · `platform-versions.md` |
 

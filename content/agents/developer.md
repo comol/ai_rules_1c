@@ -1,6 +1,6 @@
 ---
 name: 1c-developer
-description: "1C developer: creates modules, procedures, functions, queries and forms with MCP docs, syntax and metadata checks. Use PROACTIVELY for bulk or multi-module 1C code work; trivial single-file edits stay with the parent (subagents.md)."
+description: "1C developer: creates modules, queries and forms with MCP docs, syntax and metadata checks. Use for bulk or multi-module 1C code work; single-file edits stay with the parent (subagents.md)."
 modelTier: coding
 tools: ["Read", "Write", "Edit", "Grep", "Glob", "Shell", "MCP"]
 isSubagent: true

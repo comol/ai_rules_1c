@@ -4,6 +4,7 @@ description: "Archive a completed change in the experimental workflow"
 allowed-tools: Bash(openspec:*)
 category: "Workflow"
 tags: ["workflow", "archive", "experimental"]
+disable-model-invocation: true
 ---
 
 Archive a completed change in the experimental workflow.

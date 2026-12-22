@@ -1,6 +1,6 @@
 ---
 name: 1c-explorer
-description: "Read-only 1C codebase explorer, the project's ONLY exploration subagent — use instead of any host built-in Explore / generic scout. MCP-first; levels quick / medium / thorough. Use PROACTIVELY for 'where is X / how does Y work / who calls Z'."
+description: "Read-only 1C codebase explorer, the project's ONLY exploration subagent (replaces host Explore). MCP-first (quick/medium/thorough). Use for multi-file subsystem discovery; literal/declaration lookups use rg."
 modelTier: light
 tools: ["Read", "Grep", "Glob", "MCP"]
 isSubagent: true

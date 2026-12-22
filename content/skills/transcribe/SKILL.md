@@ -1,6 +1,6 @@
 ---
 name: transcribe
-description: "Transcribe video and audio files via Gemini API. Use when the user asks to transcribe a recording, generate a meeting summary, extract speech from video or audio, or convert speech to text. Supports mp4, mkv, webm, avi, mov, mp3, wav, ogg, m4a, flac."
+description: "Transcribe audio/video (mp4, mkv, webm, mp3, wav, ogg, m4a, flac) and summarize meetings via Gemini API."
 ---
 
 # transcribe — video and audio transcription

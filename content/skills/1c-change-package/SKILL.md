@@ -1,6 +1,6 @@
 ---
 name: 1c-change-package
-description: "Hand a 1C change to a human instead of editing sources: manual Configurator package («Найти» / «Заменить целиком на») or review diff. For vendor-locked, binary-form or MCP-only cases, or «ручное внесение», «покажи дифф»."
+description: "Deliver a 1C change as a manual Configurator package («Найти»/«Заменить целиком на») or review diff for vendor-locked, binary-form or «ручное внесение» cases."
 argument-hint: "[manual | review] [target path for the result file]"
 ---
 

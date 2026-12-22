@@ -14,7 +14,7 @@ Router for query work: load it first, then only the companions the table selects
 |---|---|
 | Project hard rules (formatting, `КАК`, parameters, no queries in loops, intermediate result variable, virtual-table filters) | `standards(name="dev-standards-architecture") §3 → "Queries"` |
 | Write a new query from scratch (skeleton, virtual tables, temp tables, joins, totals) | `content/skills/1c-metadata-manage/docs/query-writing.md` |
-| Modify an existing query | *Changing a query* below, including small field and filter changes |
+| Modify an existing query | *Changing a query* below (self-contained for bug fixes, joins, filters and field changes — do **not** preload `content/skills/1c-metadata-manage/docs/query-writing.md` or `content/skills/1c-metadata-manage/docs/query-optimization.md` unless composing from scratch or explicitly optimizing) |
 | Tune an existing query (joins vs subqueries, temp-table indexing, index alignment, composite-type deref, DCS specifics) | `content/skills/1c-metadata-manage/docs/query-optimization.md` — **mandatory for any «оптимизируй запрос» task**; walk its *Mandatory Optimization Checklist* item by item |
 | Anti-patterns and severity (query in loop, correlated subquery, VT filter in WHERE, missing `ПЕРВЫЕ N`, unindexed temp table, redundant `РАЗЛИЧНЫЕ`, batch + temp table) | `standards(name="anti-patterns")` (§1, §3a, §4, §5, §5a, §7b, Optimized Patterns → Batch Query with Temp Table) |
 | Query inside a DCS / SKD report | `standards(name="dcs-design")` + `content/skills/1c-metadata-manage/docs/query-optimization.md` (DCS section) |
@@ -50,7 +50,7 @@ Under `content/rules/verification-gates.md → Gate 3a`, compare before and afte
 
 ## Load order
 
-`query-design.md` → `standards(name="dev-standards-architecture") §3 → "Queries"` (hard rules) → `content/skills/1c-metadata-manage/docs/query-writing.md` **or** `content/skills/1c-metadata-manage/docs/query-optimization.md` (how-to) → `standards(name="anti-patterns")` (only when reviewing / fixing).
+`query-design.md` alone covers modifying an existing query (*Changing a query* + *Pre-flight*). Load additional docs only for their trigger: `standards(name="dev-standards-architecture") §3 → "Queries"` (when `1C-docs-mcp` is exposed), `content/skills/1c-metadata-manage/docs/query-writing.md` (new query from scratch) **or** `content/skills/1c-metadata-manage/docs/query-optimization.md` (explicit «оптимизируй запрос» / DCS tuning), `standards(name="anti-patterns")` (only when reviewing / fixing with `1C-docs-mcp`).
 
 ## Out of scope
 

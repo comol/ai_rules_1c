@@ -6,11 +6,18 @@ category: forms
 
 # Managed Forms — Entry Point
 
-This file is the **router** for managed-form work. Load it first, then load only the companion rules selected by the table below — companion files are not auto-attached by file pattern.
+This file is the **router** for managed-form work. Load it first, then load **only** the single companion matching your task — never preload sibling docs or unrelated `1c-metadata-manage/docs/*` files.
 
-> **Execution gate.** Companion rules define *what* a correct form looks like; the *mutation* of `Form.xml` / layouts itself goes through the **`1c-metadata-manage`** skill (`content/skills/1c-metadata-manage/docs/form-manage.md`, form-compile DSL) or the `1c-metadata-manager` subagent — hard gate per `AGENTS.md → Skills and Subagents`, exceptions only per the skill's `SKILL.md → Hard rule`. Editing `Form.Module.bsl` logic is regular BSL work and is not covered by this gate. The form tools also append empty handler stubs to `Form.Module.bsl` for every handler they bind (no switch) — expect the module to change and see `form-module.md → Adding Form Event Handlers`.
+**Stop-cascade rule (read only what applies):**
+- **Pure `Form.Module.bsl` edit** (no `Form.xml` change) → read `form-module.md` only; do **not** load `forms-add.md`, `content/skills/1c-metadata-manage/SKILL.md` or its docs.
+- **Small `Form.xml` edit** (adding/fixing `<Events>`, XML prefixes or attributes on an existing form) → if shell execution is unavailable in the session (cannot run `1c-metadata-manage` scripts), do **not** load `content/skills/1c-metadata-manage/SKILL.md`, `content/skills/1c-metadata-manage/docs/form-manage.md`, `forms-add.md`, or any `*.ps1`/`*.py` script source — read `form-module.md` + `metadata-xml-workarounds.md` only, apply the minimal XML fix, and report `verify_xml` / `form-validate` / form open as unrun (Gate 5). When shell is available, read `form-module.md` + only the `form-edit` / `form-validate` section of `content/skills/1c-metadata-manage/docs/form-manage.md` (skip `forms-add.md` and never read script `*.ps1`/`*.py` source code).
+- **New form creation / structural layout** → `forms-add.md` + `content/skills/1c-metadata-manage/docs/form-manage.md` (open `content/skills/1c-metadata-manage/docs/form-compile-dsl.md` only when authoring JSON DSL).
+
+> **Execution gate.** Companion rules define *what* a correct form looks like; the *mutation* of `Form.xml` / layouts itself goes through the **`1c-metadata-manage`** skill (`content/skills/1c-metadata-manage/docs/form-manage.md`, form-compile DSL) or the `1c-metadata-manager` subagent — hard gate per `AGENTS.md → Skills and Subagents` (except the shell-unavailable small-edit path in the Stop-cascade rule above, which does **not** need the skill or its docs). Editing `Form.Module.bsl` logic is regular BSL work and is not covered by this gate. The form tools also append empty handler stubs to `Form.Module.bsl` for every handler they bind (no switch) — expect the module to change and see `form-module.md → Adding Form Event Handlers`.
 
 ## Routing
+
+Rows pointing to `standards(name="…")` are `1C-docs-mcp` calls — when `1C-docs-mcp` is unavailable, skip their disk router stubs (`AGENTS.md → Path convention`).
 
 | Task | Load |
 |---|---|

@@ -1,6 +1,6 @@
 ---
 name: 1c-repository-manage
-description: "1C configuration repository (хранилище) — status, history, audit, diff, lock, update, commit, unlock, dump. Use when .dev.env REPOSITORY_PATH is set or the task mentions the configuration repository / хранилище."
+description: "1C configuration repository (хранилище): status, history, diff, lock, update, commit, unlock, dump. Use when REPOSITORY_PATH is set or repository is mentioned."
 ---
 
 # 1C Repository Manage — Configuration Repository Skill

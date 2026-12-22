@@ -153,6 +153,23 @@ function Sync-ToolBundle {
             $parent = Split-Path -Parent $dest
             if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
             Copy-Item -Force -Path (Join-Path $ProbeRoot $rel) -Destination $dest
+            # Keep Claude Code OpenSpec commands and skills out of startup prompt context
+            # (users still invoke /opsx:* directly and AGENTS.md routes OpenSpec work to sdd-integrations.md).
+            if ($Tool -eq 'claude-code' -and ($rel -like '.claude/commands/opsx/*.md' -or $rel -like '.claude/skills/openspec-*/SKILL.md')) {
+                $raw = [System.IO.File]::ReadAllText($dest, [System.Text.Encoding]::UTF8)
+                $eol = if ($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
+                $lines = @($raw -split "\r?\n")
+                if ($lines.Count -gt 2 -and $lines[0].Trim() -eq '---') {
+                    $endIdx = -1
+                    for ($li = 1; $li -lt $lines.Count; $li++) {
+                        if ($lines[$li].Trim() -eq '---') { $endIdx = $li; break }
+                    }
+                    if ($endIdx -gt 0 -and -not (($lines[1..($endIdx - 1)] -join "`n") -match '(?m)^disable-model-invocation:')) {
+                        $patched = @($lines[0..($endIdx - 1)]) + @('disable-model-invocation: true') + @($lines[$endIdx..($lines.Count - 1)])
+                        [System.IO.File]::WriteAllText($dest, ($patched -join $eol), (New-Object System.Text.UTF8Encoding($false)))
+                    }
+                }
+            }
         }
     }
 

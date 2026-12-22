@@ -1,6 +1,6 @@
 ---
 name: 1c-metadata-manage
-description: "Create, edit, copy, rename, validate and remove 1C metadata — catalogs, documents, registers, enums, managed forms, SKD, MXL, roles, EPF/ERF, CFE, CF, databases, subsystems, command interfaces, templates. Use for any change to 1C metadata structure."
+description: "Create, edit, copy, rename, validate and remove 1C metadata XML, managed forms, SKD, MXL, roles, EPF/ERF, CFE, CF, databases, subsystems and templates."
 ---
 
 # 1C Metadata Manage — Skill Dispatch
@@ -13,7 +13,7 @@ The gate itself — every metadata-XML mutation and every infobase operation goe
 
 - **Unambiguous one-line fix** of an existing value that cannot break structure — a synonym / comment typo, a boolean flag flip on an existing element. Anything that adds / removes / reorders elements, touches UUIDs, or spans more than one line of XML is not "one-line".
 - **Existing role** — not a hand-edit case: `role-edit` changes its rights, RLS, templates and flags in place and keeps the UUID ([role-manage.md](docs/role-manage.md)); `role-compile` is only for a new role. A locked role of a configuration on vendor support is not hand-edited either — [support-manage.md](docs/support-manage.md).
-- **Skill not available in the session** (files not installed / not exposed) — state it once in one line, then hand-edit with `metadata-xml-workarounds.md` loaded and validate per `verification-gates.md → Gate 5`.
+- **Skill not available in the session** (files not installed / not exposed, or no shell tool available to invoke the skill's scripts) — state it once in one line, then hand-edit with `metadata-xml-workarounds.md` loaded and validate per `verification-gates.md → Gate 5`.
 - **Read-only analysis** of metadata XML is not a mutation — reading files directly is fine (subject to `mcp-first-search.md` for locating them).
 
 ## Vendor support gate
@@ -51,6 +51,8 @@ Delegate to the **`1c-metadata-manager`** subagent (`content/agents/metadata-man
 
 ## Task Domain Table
 
+**Single-doc discipline:** read **only** the one doc row matching the exact mutation you are about to run (for docs over 20 KB, read only the needed section). Never scan `docs/`, never load `docs/CHANGELOG.md`, **never** read skill script source code (`tools/**/*.ps1`, `tools/**/*.py` — they are CLI tools to invoke via shell, not reference docs; if shell is unavailable, skip running them and report unrun), and **never** load mutation docs (`cfe-manage.md`, `meta-manage.md`, `db-manage.md`, `form-compile-dsl.md`) for read-only analysis — use `1c-impact` / `1c-meta-info` / `extension-patterns.md` instead.
+
 | Task domain | Read before the operation |
 |---|---|
 | Metadata objects — create, edit, copy, rename, analyze, decompile, remove, validate | [meta-manage.md](docs/meta-manage.md) |
@@ -80,4 +82,4 @@ Delegate to the **`1c-metadata-manager`** subagent (`content/agents/metadata-man
 | Web publishing — publish, unpublish, status, smoke test | [web-manage.md](docs/web-manage.md) |
 | Unpack / rebuild CF, CFE, EPF binaries and `.efd` distributions without 1C platform | [v8unpack-cf.md](docs/v8unpack-cf.md) → standalone skill `v8unpack-cf` |
 
-**If the task spans multiple domains**, the subagent will read all relevant docs automatically (or read each one directly for simple tasks).
+**If the task spans multiple domains**, load only the exact doc(s) for the mutations in scope — never preload unrelated domain docs "to be safe".

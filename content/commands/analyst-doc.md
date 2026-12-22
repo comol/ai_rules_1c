@@ -1,5 +1,6 @@
 ---
 description: Prepare a functional handoff for an analyst from a completed change and its acceptance criteria.
+userOnly: true
 argumentHint: "[task or change]"
 ---
 

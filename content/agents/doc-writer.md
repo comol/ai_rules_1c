@@ -1,6 +1,6 @@
 ---
 name: 1c-doc-writer
-description: "1C end-user and administrator documentation: user guides, admin manuals, tutorials, codemaps, API references; not inline code comments. Use PROACTIVELY when user-facing documentation must be created or updated."
+description: "1C end-user and administrator documentation: user guides, admin manuals, tutorials, codemaps, API references (not inline code comments). Use when user-facing docs are requested."
 modelTier: analysis
 tools: ["Read", "Write", "Edit", "Grep", "Glob", "Shell", "MCP"]
 isSubagent: true

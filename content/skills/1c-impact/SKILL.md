@@ -1,6 +1,6 @@
 ---
 name: 1c-impact
-description: "Find callers, usages, event subscriptions and change impact in 1C source and extensions. Check completeness with available indexes or files. Mandatory before renames, removals, refactoring and public-contract changes (Gate 4)."
+description: "Find 1C callers, usages, event subscriptions and impact across base and extensions (Gate 4). Mandatory for renames, removals, refactors and export changes."
 argument-hint: "<Kind.Name | routine> [callers | callees | subscriptions | downstream] [depth]"
 allowed-tools: mcp__1c-graph-metadata-mcp__get_event_subscriptions, mcp__1c-code-metadata-mcp__compact_symbol, mcp__1c-code-metadata-mcp__compact_call, mcp__1c-graph-metadata-mcp__trace_impact, mcp__1c-graph-metadata-mcp__trace_call_chain, mcp__1c-graph-metadata-mcp__find_usages_of_object, mcp__1c-graph-metadata-mcp__find_objects_using_object, mcp__1c-graph-metadata-mcp__find_register_movement_docs, mcp__1c-graph-metadata-mcp__get_register_writers, mcp__1c-graph-metadata-mcp__find_object_referrers, mcp__1c-graph-metadata-mcp__affected_subgraph, mcp__1c-graph-metadata-mcp__list_graph_projects, mcp__1c-graph-metadata-mcp__resolve_effective_entity, mcp__1c-graph-metadata-mcp__compare_base_and_extension, mcp__1c-code-metadata-mcp__graph_dependencies, mcp__1c-code-metadata-mcp__get_method_call_hierarchy
 ---

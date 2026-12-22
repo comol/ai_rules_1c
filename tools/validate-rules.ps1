@@ -134,6 +134,7 @@ param(
     [int]$SkillDescriptionTotalMaxBytes = 6144,
     [int]$AgentDescriptionTotalMaxBytes = 3072,
     [int]$RuleDescriptionTotalMaxBytes = 11264,
+    [int]$SkillBodyMaxBytes = 16384,
     [switch]$Strict,
     [switch]$Release,
     [int]$QuickFixSearchMaxBytes = 81920
@@ -489,9 +490,15 @@ foreach ($file in $scanned) {
         $lineNo = $i + 1
 
         foreach ($m in [regex]::Matches($line, $contentRefPattern)) {
-            $target = Join-Path $Root ($m.Groups[1].Value -replace '/', '\')
+            $refVal = $m.Groups[1].Value
+            $target = Join-Path $Root ($refVal -replace '/', '\')
             if (-not (Test-Path -LiteralPath $target)) {
-                Add-Problem -Level error -File $file.FullName -Line $lineNo -Message ('broken reference: ' + $m.Groups[1].Value)
+                Add-Problem -Level error -File $file.FullName -Line $lineNo -Message ('broken reference: ' + $refVal)
+            }
+            elseif ($relPath -match '^content/(rules|agents|commands|skills)/' -and
+                    ($refVal -eq 'content/mcp-servers.json' -or $refVal -eq 'content/packs/packs.json') -and
+                    -not $line.Contains('<source>/' + $refVal)) {
+                Add-Problem -Level error -File $file.FullName -Line $lineNo -Message ('source-only path not installed into projects: ' + $refVal + ' - point at an installed command/table or qualify as <source>/' + $refVal)
             }
         }
 
@@ -998,6 +1005,63 @@ foreach ($file in $ruleFiles) {
     }
 }
 
+foreach ($file in $skillFiles) {
+    $skillBodyBytes = Get-BudgetBytes $file.FullName
+    if ($skillBodyBytes -gt $SkillBodyMaxBytes) {
+        Add-Problem -Level error -File $file.FullName -Message ('SKILL.md body budget exceeded: ' + $skillBodyBytes + ' bytes > ' + $SkillBodyMaxBytes + '. Keep SKILL.md a compact router and move detailed references to docs/.')
+    }
+}
+
+# Claude Code OpenSpec bundle & -InstallHooks artifacts (installed into user projects)
+$claudeOpsxDir = Join-Path $Root 'content/openspec-bundle/claude-code/.claude/commands/opsx'
+$claudeOpenspecSkillsDir = Join-Path $Root 'content/openspec-bundle/claude-code/.claude/skills'
+$opsxCount = 0
+$openspecSkillCount = 0
+if (Test-Path -LiteralPath $claudeOpsxDir) {
+    foreach ($f in (Get-ChildItem -LiteralPath $claudeOpsxDir -Filter '*.md' -File)) {
+        $opsxCount++
+        $fm = Get-Frontmatter -Path $f.FullName
+        if ($null -eq $fm) {
+            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code opsx command missing YAML frontmatter'
+        }
+        elseif (-not $fm.Keys.Contains('disable-model-invocation') -or ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -ne 'true') {
+            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code opsx command must set disable-model-invocation: true to avoid startup context bloat'
+        }
+    }
+}
+if (Test-Path -LiteralPath $claudeOpenspecSkillsDir) {
+    foreach ($f in (Get-ChildItem -LiteralPath $claudeOpenspecSkillsDir -Filter 'SKILL.md' -File -Recurse)) {
+        $openspecSkillCount++
+        $fm = Get-Frontmatter -Path $f.FullName
+        if ($null -eq $fm) {
+            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code openspec skill missing YAML frontmatter'
+        }
+        elseif (-not $fm.Keys.Contains('disable-model-invocation') -or ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -ne 'true') {
+            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code openspec skill must set disable-model-invocation: true to avoid startup context bloat'
+        }
+    }
+}
+
+$hooksDir = Join-Path $Root 'plugins/1c-rules/hooks'
+$hookFileCount = 0
+if (Test-Path -LiteralPath $hooksDir) {
+    $hookFiles = @(Get-ChildItem -LiteralPath $hooksDir -File)
+    $hookFileCount = $hookFiles.Count
+    foreach ($reqHook in @('agent-guard.mjs', 'verification-gate.mjs', 'dangerous-commands.json', 'hooks.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $hooksDir $reqHook))) {
+            Add-Problem -Level error -File (Join-Path $hooksDir $reqHook) -Message ('required -InstallHooks artifact missing: ' + $reqHook)
+        }
+    }
+    foreach ($jf in ($hookFiles | Where-Object { $_.Extension -eq '.json' })) {
+        try {
+            $null = [System.IO.File]::ReadAllText($jf.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        }
+        catch {
+            Add-Problem -Level error -File $jf.FullName -Message ('invalid hook JSON: ' + $_.Exception.Message)
+        }
+    }
+}
+
 # What a typical full-cycle BSL change loads: triage, MCP policy and router, search,
 # standards index, playbooks, memory, gates, delivery and the operation skills of the
 # write -> validate path. Keep in sync with the AGENTS.md triggers.
@@ -1117,8 +1181,8 @@ foreach ($budget in $descriptionBudgets) {
 # Report
 # --------------------------------------------------------------------------
 
-Write-Host ('Checked: {0} rules ({1} routed to the standards corpus), {2} agents, {3} commands, {4} skills, {5} non-ASCII scripts, {6} gates / {7} scenarios.' -f `
-    $ruleFiles.Count, $routedCount, $agentFiles.Count, $commandFiles.Count, $skillFiles.Count, $bomChecked, $gateCount, $scenarioCount)
+Write-Host ('Checked: {0} rules ({1} routed to the standards corpus), {2} agents, {3} commands, {4} skills (body ceiling {5}), {6} opsx/{7} openspec-skills, {8} hook files, {9} non-ASCII scripts, {10} gates / {11} scenarios.' -f `
+    $ruleFiles.Count, $routedCount, $agentFiles.Count, $commandFiles.Count, $skillFiles.Count, $SkillBodyMaxBytes, $opsxCount, $openspecSkillCount, $hookFileCount, $bomChecked, $gateCount, $scenarioCount)
 Write-Host ''
 
 if ($script:Warnings.Count -gt 0) {

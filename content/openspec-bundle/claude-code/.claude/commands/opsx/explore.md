@@ -4,6 +4,7 @@ description: "Enter explore mode - think through ideas, investigate problems, cl
 allowed-tools: Bash(openspec:*)
 category: "Workflow"
 tags: ["workflow", "explore", "experimental", "thinking"]
+disable-model-invocation: true
 ---
 
 Enter explore mode. Think deeply. Visualize freely. Follow the conversation wherever it goes.

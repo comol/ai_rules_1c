@@ -14,7 +14,7 @@ Single source of truth — `standards(name="dev-standards-architecture") §3 →
 
 ## Async Programming
 
-Patterns, pitfalls, and platform-version mapping (8.3.18+ `Асинх` / `Ждать` vs older `ОписаниеОповещения`) live in `standards(name="async-methods")`. Load it before writing client-side async code.
+Patterns, pitfalls, and platform-version mapping (8.3.18+ `Асинх` / `Ждать` vs older `ОписаниеОповещения`) live in `standards(name="async-methods")` (via `1C-docs-mcp`; skip the disk router stub when `1C-docs-mcp` is unavailable and note the gap).
 
 ## Adding Form Event Handlers
 

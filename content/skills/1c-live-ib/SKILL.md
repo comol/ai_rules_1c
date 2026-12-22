@@ -1,6 +1,6 @@
 ---
 name: 1c-live-ib
-description: "Answer what only the running infobase knows — does a query parse, what it returns on real data, does a BSL fragment run, what the event log recorded — via the 1c-data-mcp service on the infobase. Read-only by default; any mutation needs explicit user consent."
+description: "Run read-only query/BSL checks or read event log on a live dev/test infobase via 1c-data-mcp; any write needs explicit user consent."
 argument-hint: "<query text | bsl fragment | lasterror>"
 allowed-tools: mcp__1c-data-mcp__vcvalidatequery, mcp__1c-data-mcp__vcexecutequery, mcp__1c-data-mcp__vcexecutecode, mcp__1c-data-mcp__vcloggetlasterror
 ---

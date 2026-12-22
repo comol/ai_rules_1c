@@ -1,5 +1,6 @@
 ---
 description: Select a named SDLC QA profile — lite, standard or full — or report status; task triage remains risk-based
+userOnly: true
 argumentHint: "[lite|standard|full|status]"
 ---
 

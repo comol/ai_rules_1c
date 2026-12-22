@@ -35,8 +35,20 @@ $cases = [ordered]@{
     'gpt-6.2-astra#xhigh' = 'gpt6'
     'gpt-5.6-luna' = 'gpt56'
     'anthropic/claude-opus-5#xhigh' = 'opus5'
+    'Claude Opus 5.0' = 'opus5'
+    'claude-opus-5-6' = 'opus56'
+    'anthropic/claude-opus-5-6-max' = 'opus56'
+    'Claude Opus 5.6' = 'opus56'
+    'claude-opus-5-6-20261221' = 'opus56'
+    'claude-opus-5-20260701' = 'opus5'
+    'claude-opus-5-5-high' = ''
+    'claude-opus-5-7' = ''
+    'opus-56' = ''
     'claude-sonnet-5' = 'sonnet5'
+    'claude-sonnet-5-5' = ''
     'claude-mythos-5-2' = 'fable5'
+    'fable' = ''
+    'mythos' = ''
     'DeepSeek' = 'deepseekglmqwen'
     'deepseek/deepseek-v4-pro' = 'deepseekglmqwen'
     'DeepSeek V4.1 Flash' = 'deepseekglmqwen'
@@ -86,9 +98,9 @@ foreach ($key in $cases.Keys) {
 }
 
 $NonInteractive = $false
-foreach ($choice in @('1','2','3','4','5','6','7','8','9')) {
+foreach ($choice in @('1','2','3','4','5','6','7','8','9','10')) {
     $script:answers = [Collections.Queue]::new([object[]]@($choice, 'gpt-6.3-astra'))
-    $expected = @('opus5','sonnet5','fable5','gpt56','gpt6','deepseekglmqwen','','gpt63','gpt63')[[int]$choice - 1]
+    $expected = @('opus5','sonnet5','fable5','gpt56','gpt6','deepseekglmqwen','','gpt63','gpt63','opus56')[[int]$choice - 1]
     if ((Read-AgentModelChoice) -cne $expected) { throw "Unexpected menu choice $choice" }
 }
 $script:answers = [Collections.Queue]::new([object[]]@('8', 'glm-6'))
