@@ -13,6 +13,8 @@
     Pinned behaviour:
       - an unhandled error inside try/finally exits 1 (top-level trap), not 0;
       - db-load-xml -Files without -Mode is a partial load, never a full one;
+      - partial XML and Git loads exclude only root support paths and never fall back to Full;
+      - source selection and validation at ordinary, 260 and longer Windows path lengths;
       - a batch command smuggled through .dev.env PLATFORM_ARGS is refused before any launch;
       - repository credentials come from .dev.env REPOSITORY_*, /ConfigurationRepositoryP is
         masked in the printed command line and passed unmasked to the platform;
@@ -134,6 +136,8 @@ public static class FakePlatform {
         string dumpDir = Environment.GetEnvironmentVariable("FAKE1C_DUMP_DIR");
         bool createOut = Environment.GetEnvironmentVariable("FAKE1C_CREATE_OUT") == "1";
         for (int i = 0; i + 1 < args.Length; i++) {
+            if (!String.IsNullOrEmpty(argvLog) && String.Equals(args[i], "-listFile", StringComparison.OrdinalIgnoreCase))
+                File.Copy(args[i + 1], argvLog + ".list", true);
             if (String.Equals(args[i], "/DumpResult", StringComparison.OrdinalIgnoreCase) && result != "none")
                 File.WriteAllText(args[i + 1], String.IsNullOrEmpty(result) ? "0" : result);
             if (String.Equals(args[i], "/Out", StringComparison.OrdinalIgnoreCase)) {
@@ -251,6 +255,7 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
             StdErr   = [string](Get-Content -LiteralPath $stderr -Raw -Encoding UTF8)
             Launches = $launches
             Argvs    = $argvs
+            Listed   = @(if ([IO.File]::Exists("$argvLog.list")) { [IO.File]::ReadAllLines("$argvLog.list") })
         }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
@@ -288,6 +293,173 @@ Register-Case 'db-load-xml: -Files without -Mode is a partial load' {
     Assert-True ($cmd -match '/LoadConfigFromFiles' -and $cmd -match '-listFile' -and $cmd -match '-partial') "not a partial load: $cmd"
     Assert-True ($cmd -match '/DumpResult') "no /DumpResult on the launch: $cmd"
     Assert-True ($cmd -match [regex]::Escape((Join-Path $proj 'ib'))) "relative -InfoBasePath not resolved from the .dev.env root: $cmd"
+}
+
+function Assert-PartialSelection($Run, [string[]]$Expected, [string]$Engine) {
+    Assert-Equal 0 $Run.ExitCode "$Engine load: $($Run.StdOut) $($Run.StdErr)"
+    Assert-Equal 1 $Run.Launches.Count "$Engine launches"
+    $argv = $Run.Argvs[0] -split "\t"
+    if ($Engine -eq 'ibcmd') {
+        Assert-Equal 'infobase config import files' ($argv[0..3] -join ' ') 'ibcmd partial import'
+        $actual = @($argv[4..($argv.Count - 1)] | Where-Object { $_ -notlike '--*' })
+    } else {
+        Assert-True ($argv -contains '/LoadConfigFromFiles' -and $argv -contains '-partial' -and $argv -contains '-listFile') "not partial: $argv"
+        $actual = $Run.Listed
+    }
+    Assert-Equal (($Expected | Sort-Object) -join ',') (($actual | Sort-Object) -join ',') "$Engine selected files"
+}
+
+function Test-SupportSelection($Work, $Loader, $Engine) {
+    $exe = Join-Path $script:FakeInstall "bin\$Engine.exe"
+    if ($Engine -eq 'ibcmd') { Copy-Item (Join-Path $script:FakeInstall 'bin\1cv8.exe') $exe -Force }
+    $base = @('-V8Path', $exe, '-InfoBasePath', 'ib', '-ConfigDir', 'src')
+    $ordinary = 'Catalogs/Item.xml'
+    $namesakes = @('Catalogs/Item/Ext/ParentConfigurations.bin', 'Catalogs/Item/Ext/ParentConfigurations/vendor/data.xml',
+        'Catalogs/Item/Ext/OtherParentConfigurations.bin', 'Ext/ParentConfigurationsX/data.xml', 'Ext/ParentConfigurations.bin.xml')
+    $support = @('Ext/ParentConfigurations.bin', 'Ext/ParentConfigurations/vendor/data.xml')
+    $index = 0
+    $cases = @(
+        @{ Keep = @($ordinary); Skip = @() },
+        @{ Keep = @($ordinary) + $namesakes; Skip = @() },
+        @{ Keep = @($ordinary); Skip = $support; List = $true },
+        @{ Keep = @(); Skip = $support }
+    )
+    if ($Loader -eq $LoadXml) {
+        $cases += @{ Keep = @($ordinary); Skip = @('./Ext/ParentConfigurations.bin', '.\Ext\ParentConfigurations\vendor\data.xml') }
+    }
+    foreach ($caseData in $cases) {
+        $index++
+        $proj = New-Project "$Work\$index" @()
+        $src = Join-Path $proj 'src'
+        $skip = $caseData.Skip
+        if ($Loader -eq $LoadXml -and $caseData.List) { $skip = @($skip | ForEach-Object { $_.Replace('/', '\') }) }
+        $paths = $caseData.Keep + $skip
+        foreach ($path in $paths) {
+            $dest = Join-Path $src $path
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            Write-Utf8 $dest 'fixture'
+        }
+        if ($Loader -eq $LoadGit) {
+            git -C $src init -q
+            Assert-Equal 0 $LASTEXITCODE 'init fixture'
+            git -C $src add -f -- @paths
+            Assert-Equal 0 $LASTEXITCODE 'stage changes'
+            $params = $base + @('-Source', 'Staged')
+        } else {
+            $params = $base + @('-Mode', 'Partial')
+            if ($caseData.List) {
+                $list = Join-Path $proj 'input.txt'
+                Write-Utf8 $list ($paths -join [Environment]::NewLine)
+                $params += '-ListFile', $list
+            } else { $params += '-Files', ($paths -join ',') }
+        }
+        $run = Invoke-Tool $Loader $params $proj
+        Assert-Equal ($skip.Count -gt 0) ($run.StdOut -match '-Mode Full') "support warning for $paths ($($run.StdOut))"
+        foreach ($path in $skip) { Assert-True ($run.StdOut.Contains($path)) "missing warning for $path" }
+        if ($caseData.Keep.Count) {
+            Assert-PartialSelection $run $caseData.Keep $Engine
+        } else {
+            Assert-Equal 1 $run.ExitCode 'support-only must not report success'
+            Assert-Equal 0 $run.Launches.Count 'support-only must not launch the platform'
+        }
+    }
+}
+
+Register-Case 'source files: XML 1cv8 support selection' { param($Work) Test-SupportSelection $Work $LoadXml '1cv8' }
+Register-Case 'source files: XML ibcmd support selection' { param($Work) Test-SupportSelection $Work $LoadXml 'ibcmd' }
+Register-Case 'source files: Git 1cv8 support selection' { param($Work) Test-SupportSelection $Work $LoadGit '1cv8' }
+Register-Case 'source files: Git ibcmd support selection' { param($Work) Test-SupportSelection $Work $LoadGit 'ibcmd' }
+
+# Pad directories, not the file name. Every script receives a normal absolute path.
+function New-SourcePath([string]$Root, [string]$Leaf, [int]$Length) {
+    $pad = $Length - $Root.Length - $Leaf.Length - 3
+    $half = [int][Math]::Floor($pad / 2)
+    $path = "$Root\$('p' * $half)\$('x' * ($pad - $half))\$Leaf"
+    Assert-Equal $Length $path.Length 'absolute source path length'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+    return $path
+}
+
+Register-Case 'source files: Windows path lengths in XML list and Git selection' {
+    param($Work)
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item (Join-Path $script:FakeInstall 'bin\1cv8.exe') $ibcmd -Force
+    $base = @('-InfoBasePath', 'ib', '-ConfigDir', 'src')
+    foreach ($n in @(180, 260, 317)) {
+        $proj = New-Project "$Work\$n" @()
+        $src = Join-Path $proj 'src'
+        git -C $src init -q
+        Assert-Equal 0 $LASTEXITCODE 'init fixture'
+        $file = New-SourcePath "$src\Catalogs" 'Item.xml' $n
+        $rel = $file.Substring($src.Length + 1).Replace('\', '/')
+        [IO.File]::Copy("$src\Catalogs\Item.xml", $file)
+        $list = New-SourcePath $proj 'files.txt' $n
+        Write-Utf8 $list $rel
+        $xmlArgs = $base + @('-Mode', 'Partial', '-ListFile', $list)
+        $gitArgs = $base + @('-Source', 'Staged')
+        # A missing child forces Get-DeletionVerdicts to actually read its staged owner.
+        $child = $rel.Substring(0, $rel.Length - 4) + '/Forms/Gone.xml'
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$src\$child"))
+        [IO.File]::Copy($file, "$src\$child")
+        git -C $src -c core.longpaths=true add -f -- $rel $child
+        Assert-Equal 0 $LASTEXITCODE "stage $n"
+        [IO.File]::Delete("$src\$child")
+        $run = Invoke-Tool $LoadGit $gitArgs $proj
+        Assert-PartialSelection $run @($rel) '1cv8'
+        Assert-True ($run.StdOut -match '\[note\].*' + [regex]::Escape($child)) "owner read $n : $($run.StdOut)"
+        Assert-PartialSelection (Invoke-Tool $LoadXml $xmlArgs $proj) @($rel) '1cv8'
+        Assert-PartialSelection (Invoke-Tool $LoadXml ($xmlArgs + @('-V8Path', $ibcmd)) $proj) @($rel) 'ibcmd'
+        [IO.File]::Delete($file)
+        # XML delegates listed sources to the engine. Simulate a rejection and check propagation.
+        $run = Invoke-Tool $LoadXml $xmlArgs $proj @{ FAKE1C_EXIT = '1' }
+        Assert-True ($run.ExitCode -eq 1 -and $run.Listed -contains $rel) "missing XML source $n : $($run.StdOut)"
+        [IO.File]::Delete($list)
+        $run = Invoke-Tool $LoadGit $gitArgs $proj
+        Assert-True ($run.ExitCode -eq 1 -and !$run.Launches.Count -and $run.StdOut.Contains($rel)) "missing Git source $n : $($run.StdOut)"
+        $run = Invoke-Tool $LoadXml $xmlArgs $proj
+        Assert-True ($run.ExitCode -eq 1 -and !$run.Launches.Count -and $run.StdOut -match 'list file not found') "missing list $n : $($run.StdOut)"
+        Write-Host "  $n chars: XML (both engines), Git owner, missing list and sources"
+    }
+}
+
+Register-Case 'source files: Windows path lengths in CF, dump, metadata and form validation' {
+    param($Work)
+    $fixtures = Join-Path $PSScriptRoot 'fixtures'
+    $checks = @(
+        @('1c-cf-manage\scripts\cf-validate.ps1', '-ConfigPath', 'config-dump\Configuration.xml', 'Validation.*Configuration\.'),
+        @('1c-meta-validate\scripts\meta-validate.ps1', '-ObjectPath', 'config-dump\Catalogs\TestCatalog.xml', 'Catalog\.TestCatalog'),
+        @('1c-form-validate\scripts\form-validate.ps1', '-FormPath', 'epf-with-form\Obrabotka\Forms\MainForm\Ext\Form.xml', 'Form\.MainForm')
+    )
+    $dump = Join-Path $ToolsDir '1c-cf-manage\scripts\dump-validate.ps1'
+    foreach ($n in @(180, 260, 317)) {
+        foreach ($check in $checks) {
+            $validator = Join-Path $ToolsDir $check[0]
+            $leaf = if ($check[1] -eq '-FormPath') { 'MainForm\Ext\Form.xml' } else { Split-Path $check[2] -Leaf }
+            $file = New-SourcePath $Work $leaf $n
+            [IO.File]::Copy((Join-Path $fixtures $check[2]), $file)
+            $run = Invoke-Tool $validator @($check[1], $file) $Work
+            Assert-True ($run.ExitCode -eq 0 -and $run.StdOut -match $check[3]) "$leaf $n : $($run.StdOut) $($run.StdErr)"
+            if ($check[1] -eq '-ConfigPath') {
+                # This fixture is deliberately incomplete. Verify the scan, not just its exit code.
+                $dir = [IO.Path]::GetDirectoryName($file)
+                [void][IO.Directory]::CreateDirectory("$dir\Catalogs")
+                [IO.File]::Copy("$fixtures\config-dump\Catalogs\TestCatalog.xml", "$dir\Catalogs\TestCatalog.xml")
+                $scan = Invoke-Tool $dump @('-ConfigPath', $dir, '-Format', 'Json') $Work
+                $report = $scan.StdOut | ConvertFrom-Json
+                Assert-Equal 1 $scan.ExitCode "incomplete dump $n"
+                Assert-Equal 2 $report.objects_checked "objects read $n"
+                Assert-True ($report.findings.kind -contains 'missing-file' -and $report.findings.kind -notcontains 'xml-unreadable' -and $report.status -eq 'invalid') "dump $n : $($scan.StdOut)"
+            }
+            [IO.File]::Delete($file)
+            $run = Invoke-Tool $validator @($check[1], $file) $Work
+            Assert-True ($run.ExitCode -eq 1 -and "$($run.StdOut)$($run.StdErr)" -match 'File not found') "missing $leaf $n : $($run.StdOut) $($run.StdErr)"
+            if ($check[1] -eq '-ConfigPath') {
+                $scan = Invoke-Tool $dump @('-ConfigPath', $dir, '-Format', 'Json') $Work
+                Assert-True ($scan.ExitCode -eq 1 -and ($scan.StdOut | ConvertFrom-Json).findings.kind -contains 'configuration-missing') "missing configuration $n"
+            }
+        }
+        Write-Host "  $n chars: CF, dump, metadata, form (present and missing)"
+    }
 }
 
 Register-Case 'db-load-xml: -AllExtensions with -Files is refused before any launch' {

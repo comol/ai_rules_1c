@@ -1200,6 +1200,44 @@ if ($AllExtensions) {
     $extensionSources = @(Get-ExtensionSources -Root $ConfigDir)
 }
 
+# Select the same partial input before building either engine's command line.
+if ($Mode -eq "Partial") {
+    if ($ListFile) {
+        if (-not (Test-Path -LiteralPath $ListFile)) {
+            Write-Host "Error: list file not found: $ListFile" -ForegroundColor Red
+            exit 1
+        }
+        $rawList = Get-Content -LiteralPath $ListFile -Encoding UTF8 -ErrorAction Stop
+    } else {
+        $rawList = $Files -split ','
+    }
+
+    $supportSkipped = @()
+    $fileList = @(foreach ($entry in $rawList) {
+        $file = $entry.Trim()
+        if (-not $file) { continue }
+        if ($file -match '^(?:\.[\\/])*Ext[\\/]ParentConfigurations(?:\.bin$|[\\/].+)') {
+            $supportSkipped += $file
+            continue
+        }
+        if ($engine -eq '1cv8' -and $file -match '(^|[\\/])ConfigDumpInfo\.xml$') {
+            Write-Host "[note] Служебный файл исключён из частичной загрузки: $file" -ForegroundColor Yellow
+            continue
+        }
+        $file
+    })
+    if ($supportSkipped.Count -gt 0) {
+        Write-Host "[ВНИМАНИЕ] Настройки поддержки не применены. Из частичной загрузки исключены:" -ForegroundColor Yellow
+        foreach ($sf in $supportSkipped) { Write-Host "  - $sf" -ForegroundColor Yellow }
+        Write-Host "  Для применения настроек поддержки явно запустите db-load-xml -Mode Full без -Files и -ListFile." -ForegroundColor Yellow
+    }
+    if ($fileList.Count -eq 0) {
+        Write-Host "Error: нет файлов для частичной загрузки." -ForegroundColor Red
+        exit 1
+    }
+    Write-WholeConfigScopeHint -FileList $fileList -Extension $Extension
+}
+
 # --- Temp dir ---
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_load_xml_$(Get-Random)"
 [void][System.IO.Directory]::CreateDirectory($tempDir)
@@ -1286,22 +1324,6 @@ try {
             }
             exit $exitCode
         } elseif ($Mode -eq "Partial") {
-            # partial: import specific files (relative to ConfigDir)
-            $fileList = @()
-            if ($ListFile) {
-                if (-not (Test-Path -LiteralPath $ListFile)) {
-                    Write-Host "Error: list file not found: $ListFile" -ForegroundColor Red
-                    exit 1
-                }
-                $fileList = @(Get-Content -LiteralPath $ListFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-            } elseif ($Files) {
-                $fileList = @($Files -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-            }
-            if ($fileList.Count -eq 0) {
-                Write-Host "Error: -Files or -ListFile required for partial import" -ForegroundColor Red
-                exit 1
-            }
-            Write-WholeConfigScopeHint -FileList $fileList -Extension $Extension
             $arguments = @("infobase", "config", "import", "files") + $fileList
             $arguments += "--base-dir=$ConfigDir", "--db-path=$InfoBasePath"
             if ($Extension) { $arguments += "--extension=$Extension" }
@@ -1383,32 +1405,6 @@ try {
     } else {
         Write-Host "Executing partial configuration load..."
 
-        # Build list file
-        $rawList = @()
-        if ($ListFile) {
-            if (-not (Test-Path -LiteralPath $ListFile)) {
-                Write-Host "Error: list file not found: $ListFile" -ForegroundColor Red
-                exit 1
-            }
-            $rawList = @(Get-Content -LiteralPath $ListFile -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-        } else {
-            $rawList = @($Files -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-        }
-
-        # Support-state service files are NOT partially loadable — exclude with a hint.
-        $supportRe = 'ParentConfigurations\.bin$|(^|[\\/])ConfigDumpInfo\.xml$'
-        $supportFiles = @($rawList | Where-Object { $_ -match $supportRe })
-        $fileList = @($rawList | Where-Object { $_ -notmatch $supportRe })
-        if ($supportFiles.Count -gt 0) {
-            Write-Host "[ВНИМАНИЕ] Служебные файлы состояния поддержки исключены из частичной загрузки (частично не грузятся):" -ForegroundColor Yellow
-            foreach ($sf in $supportFiles) { Write-Host "  - $sf" -ForegroundColor Yellow }
-            Write-Host "  Смена состояния поддержки применяется только полной загрузкой: -Mode Full." -ForegroundColor Yellow
-        }
-        if ($fileList.Count -eq 0) {
-            Write-Host "Error: после исключения служебных файлов поддержки загружать нечего. Для смены поддержки используйте -Mode Full." -ForegroundColor Red
-            exit 1
-        }
-        Write-WholeConfigScopeHint -FileList $fileList -Extension $Extension
         $generatedListFile = Join-Path $tempDir "load_list.txt"
         $utf8Bom = New-Object System.Text.UTF8Encoding($true)
         [System.IO.File]::WriteAllLines($generatedListFile, $fileList, $utf8Bom)

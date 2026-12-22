@@ -1271,7 +1271,7 @@ foreach ($file in $changedFiles) {
 
     # Skip service files (not partially loadable). Support-state files are tracked
     # to warn the user: support changes apply only via a full load.
-    if ($file -match 'ParentConfigurations\.bin$') { $supportSkipped += $file; continue }
+    if ($file -match '^Ext/ParentConfigurations(?:\.bin$|/.+)') { $supportSkipped += $file; continue }
     if ($file -eq "ConfigDumpInfo.xml" -or $file -match '(^|/)ConfigDumpInfo\.xml$') { continue }
 
     $fullPath = Join-Path $ConfigDir $file
@@ -1323,9 +1323,9 @@ foreach ($file in $changedFiles) {
 }
 
 if ($supportSkipped.Count -gt 0) {
-    Write-Host "[ВНИМАНИЕ] Состояние поддержки изменено в коммите, но частично не загружается (исключено):" -ForegroundColor Yellow
+    Write-Host "[ВНИМАНИЕ] Настройки поддержки не применены. Из частичной загрузки исключены:" -ForegroundColor Yellow
     foreach ($sf in $supportSkipped) { Write-Host "  - $sf" -ForegroundColor Yellow }
-    Write-Host "  Смена состояния поддержки применяется только полной загрузкой (db-load-xml -Mode Full)." -ForegroundColor Yellow
+    Write-Host "  Для применения настроек поддержки явно запустите db-load-xml -Mode Full без -Files и -ListFile." -ForegroundColor Yellow
 }
 
 $verdicts = @(Get-DeletionVerdicts -Deleted $deletedFiles -Loaded $configFiles -Root $ConfigDir -Format $Format)
@@ -1338,7 +1338,7 @@ if ($unapplied.Count -gt 0) {
 }
 
 if ($configFiles.Count -eq 0) {
-    if ($unapplied.Count -gt 0) {
+    if ($unapplied.Count -gt 0 -or $supportSkipped.Count -gt 0) {
         Write-Host "Error: changes found, but none of them can be applied by a partial load (see above)" -ForegroundColor Red
         exit 1
     }
