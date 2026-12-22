@@ -6,7 +6,7 @@ category: development
 
 # Trace a change to one exchange node
 
-Use `exchange-kd-patterns` for direction and tool safety. Distinguish initial export, an incremental change and a resend.
+Use `exchange-kd-patterns` for direction and tool safety. Distinguish initial export, an incremental change and a resend. This rule covers `ПланОбмена` registration only; for an application processing queue or delivery-to-write checks, use `exchange-delivery-reconcile`.
 
 1. On a copy compare recipients for the same key before and after the write, before sending and after acknowledgement. Match node, message number and time. An empty queue after acknowledgement cannot establish that a change was missed. If timing is unknown, request the pre-send queue entry or snapshot and matching message log. Never clear registrations, reset counters or re-register the plan for diagnosis.
 2. **Wrong queue.** Verify the active plan's composition, auto-registration, subscriptions, load mode and sender exclusion. For `ПравилаРегистрации` confirm the loaded revision, configuration and plan. Inspect **all** rules for `ОбъектМетаданныхИмя`, their `Валидное` and `Отключить` flags and each parent group. Verify the effective rules in this loader. Some loaders ignore a group's disable flag.

@@ -1,0 +1,24 @@
+---
+description: "1C exchange queues and reconciliation only — message received but absent in IB, redelivery vs duplicate write, mid-load abort, counts equal but data differs. Skip generic queues/hashes."
+alwaysApply: false
+category: development
+---
+
+# Trace exchange delivery, processing queues and outcome
+
+Apply `exchange-kd-patterns` for direction, object key and tool safety. Work **read-only**: never launch writes, import runs, re-sends, queue clears or schedule edits to diagnose or verify. Do not require unreleased comparison tools; rely only on supplied redacted artifacts, read-only queries/exports or verified existing inspection tools.
+
+## 1. Received, but absent in the database (or mid-load abort)
+
+1. **Keep layers distinct.** An application processing queue (e.g. an integration module's inbound queue register with separate receive and processing schedules, worker parallelism and retries) is **not** a `ПланОбмена` change-registration table. Application BSL conversion modules (such as RDV-MI managers that also name rules ПКО) are **not** КД2 `ПравилаОбмена.xml` and **not** EnterpriseData XDTO managers — inspect them as ordinary BSL, never with КД2 XML tools.
+2. **Trace one object and one message end to end:** (a) sender registration or export selection, (b) outgoing message creation and dispatch, (c) transport delivery / inbound receipt (proves arrival only), (d) inbound processing queue and worker execution (pending, running, retry count, error log, schedule), (e) target conversion and persisted write in the receiver IB (matched/created ref, handler rejection, rollback or abort without a completion report). If the message has no application queue, mark (d) as not applicable. When the failure is inside КД2 or EnterpriseData conversion, continue in `exchange-kd2-trace` or `exchange-ed-trace`.
+3. **Name the last confirmed stage.** Report only what evidence proves; never infer that later stages ran or failed cleanly. When a load aborts after write or without a completion report, treat the target state as unverified until checked read-only. Request the smallest missing redacted fact for the next stage (e.g. message ID + queue status/attempts/error, or a read-only snapshot of the target key in the receiver IB).
+4. **Distinguish redelivery from duplicate write.** *Redelivery* means the same message (same message ID) arrived again; verify by message ID and delivery log. A worker retry of one received message is a processing attempt, not redelivery. Another message ID for the same source key may be a later change or a re-export; report it separately. In all these cases idempotent key matching can still yield one target record. *Duplicate write* means multiple distinct target references exist for the same agreed business or source key (verify distinct refs vs keys in the receiver IB; check missing/ambiguous keys, broken ID links or concurrent queue workers).
+
+## 2. Reconcile outcome («counts match, data differs»)
+
+1. **Pin snapshot timing.** Record extraction timestamps on both sides and whether live writes or a paused schedule applied; separate in-flight or post-cutoff edits from exchange defects. Ignore volatile wrapper metadata (such as export timestamps) when comparing payloads.
+2. **Check keys and duplicates first.** Equal row counts can hide a missing record offset by a duplicate or extra record. On each side separately verify total rows, distinct technical IDs/refs, distinct agreed business keys, duplicate IDs/keys, deletion marks (`ПометкаУдаления`) and key-set differences (source-only vs target-only).
+3. **Compare agreed fields with conversions and defaults.** Compare only fields in the exchange contract (tabular rows by stable row keys; references by agreed target keys). Account for intentional value/type/format conversions. On newly created target objects, account for target-side default filling (e.g. standard fill / `ОбработкаЗаполнения` / pre-conversion default-fill flags): a default is expected only when that fill is confirmed as enabled and the field is outside the exchange contract or its omission is agreed. A contract field missing from the message is a send-side discrepancy to trace even if the receiver filled it. A default overwriting a mapped message field, or unexpected drift on an updated existing object, is a defect.
+4. **Apply checksum rules strictly.** Compare per-object hashes or export checksums **only** when both sides use the exact same field set, reference representation, normalization/serialization order and hash rule/type. A raw file hash mismatch with different wrapper metadata or an undocumented serialization rule proves nothing; a matching hash over a subset of fields does not verify excluded fields.
+5. **Do not guess on incomplete data.** If a snapshot, cutoff, key mapping, conversion rule or hash specification is missing, state what is confirmed vs unverified and request the smallest redacted missing slice.

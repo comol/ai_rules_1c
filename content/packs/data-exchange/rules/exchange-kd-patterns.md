@@ -1,5 +1,5 @@
 ---
-description: "1C exchange diagnostics — КД2 ПравилаОбмена, КД3 / EnterpriseData managers, ПравилаРегистрации, node queues and ОбменДанными.Загрузка. Skip unrelated XML/XDTO and API lookups."
+description: "1C exchange diagnostics — КД2, КД3/EnterpriseData, ПравилаРегистрации, node/processing queues, delivery, post-exchange reconciliation and ОбменДанными.Загрузка. Skip unrelated XML/XDTO/API."
 globs: "**/{ExchangeRules.xml,CorrespondentExchangeRules.xml,ПравилаОбмена.xml,ПравилаОбменаКорреспондента.xml,RegistrationRules.xml,ПравилаРегистрации.xml,{ПравилаОбмена,ПравилаОбменаКорреспондента,ПравилаРегистрации}/{Ext/,}Template.txt,МенеджерОбменаЧерезУниверсальныйФормат*/{Ext/,}Module.bsl,МенеджерОбменаЧерезУниверсальныйФормат*.bsl}"
 alwaysApply: false
 category: development
@@ -11,13 +11,14 @@ category: development
 
 For `ExchangeRules.xml`, correspondent rules, `RegistrationRules.xml` and `МенеджерОбмена*`, use filenames only to locate candidates. Read the XML root inside the actual file or `Template.txt`, or verify the manager's role in the running exchange. A bare `МенеджерОбмена*`, ПКО, ПКС or ПОД is ambiguous. Skip generic XML, unrelated XDTO services, event logs and isolated platform API questions.
 
-Pin one direction, plan/node or one-off run, message number and object key. Check recipients against the change queue when used. Compare the object and field across source, outgoing message, received copy and saved object. Distinguish a reference from a full object and an omitted field from an explicit empty value or zero. If sent and received copies differ, check delivery and message identity before blaming conversion.
+Pin one direction, plan/node or one-off run, message number and object key. Check recipients against the change queue when used. Compare the object and field across source, outgoing message, received copy, processing queue (when used) and saved object. Distinguish a reference from a full object and an omitted field from an explicit empty value or zero. If sent and received copies differ, check delivery and message identity before blaming conversion.
 
 Read **only the rule for the first unexplained difference** from this pack. In a mixed case, move to the next rule only when evidence crosses that boundary.
 
 - Missing or extra node for a change, including `ПравилаРегистрации` → `exchange-registration-trace`. A one-off full export can use selection alone. If the right object reached the intended node, start with the missing field or failed import instead.
 - КД2 (2.0/2.1) selection, mapping or load (`ПравилаОбмена` or `ФайлОбмена`) → `exchange-kd2-trace`. ПОД means *правило очистки данных*. Check its scope and action. Never run cleanup without separate authorization.
 - EnterpriseData payload, XDTO version or universal-format manager (including КД3) → `exchange-ed-trace`. ПОД means *правило обработки данных*. For migration compare selection, field mappings, keys and repeat-import results on the same inputs. Event names alone cannot establish equivalence.
+- Message received or queued without a saved object, mid-load abort, or post-exchange mismatch («counts equal, data differs») → `exchange-delivery-reconcile`. Do not equate an application processing queue with a `ПланОбмена` or BSL integration rules (e.g. RDV-MI) with КД2 XML.
 
 Report the last correct observation and the first discrepancy with the rule path, event, expected and actual values. Separate static findings from confirmed runtime causes. If the boundary is unknown, request the smallest missing redacted artifact for that key and direction.
 
