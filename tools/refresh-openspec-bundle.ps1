@@ -153,9 +153,10 @@ function Sync-ToolBundle {
             $parent = Split-Path -Parent $dest
             if (-not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
             Copy-Item -Force -Path (Join-Path $ProbeRoot $rel) -Destination $dest
-            # Keep Claude Code OpenSpec commands and skills out of startup prompt context
-            # (users still invoke /opsx:* directly and AGENTS.md routes OpenSpec work to sdd-integrations.md).
-            if ($Tool -eq 'claude-code' -and ($rel -like '.claude/commands/opsx/*.md' -or $rel -like '.claude/skills/openspec-*/SKILL.md')) {
+            # Keep Claude Code OpenSpec slash commands out of startup prompt context
+            # (users still invoke /opsx:* directly; openspec-* skills stay model-invocable because
+            # openspec-archive-change chains openspec-sync-specs and openspec-propose chains apply).
+            if ($Tool -eq 'claude-code' -and $rel -like '.claude/commands/opsx/*.md') {
                 $raw = [System.IO.File]::ReadAllText($dest, [System.Text.Encoding]::UTF8)
                 $eol = if ($raw.Contains("`r`n")) { "`r`n" } else { "`n" }
                 $lines = @($raw -split "\r?\n")

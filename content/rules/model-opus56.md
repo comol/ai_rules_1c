@@ -31,7 +31,7 @@ Before the first mutating or multi-step tool call, emit a short visible plan: wh
 ## 4. Lean loading and effort
 
 - Open a rule or skill doc only when its specific trigger applies; never preload sibling docs, `1c-metadata-manage/docs/*` outside an active mutation, disk `help-mcp-router` stubs when `1C-docs-mcp` is unavailable, or skill script source (`*.ps1` / `*.py` CLI tools — invoke via shell or report unrun).
-- For read-only analysis (impact, audit, review with no code/XML edit or IB apply), skip `designer-batch-checks.md` and `1c-metadata-manage` mutation docs (`content/skills/1c-metadata-manage/docs/cfe-manage.md`, `content/skills/1c-metadata-manage/docs/form-manage.md`, `content/skills/1c-metadata-manage/docs/meta-manage.md`). When checking `.ai-rules.json` for `lastUpdatesCheckAt`, read only the top 20 lines (never the full ~1 MB file).
+- For read-only analysis (impact, audit, review with no code/XML edit or IB apply), skip `designer-batch-checks.md` and `1c-metadata-manage` mutation docs (`content/skills/1c-metadata-manage/docs/cfe-manage.md`, `content/skills/1c-metadata-manage/docs/form-manage.md`, `content/skills/1c-metadata-manage/docs/meta-manage.md`). When checking `.ai-rules.json` for `lastUpdatesCheckAt` / `updatedAt` / `installedAt`, use `Grep` for those keys (never `Read` the full ~1 MB manifest).
 - Adaptive thinking is always on (there is no thinking toggle). Control reasoning depth via `effort` (`low`..`max`); never instruct prompts to "skip thinking".
 - 1M context keeps fetched evidence available without re-querying — it is not licence to bulk-read modules. 128K output means thorough audits and reviews need not be truncated for length.
 

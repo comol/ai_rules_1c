@@ -93,7 +93,7 @@ Once/session before writing/reviewing BSL or metadata, load `content/rules/codin
 ## Skills and Subagents
 
 - **Metadata mutations:** `content/skills/1c-metadata-manage/SKILL.md` or `1c-metadata-manager`; open only the single operation doc needed; hand edits only within `SKILL.md` exceptions, context before, XML after.
-- **Infobase ops:** matching command or `db-ops`/`web-ops`, never ad-hoc `1cv8.exe`/`ibcmd` (`content/commands/update1cbase.md`). **`INFOBASE_ROLE`:** writes/loads/test-client/live-IB mutations require `dev`/`test`; on `prod`/unknown stay read-only and ask (never substitute `prod` for `test`).
+- **Infobase ops:** matching command or `db-ops`/`web-ops`, never ad-hoc `1cv8.exe`/`ibcmd` (`content/commands/update1cbase.md`). **`INFOBASE_ROLE`:** writes/loads/test-client/live-IB mutations require `dev`/`test`; on `prod` refuse mutations (read-only only, never lower/clear or substitute `prod` for `test`); when empty, ask once before the first mutating step.
 - **Config repository:** `REPOSITORY_PATH` set → `content/skills/1c-repository-manage/SKILL.md` (lock before edit, commit after verify; never unbind/clear).
 - **Vendor support:** never bypass locked objects with XML edits; prefer extension; `support-edit` only as stated decision (`content/skills/1c-metadata-manage/docs/support-manage.md`).
 - **Delegation:** `content/rules/subagents.md` (+ `content/rules/subagent-pipeline.md` full-cycle, `content/rules/orchestrator-economy.md` when `ORCHESTRATION=economy`); subagents inherit gates and `content/rules/subagent-core.md`. Exploration: `1c-explorer` only.
@@ -103,7 +103,7 @@ Once/session before writing/reviewing BSL or metadata, load `content/rules/codin
 
 ## Project memory
 
-Once/session before memory ops, 1C changes or corrections: with external memory tools exposed, read `content/rules/project-memory.md` and `content/rules/tool-policy.md`. Otherwise check root `memory.md`, report `Memory: local-only`, save durable corrections locally when warranted (load `content/rules/memory-setup.md` only when configuring memory or asked). No secrets/PII.
+Once/session before memory ops, 1C changes or corrections: with eligible external memory tools exposed or a memory `TOOL_*=required`, read `content/rules/project-memory.md` and `content/rules/tool-policy.md` (`required` gaps stay incomplete). Otherwise honour `.dev.env` memory `TOOL_*` (never bypass `off`; invalid values block that provider), check root `memory.md`, report `Memory: local-only`, save durable corrections locally when warranted, and load `content/rules/memory-setup.md` once per session. No secrets/PII.
 
 ## Rules self-improvement (`/evolve` + `LLM-RULES.md`)
 

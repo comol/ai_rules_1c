@@ -1,6 +1,5 @@
 ---
 description: Read-only check for available updates of the 1C MCP server images and of the 1c-rules ruleset, without pulling or installing anything
-userOnly: true
 argumentHint: "[mcp|rules]"
 ---
 

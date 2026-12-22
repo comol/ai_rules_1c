@@ -1,6 +1,5 @@
 ---
 description: Check a 1C XML configuration dump for duplicate UUIDs, and optionally regenerate them
-userOnly: true
 argumentHint: "[path] [--fix] [--include-intra]"
 ---
 

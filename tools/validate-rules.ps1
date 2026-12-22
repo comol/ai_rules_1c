@@ -1036,8 +1036,8 @@ if (Test-Path -LiteralPath $claudeOpenspecSkillsDir) {
         if ($null -eq $fm) {
             Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code openspec skill missing YAML frontmatter'
         }
-        elseif (-not $fm.Keys.Contains('disable-model-invocation') -or ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -ne 'true') {
-            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code openspec skill must set disable-model-invocation: true to avoid startup context bloat'
+        elseif ($fm.Keys.Contains('disable-model-invocation') -and ([string]$fm.Keys['disable-model-invocation']).Trim('"', "'") -eq 'true') {
+            Add-Problem -Level error -File $f.FullName -Line 1 -Message 'Claude Code openspec skill must not set disable-model-invocation: true (openspec-archive-change chains openspec-sync-specs)'
         }
     }
 }
