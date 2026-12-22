@@ -65,7 +65,7 @@ function Get-OwnCommand([string]$Tool, [string]$Event) {
     return @($group.hooks | Where-Object { $_.command -match 'agent-guard\.mjs' })[0].command
 }
 
-function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$ToolInput, [string]$ToolName = 'Edit', $Response = $null, [int]$Round = 0, [string]$CallId = '') {
+function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$ToolInput, [string]$ToolName = 'Edit', $Response = $null, [int]$Round = 0, [string]$CallId = '', [string]$PromptId = '', [object[]]$BackgroundTasks = $null) {
     $inputObject = [ordered]@{ cwd = $Project }
     if ($Tool -eq 'cursor') {
         $inputObject['workspace_roots'] = @($Project)
@@ -95,7 +95,11 @@ function Invoke-Hook([string]$Tool, [string]$Event, [string]$Session, [object]$T
             $inputObject['tool_name'] = $ToolName
             $inputObject['tool_input'] = $ToolInput
             if ($null -ne $Response) { $inputObject['tool_response'] = $Response }
-        } else { $inputObject['stop_hook_active'] = $Round -gt 0 }
+        } else {
+            $inputObject['stop_hook_active'] = $Round -gt 0
+            if ($null -ne $BackgroundTasks) { $inputObject['background_tasks'] = @($BackgroundTasks) }
+        }
+        if ($PromptId) { $inputObject['prompt_id'] = $PromptId }
     }
     if ($CallId) { $inputObject['tool_use_id'] = $CallId }
     $json = $inputObject | ConvertTo-Json -Depth 12 -Compress
@@ -438,6 +442,71 @@ try {
             Write-Fixture $lateLeaked 'written after session A'
             [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-next-b' @{ file_path = $lateLeaked } 'Read')
             Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-next-b' @{}))) 'Claude Code leaked deferred shell state to the next session'
+
+            # Multi-stop late writes (early empty PostToolUse): Stop 1 blocks on a.bsl, keeps refreshed baseline, Stop 2 blocks on b.bsl, Stop 3 allows and clears.
+            $multiA = Join-Path $Project 'src/cf/multi-a.bsl'
+            $multiB = Join-Path $Project 'src/cf/multi-b.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-multi-empty' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-10' -PromptId 'p-multi-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-multi-empty' @{ command = '.\bg.ps1' } 'Bash' '' -CallId 'late-10' -PromptId 'p-multi-1')
+            Write-Fixture $multiA 'multi wave a'
+            $s1 = Invoke-Hook 'claude-code' 'Stop' 'late-multi-empty' @{} -PromptId 'p-multi-1'
+            Assert-True ((Test-Blocked $s1) -and $s1.Raw.Contains('multi-a.bsl')) 'Claude Code missed first late write on Stop 1'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-multi-empty' @{ file_path = 'multi-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-10-a' -PromptId 'p-multi-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-multi-empty' @{ file_path = 'multi-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-10-a' -PromptId 'p-multi-1')
+            Write-Fixture $multiB 'multi wave b'
+            $s2 = Invoke-Hook 'claude-code' 'Stop' 'late-multi-empty' @{} -Round 1 -PromptId 'p-multi-1'
+            Assert-True ((Test-Blocked $s2) -and $s2.Raw.Contains('multi-b.bsl') -and -not $s2.Raw.Contains('multi-a.bsl')) 'Claude Code lost second late write after first blocking Stop (empty PostToolUse)'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-multi-empty' @{ file_path = 'multi-b.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-10-b' -PromptId 'p-multi-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-multi-empty' @{ file_path = 'multi-b.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-10-b' -PromptId 'p-multi-1')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-multi-empty' @{} -Round 2 -PromptId 'p-multi-1'))) 'Claude Code did not allow Stop after verifying both late waves'
+            Write-Fixture $lateUntouched 'external edit after multi-stop allow'
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-multi-empty' @{} -PromptId 'p-multi-1'))) 'Claude Code kept deferred baseline after allowing multi-stop'
+
+            # Multi-stop late writes with explicit run_in_background + backgroundTaskId.
+            $bgA = Join-Path $Project 'src/cf/bg-multi-a.bsl'
+            $bgB = Join-Path $Project 'src/cf/bg-multi-b.bsl'
+            $bgArgs = @{ command = '.\bg.ps1'; run_in_background = $true }
+            $bgResp = @{ stdout = ''; stderr = ''; backgroundTaskId = 'bg-task-11' }
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-multi-bg' $bgArgs 'Bash' -CallId 'late-11' -PromptId 'p-bg-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-multi-bg' $bgArgs 'Bash' $bgResp -CallId 'late-11' -PromptId 'p-bg-1')
+            Write-Fixture $bgA 'bg wave a'
+            $s1 = Invoke-Hook 'claude-code' 'Stop' 'late-multi-bg' @{} -PromptId 'p-bg-1'
+            Assert-True ((Test-Blocked $s1) -and $s1.Raw.Contains('bg-multi-a.bsl')) 'Claude Code missed first background-task write on Stop 1'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-multi-bg' @{ file_path = 'bg-multi-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-11-a' -PromptId 'p-bg-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-multi-bg' @{ file_path = 'bg-multi-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-11-a' -PromptId 'p-bg-1')
+            Write-Fixture $bgB 'bg wave b'
+            $s2 = Invoke-Hook 'claude-code' 'Stop' 'late-multi-bg' @{} -Round 1 -PromptId 'p-bg-1'
+            Assert-True ((Test-Blocked $s2) -and $s2.Raw.Contains('bg-multi-b.bsl') -and -not $s2.Raw.Contains('bg-multi-a.bsl')) 'Claude Code lost second background-task write after first blocking Stop'
+
+            # Running shell task in Stop.background_tasks preserves baseline across allowing Stop 1.
+            $inflightA = Join-Path $Project 'src/cf/inflight-a.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-inflight' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-12' -PromptId 'p-if-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-inflight' @{ command = '.\bg.ps1' } 'Bash' @{ stdout = ''; stderr = ''; backgroundTaskId = 'task-12' } -CallId 'late-12' -PromptId 'p-if-1')
+            $runningBg = @(@{ id = 'task-12'; type = 'shell'; status = 'running'; description = 'bg build'; command = '.\bg.ps1' })
+            $s1 = Invoke-Hook 'claude-code' 'Stop' 'late-inflight' @{} -PromptId 'p-if-1' -BackgroundTasks $runningBg
+            Assert-True (-not (Test-Blocked $s1)) 'Claude Code blocked Stop 1 before any file changed'
+            Write-Fixture $inflightA 'written while running in background'
+            $s2 = Invoke-Hook 'claude-code' 'Stop' 'late-inflight' @{} -PromptId 'p-if-2' -BackgroundTasks @()
+            Assert-True ((Test-Blocked $s2) -and $s2.Raw.Contains('inflight-a.bsl')) 'Claude Code lost late write after Stop 1 with running shell task in background_tasks'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-inflight' @{ file_path = 'inflight-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' -CallId 'late-12-chk' -PromptId 'p-if-2')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-inflight' @{ file_path = 'inflight-a.bsl' } 'mcp__onec_syntax__syntaxcheck_file' $lateCleanBsl -CallId 'late-12-chk' -PromptId 'p-if-2')
+            Assert-True (-not (Test-Blocked (Invoke-Hook 'claude-code' 'Stop' 'late-inflight' @{} -Round 1 -PromptId 'p-if-2' -BackgroundTasks @()))) 'Claude Code did not clear verified inflight BSL'
+
+            # Explicit string response "Command running in background with ID: ..." is treated as background.
+            $noticeFile = Join-Path $Project 'src/cf/bg-notice.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-notice' @{ command = '.\bg.ps1' } 'Bash' -CallId 'late-13' -PromptId 'p-nt-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-notice' @{ command = '.\bg.ps1' } 'Bash' 'Command running in background with ID: bg-13' -CallId 'late-13' -PromptId 'p-nt-1')
+            Write-Fixture $noticeFile 'written by string-notice background command'
+            $sNotice = Invoke-Hook 'claude-code' 'Stop' 'late-notice' @{} -PromptId 'p-nt-2'
+            Assert-True ((Test-Blocked $sNotice) -and $sNotice.Raw.Contains('bg-notice.bsl')) 'Claude Code missed late write after string background notice'
+
+            # User interruption (Esc -> no Stop) after empty-output command does not attribute later user edits in the next prompt of the same session.
+            $escUserFile = Join-Path $Project 'src/cf/esc-user.bsl'
+            [void](Invoke-Hook 'claude-code' 'PreToolUse' 'late-esc-same-session' @{ command = 'mkdir tmp-noop' } 'Bash' -CallId 'late-14' -PromptId 'p-esc-1')
+            [void](Invoke-Hook 'claude-code' 'PostToolUse' 'late-esc-same-session' @{ command = 'mkdir tmp-noop' } 'Bash' '' -CallId 'late-14' -PromptId 'p-esc-1')
+            Write-Fixture $escUserFile 'manual user edit after Esc'
+            $sEsc = Invoke-Hook 'claude-code' 'Stop' 'late-esc-same-session' @{} -PromptId 'p-esc-2'
+            Assert-True (-not (Test-Blocked $sEsc) -and -not $sEsc.StdErr) 'Claude Code falsely attributed user edit after Esc interruption to an earlier empty-output command'
 
             Pass 'Claude Code late BSL/XML writes after early empty PostToolUse (COM-12991)'
         }

@@ -10,6 +10,9 @@ const EDIT = /^(?:edit|write|multiedit|strreplace|editfile|write_file|edit_file|
 const SHELL = /^(?:bash|shell|powershell|exec_command|shell_command)$/iu;
 const NATIVE_SHELL_SNAPSHOT = /^shell-native-\d+\.json$/u;
 const DEFERRED_SHELL_SNAPSHOT = 'shell-deferred.json';
+const BACKGROUND_TASK_NOTICE = /^\s*Command running in background with ID:\s*\S+/iu;
+const SHELL_TASK_TYPE = /^(?:shell|bash|local_bash|powershell)$/iu;
+const TERMINAL_TASK_STATUS = /^(?:completed|done|failed|error|killed|stopped|cancell?ed|exited)$/iu;
 const blocking = (severity) => /^(?:1|blocker|critical|error)$/iu.test(String(severity));
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -82,12 +85,23 @@ function hasShellOutput(value) {
   return Boolean(value);
 }
 
+function hasExplicitBackgroundText(value) {
+  if (typeof value === 'string') return BACKGROUND_TASK_NOTICE.test(value);
+  if (Array.isArray(value)) return value.some(hasExplicitBackgroundText);
+  if (value && typeof value === 'object') {
+    return ['stdout', 'output', 'text', 'content', 'message'].some(field => hasExplicitBackgroundText(value[field]));
+  }
+  return false;
+}
+
 // Claude Code v2.1.352+ can background a long shell command and deliver an
 // early empty successful PostToolUse before late BSL/XML writes land on disk.
-function mayContinueInBackground(input) {
-  if (input.error_message || input.failure_type) return false;
+// Returns 'explicit' for explicit background signals, 'empty' for empty-output
+// success (scoped to the current prompt_id), or null for ordinary completion/errors.
+function backgroundSignal(input) {
+  if (input.error_message || input.failure_type) return null;
   let raw = input.tool_response ?? input.tool_output ?? input.output;
-  if (raw === false) return false;
+  if (raw === false) return null;
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (!trimmed) raw = null;
@@ -98,13 +112,23 @@ function mayContinueInBackground(input) {
   }
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     if (raw.isError || raw.is_error || raw.error || raw.success === false || raw.ok === false ||
-        raw.status === 'error' || raw.interrupted === true) return false;
-    if ((raw.exitCode != null && raw.exitCode !== 0) || (raw.exit_code != null && raw.exit_code !== 0)) return false;
+        raw.status === 'error' || raw.interrupted === true) return null;
+    if ((raw.exitCode != null && raw.exitCode !== 0) || (raw.exit_code != null && raw.exit_code !== 0)) return null;
     if (raw.backgroundTaskId || raw.background_task_id || raw.backgrounded === true ||
-        raw.isBackground === true || raw.background === true) return true;
+        raw.isBackground === true || raw.background === true) return 'explicit';
   }
-  if (input.tool_input?.run_in_background === true) return true;
-  return !hasShellOutput(raw);
+  if (input.tool_input?.run_in_background === true || hasExplicitBackgroundText(raw)) return 'explicit';
+  return !hasShellOutput(raw) ? 'empty' : null;
+}
+
+function hasRunningShellTask(input) {
+  return Array.isArray(input.background_tasks) && input.background_tasks.some(task =>
+    SHELL_TASK_TYPE.test(String(task?.type || '')) &&
+    !TERMINAL_TASK_STATUS.test(String(task?.status || '')));
+}
+
+function snapshotStamps(data) {
+  return data && typeof data === 'object' && data.stamps && typeof data.stamps === 'object' ? data.stamps : data;
 }
 
 // Only unwrap host/MCP envelopes. Arbitrary message text and a successful
@@ -178,6 +202,14 @@ export function verificationGate(input, event, host, root, envFile) {
   const kind = validatorName(name);
   const args = input.tool_input || {};
   const scanned = join(dir, 'shell-scanned');
+  const deferredFile = join(dir, DEFERRED_SHELL_SNAPSHOT);
+  const currentPrompt = typeof input.prompt_id === 'string' && input.prompt_id ? input.prompt_id : null;
+  if (host === 'claude-code' && currentPrompt && existsSync(deferredFile)) {
+    const deferred = readJson(deferredFile, null);
+    if (deferred && !deferred.explicit && deferred.promptId && deferred.promptId !== currentPrompt) {
+      rmSync(deferredFile, { force: true });
+    }
+  }
   const checkPrefix = 'check-' + digest(JSON.stringify([kind, args.file_path, args.paths, args.lines])) + '-';
   const check = join(dir, checkPrefix + digest(String(input.tool_use_id || process.pid)) + '.json');
   const record = path => join(dir, 'file-' + digest(path) + '.json');
@@ -234,14 +266,13 @@ export function verificationGate(input, event, host, root, envFile) {
 
   // A shell call can finish while another generator is still writing.
   // Consume only its own snapshot. Stop reconciles interrupted and deferred calls.
-  function reconcileShell(endBatch, inspect = false, saved = snapshots(true)) {
-    const hasDeferred = saved.includes(DEFERRED_SHELL_SNAPSHOT);
-    if (!saved.length || (!endBatch && !hasDeferred && existsSync(scanned))) return null;
+  function reconcileShell(endBatch, inspect = false, saved = snapshots(true), forceScan = false) {
+    if (!saved.length || (!endBatch && !forceScan && existsSync(scanned))) return null;
     const now = sourceStamps(root, envFile);
     const seen = new Set();
     for (const name of saved) {
       const baseline = join(dir, name);
-      const before = readJson(baseline, null);
+      const before = snapshotStamps(readJson(baseline, null));
       if (!before) continue;
       for (const [path, stamp] of Object.entries(now)) {
         if (before[path] === stamp) continue;
@@ -253,7 +284,7 @@ export function verificationGate(input, event, host, root, envFile) {
       }
       if (endBatch) rmSync(baseline, { force: true });
     }
-    if (!endBatch && !hasDeferred) save(scanned, true);
+    if (!endBatch) save(scanned, true);
     return now;
   }
 
@@ -293,12 +324,19 @@ export function verificationGate(input, event, host, root, envFile) {
         const paired = input.tool_use_id ? saved.filter(n => n === shellCall) : saved;
         const consumed = !!input.tool_use_id || paired.length === 1;
         const now = reconcileShell(consumed, true, paired);
-        if (consumed && now && host === 'claude-code' && event === 'posttooluse' && mayContinueInBackground(input)) {
+        const bgMode = consumed && now && host === 'claude-code' && event === 'posttooluse'
+          ? backgroundSignal(input) : null;
+        if (bgMode) {
           // Keep the earliest post-call baseline until Stop so late writes from
-          // an auto-backgrounded command are caught without re-reporting files
-          // already tracked above or masking an earlier backgrounded call.
-          const deferred = join(dir, DEFERRED_SHELL_SNAPSHOT);
-          if (!existsSync(deferred)) save(deferred, now);
+          // a backgrounded command are caught without re-reporting files already
+          // tracked above or masking an earlier backgrounded call. Upgrade an
+          // empty-output baseline to explicit if a later explicit background call starts.
+          const existing = readJson(deferredFile, null);
+          if (!existing) {
+            save(deferredFile, { stamps: now, promptId: currentPrompt, explicit: bgMode === 'explicit' });
+          } else if (bgMode === 'explicit' && !existing.explicit) {
+            save(deferredFile, { stamps: snapshotStamps(existing), promptId: existing.promptId ?? currentPrompt, explicit: true });
+          }
           rmSync(scanned, { force: true });
         }
         if (!paired.length) for (const target of edits) track(target, undefined, true);
@@ -315,7 +353,22 @@ export function verificationGate(input, event, host, root, envFile) {
       return null;
     }
 
-    reconcileShell(false);
+    let forceScan = false;
+    if (existsSync(deferredFile)) {
+      if (kind === 'verify_xml') {
+        forceScan = true;
+      } else {
+        const targets = kind === 'onec_bsl_check' ? (args.paths ?? []) : [args.file_path];
+        forceScan = targets.some(p => {
+          const path = checkedPath(p);
+          if (!path || !/\.bsl$/iu.test(path)) return false;
+          const bytes = contents(path);
+          const edited = readJson(record(path), null);
+          return Boolean(bytes) && (!edited || edited.hash !== digest(bytes));
+        });
+      }
+    }
+    reconcileShell(false, false, snapshots(true), forceScan);
     const report = input.error_message || input.failure_type ? null :
       reportFrom(input.tool_response ?? input.tool_output ?? input.result_json ?? input.output);
     if (kind === 'verify_xml') {
@@ -357,7 +410,9 @@ export function verificationGate(input, event, host, root, envFile) {
     return null;
   }
 
-  reconcileShell(true);
+  const previousDeferred = host === 'claude-code' ? readJson(deferredFile, null) : null;
+  const runningShell = host === 'claude-code' && hasRunningShellTask(input);
+  const stopNow = reconcileShell(true);
   rmSync(scanned, { force: true });
   for (const name of entries().filter(n => /^(check|before)-.*\.json$/u.test(n))) {
     rmSync(join(dir, name), { force: true });
@@ -380,8 +435,19 @@ export function verificationGate(input, event, host, root, envFile) {
     process.stderr.write(formatFindings(findings) + '\n');
     findings.length = 0;
   }
+  const keepDeferred = (willBlock) => {
+    if (host !== 'claude-code') return;
+    if (runningShell || (willBlock && previousDeferred)) {
+      save(deferredFile, {
+        stamps: stopNow ?? sourceStamps(root, envFile),
+        promptId: previousDeferred?.promptId ?? currentPrompt,
+        explicit: Boolean(previousDeferred?.explicit || runningShell),
+      });
+    }
+  };
   if (!pending.length && !findings.length) {
     rmSync(attemptsFile, { force: true });
+    keepDeferred(false);
     return null;
   }
   const setting = devEnvValue(envFile, 'FIX_MAX_RETRIES');
@@ -393,10 +459,12 @@ export function verificationGate(input, event, host, root, envFile) {
   ].filter(Boolean).join('\n');
   if (attempts < limit) {
     save(attemptsFile, attempts + 1);
+    keepDeferred(true);
     const reason = `[1c-verify] ${problem} Попытка ${attempts + 1}/${limit}.` +
       (attempts + 1 === limit ? ' Если подтверждения не будет, сообщите пользователю, какие файлы остались без проверки.' : '');
     return host === 'cursor' ? { followup_message: reason } : { decision: 'block', reason };
   }
+  keepDeferred(false);
   const reason = `[1c-verify] Лимит повторов исчерпан. ${problem}`;
   if (host === 'cursor') {
     process.stderr.write(reason + '\n');
