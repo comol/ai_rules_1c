@@ -9,6 +9,10 @@ allowed-tools: mcp__1c-syntax-checker-mcp__syntaxcheck_file, mcp__1c-syntax-chec
 
 Select BSL validators from the depth table in `content/rules/verification-policy.md` using the task path and explicit review request. Run the selected chain in order on saved modules within that policy's retry budget. Changed metadata XML also requires `verify_xml`. Full-cycle gate procedures and unavailable validators — `content/rules/verification-gates.md`.
 
+## Alternative user stack: Unica-first
+
+With the user-level Unica stack (`content/rules/unica-stack.md`): `unica.check` (no `at` — readiness; `at` = module/object, limit 20–50, `cursor`) → `check_1c_code` (`logic`, `performance`) → `review_1c_code`; BSL LS `analyze_file` is syntax fallback. XML/forms/roles/DCS/MXL: validators of `content/skills/1c-metadata-manage/SKILL.md`. Do not demand `syntaxcheck_file`/`verify_xml`; the Docker table below is the bundled default.
+
 ## Tools and exact arguments
 
 | Gate | Call | Arguments |

@@ -38,6 +38,10 @@ Curated list of projects with rules / skills for AI assistants targeting 1C deve
 - [universal_1c_rules](https://github.com/fairballer-rgb/universal_1c_rules) — fairballer-rgb
 - [va-ai](https://github.com/Nikolay-Shirokov/va-ai) — Nikolay-Shirokov (MIT): Vanessa Automation BDD step library and validator.
 
+- [MCP35](https://github.com/infaton/MCP35) — INFATON: project-scoped MCP 35 for live 1C infobase rows; source of the INFATON MCP35 variant in `content/skills/1c-live-ib/SKILL.md` and `content/rules/unica-stack.md` (no code copied).
+- [mcp-atlassian](https://github.com/sooperset/mcp-atlassian) — sooperset: Jira/Confluence MCP server; adapter notes and wrapper-based PAT safety in `content/rules/atlassian-mcp.md`, `content/skills/jira-mcp/`, `content/skills/confluence-mcp/`, `content/commands/install-atlassian-mcp.md`.
+- [Vanessa Automation](https://github.com/vanessa-automation/vanessa-automation) — Vanessa Automation: BDD/Gherkin thin-client scenarios; source of the `content/skills/vanessa-automation/SKILL.md` workflow (notice: `content/skills/1c-platform-help/NOTICE.md` where applicable; see also `va-ai` entry).
+
 ## Generic rules for AI agents
 
 - [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) — Karpathy's rules (forrestchang): four AI-coding principles (Think Before Coding, Simplicity First, Surgical Changes, Goal-Driven Execution).

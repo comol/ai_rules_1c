@@ -9,6 +9,10 @@ allowed-tools: mcp__1c-data-mcp__vcvalidatequery, mcp__1c-data-mcp__vcexecuteque
 
 Escalate here only when the configuration dump, the static validators and the docs cannot answer: "does it run *now* in *this* IB". Never a replacement for `1c-validate`. Available only when the tools are exposed in the session; a configured URL proves nothing, and fake "execution output" is a defect.
 
+## Alternative provider: INFATON MCP35
+
+If the repository publishes INFATON MCP35 (`project-<n>-<project>-MCP35`, wrapper under the project's `tools/mcp35/`, pins in `.dev.env`), live-infobase work uses that project-scoped MCP instead of `1c-data-mcp`; `1c-data-mcp` may be absent. Discover the live namespace through dynamic tool discovery (one `toolName` at a time); do not guess it and do not fall back to raw HTTP. On `fetch failed`, run the project's `Start-InfatonHttpd.ps1` wrapper once, prove the channel with `get_server_info`, then use exposed query/code/CRUD/event-log tools per their live schemas. Unica stays the source for configuration XML/metadata; BSL LS for cursor APIs; Напарник for `check_1c_code`/`review_1c_code`/ITS; Vanessa Automation for `.feature`/TestClient (`content/skills/vanessa-automation/SKILL.md`). Live calls are read-only unless the user explicitly authorizes a mutation on a dev/test base (`content/rules/unica-stack.md`).
+
 ## Tools and exact arguments
 
 | Need | Call | Arguments | Pass criterion |

@@ -8,7 +8,7 @@ category: tooling
 
 Classify the question first. Analysis includes finding callers/usages/impact, extension bindings, code by behaviour, or orienting in unknown source trees. Exact literal text and locating a named routine's declaration go straight to `rg` with no MCP attempt or note. Reading a known edit target or small file is direct work (*Full-file `Read` — fragment first*).
 
-**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` directly per `content/rules/tool-policy.md` and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour.
+**Policy and scope before tools.** Apply `TOOL_GRAPH` / `TOOL_CODE` directly per `content/rules/tool-policy.md` and `content/rules/multi-contour-search.md` for multiple contours. Skip `off` / uncovered lanes without probes. No eligible index → scoped native search; a missing/wrong-scope `required` index remains unmet despite local reads. A catalog is optional for one contour. With the Unica stack (`content/rules/unica-stack.md`), analysis discovery starts with `unica.search`/`unica.view`; `rg` stays for literals and named declarations.
 
 **Explicit project on scoped calls.** For extensions or a multi-project graph, map current roots to the base `project_id` via `list_graph_projects` and pass it on every project-data call; never invent selectors or treat an extension as a separate project (`content/rules/multi-contour-search.md`, `content/rules/extension-workspace.md`).
 

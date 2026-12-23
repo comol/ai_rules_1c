@@ -12,6 +12,8 @@ This file owns the 1C obligations routed from `AGENTS.md → MCP Tool Calling`. 
 
 Load `content/rules/tool-policy.md` before selecting a provider; it owns `TOOL_*` values, runtime evidence and inherited policy. Reuse it within the same unchanged session. This file adds the 1C obligations and recovery below. Memory-only calls use `content/rules/project-memory.md` directly and do not load this policy or the 1C tool router.
 
+User-level Unica stack (`unica`, `1c-ai-mcp`, `1c-bsp`, `1c-templates`, `VanessaAutomation`, `MCP35`): load `content/rules/unica-stack.md` first; absent Docker servers are not a blocker there.
+
 ### A. Priority and obligation
 
 1. **Mandatory scope.** When a relevant non-memory 1C MCP server is exposed, MCP calls are mandatory for risk-bearing 1C work (BSL, metadata XML, forms, integrations, refactoring, performance, runtime errors, platform API checks, impact, validation, 1C-fact OpenSpec specs via `content/rules/sdd-propose.md`). Without exposed 1C MCP servers, follow `AGENTS.md → MCP Tool Calling` without preloading this file. Memory uses `project-memory.md`. Prose-only Markdown/rules work needs no 1C MCP calls.

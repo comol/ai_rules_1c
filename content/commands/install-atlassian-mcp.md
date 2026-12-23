@@ -15,7 +15,7 @@ Use upstream [installation](https://mcp-atlassian.soomiles.com/docs/installation
 
 Inspect the active client's MCP configuration and exposed tools for an existing Atlassian connection, including entries with a custom name. Reuse a working connection; do not create a duplicate or replace another account. Configuration presence alone does not prove authentication or tool availability. During detection, do not run `uvx mcp-atlassian --help`: it can download and execute the package.
 
-Reuse choices already made in `/installtools`. Ask one compact question only for missing information:
+Reuse choices already made in `/installtools`. If the user's profile already has the 1bitai DPAPI wrapper (`%LOCALAPPDATA%\jira-mcp\jira-mcp.ps1` or `confluence-mcp\confluence-mcp.ps1` with `creds.dat`), reuse that connection instead of creating a second one: register only the wrapper command (never a token in `mcp.json`), keep the server id/alias (`jira`, `confluence`, `user-jira`, `user-confluence`), and do not run setup with `-ExecutionPolicy Bypass`. See `content/rules/atlassian-mcp.md` and `content/skills/jira-mcp/reference.md`. Ask one compact question only for missing information:
 
 - Services: Jira, Confluence, or both; actual base URL and Cloud or Server/Data Center authentication for each selected service. Preserve deployment context paths; Confluence Cloud normally uses `/wiki`.
 - Authentication source: an existing protected env file, or credentials the user will enter locally. Do not ask for tokens in chat.

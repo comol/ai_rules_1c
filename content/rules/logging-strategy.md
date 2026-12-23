@@ -1,5 +1,5 @@
 ---
-description: Positive logging strategy for 1C — when to write to the event log, severity levels, category names, event context fields, secrets / PII bans. Load when code writes to the event log or a task asks for logging.
+description: "Logging strategy for 1C: event log, severity, categories, context, secrets/PII bans."
 alwaysApply: false
 category: development
 ---

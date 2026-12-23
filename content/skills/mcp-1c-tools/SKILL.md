@@ -9,6 +9,8 @@ Apply `content/rules/tool-policy.md` before routing (`.dev.env` `TOOL_*` policy 
 
 **Project scope.** For extensions or a multi-project graph, resolve the base `project_id` / server selector per `content/rules/multi-contour-search.md` and pass it on every scoped call; reuse a valid mapping until the workspace or server context changes.
 
+**User-level Unica stack** (`unica`/`user-unica` exposed): load `content/rules/unica-stack.md`, route through `content/skills/unica-dev/SKILL.md`; the Docker table below is the bundled-stack default.
+
 ## Need → operation skill
 
 Load the skill for the operation, not this whole catalogue. Each skill lists the exact argument names of its tools and example calls; no schema fetch is needed for a tool it names.

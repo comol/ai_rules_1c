@@ -7,6 +7,8 @@ allowed-tools: mcp__1c-graph-metadata-mcp__get_object_dossier, mcp__1c-graph-met
 
 # 1c-meta-info — facts about a metadata object
 
+With the user-level Unica stack (`content/rules/unica-stack.md`), metadata facts come from `unica.search`/`unica.view`/`unica.resolve` via `content/skills/unica-dev/SKILL.md`; the Docker graph/code table below is the bundled-stack default.
+
 Facts only; a verdict about an object needs the validators of `1c-validate`. Search discipline and freshness — `content/rules/mcp-first-search.md`.
 
 For each graph call, explicitly pass the returned `project_id` verified against the current source roots; substitute `<resolved-project-id>` below. Discover through `list_graph_projects` using the `mcp-1c-tools` router first when needed. Keep project scope outside JSON `query` operations and template `arguments`. An extension requires verified layer coverage/provenance; neither the first project nor the base-only response is an extension lookup. Code-server selectors use their own live schema and mappings (`content/rules/multi-contour-search.md`).

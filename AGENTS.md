@@ -72,7 +72,7 @@ Report changes, modified files, checks, limitations; non-trivial BSL/metadata/sp
 
 ## MCP Tool Calling
 
-**Hard gate (once/session or subagent run):** when non-memory 1C MCP servers are exposed, read `content/rules/mcp-policy.md`, `content/skills/mcp-1c-tools/SKILL.md` and only the needed operation skill before the first 1C MCP call or BSL/metadata/1C-spec work. **When none are exposed:** skip both, honour `.dev.env` `TOOL_*` (`required` stays blocked), use local files + `rg` + shipped scripts, never treat disk `help-mcp-router` stubs as bodies, and report unavailable validators (`syntaxcheck_file`, `check_1c_code`, `review_1c_code`, `verify_xml`), Gate 4, Gate 3a and unretrieved `standards(name=…)` under Risks. Memory alone uses Project memory below.
+**Hard gate (once/session or subagent run):** when non-memory 1C MCP servers are exposed, read `content/rules/mcp-policy.md`, `content/skills/mcp-1c-tools/SKILL.md` and only the needed operation skill before the first 1C MCP call or BSL/metadata/1C-spec work. User Unica stack → `content/rules/unica-stack.md`; Docker servers optional. **When none are exposed:** skip both, honour `.dev.env` `TOOL_*` (`required` stays blocked), use local files + `rg` + shipped scripts, never treat disk `help-mcp-router` stubs as bodies, and report unavailable validators (`syntaxcheck_file`, `check_1c_code`, `review_1c_code`, `verify_xml`), Gate 4, Gate 3a and unretrieved `standards(name=…)` under Risks. Memory alone uses Project memory below.
 
 ### A. Priority and obligation
 
@@ -118,7 +118,8 @@ Load `content/rules/<name>.md` only on its trigger, then routed companions and s
 - new/restructured module → `module-structure`; forms → `forms` (pure `Form.Module.bsl` → `form-module`); query → `content/rules/query-design.md`
 - code, review, debug, refactor, perf, metadata (when 1C MCP exposed) → `tooling-playbooks`, except quick-fix (`verification-policy`)
 - `USE_EDT=true` → `edt-workflow`; several contours → `multi-contour-search`; applying config/CFE or missing MCP validators (with dev/test IB configured) → `designer-batch-checks`
-- UI tests → `ui-testing-tools` → QA MCP: `1c-qa-testing` + `qa-testclient`; web: `web-client-driving`
+- UI tests → `ui-testing-tools` → QA MCP: `1c-qa-testing` + `qa-testclient`; web: `web-client-driving`; user stack: `vanessa-automation` + YaXUnit
+- Jira/Confluence → `atlassian-mcp`; user Unica stack → `unica-stack`
 - extract from ИБ → `getconfigfiles`; integrations → `integrations-add`; git safety/EOL → `git-safety`; 8.3/8.5 → `platform-versions`; metadata hand-edit → `metadata-xml-workarounds`
 
 # Spec-driven development workspace

@@ -17,6 +17,8 @@ For existing projects, use the value of `TOOL_WINDOWS_MCP` for `TOOL_AGENT_DESKT
 
 Runtime evidence is operation-specific: MCP tools must be callable in this session; CLI tools must already exist and run; read and write capabilities are separate. Config entries, healthy endpoints and `required` do not prove capability. Select verified project/layer/IB scope and check freshness before relying on results. Tool failures follow the selected operation's recovery contract; memory uses `project-memory.md`, 1C tools use `mcp-policy.md → C. Server answers → actions`. Re-evaluate after policy, session or target changes; pass policy and evidence to children, which check their own exposed tools.
 
+Unica-profile user servers (`unica`, `1c-ai-mcp`, `1c-bsp`, `1c-templates`, `VanessaAutomation`, `MCP35`, `jira`, `confluence`, `cognee`) are outside bundled `TOOL_*` keys: live tools make the route eligible, absence uses its fallback; never demand a Docker server there (`content/rules/unica-stack.md`). `TOOL_*` still gates bundled/memory/QA/EDT/browser routes.
+
 These switches select execution paths, never waive hard gates. `auto`/`off` fallbacks keep their own limitations: unavailable standards stay unverified/blocked, missing validators require compensating checks, memory falls back locally, metadata/IB/repository tooling gates remain. `USE_EDT` and `UI_TESTING` still decide whether those workflows apply; a tool flag cannot activate them. Report relevant gaps with policy, capability and consequence, distinguishing disabled, absent, failed and wrong/stale scope.
 
 ## Keys

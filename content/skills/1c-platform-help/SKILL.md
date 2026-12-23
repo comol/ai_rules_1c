@@ -7,6 +7,8 @@ allowed-tools: mcp__1C-docs-mcp__docsearch, mcp__1C-docs-mcp__docinfo, mcp__1C-d
 
 # 1c-platform-help — platform, БСП, standards, ITS
 
+With the user-level Unica stack (`content/rules/unica-stack.md`), use `unica.docs`/`unica.view` for platform help, `1c-ai-mcp`/`user-1c-ai-mcp` for ITS and typical-config answers, `1c-bsp`/`user-1c-bsp` for `ssl_search`; the Docker table below is the bundled-stack default.
+
 Conditional knowledge: call when the task depends on versioned platform behaviour, a reusable БСП API or standards compliance; never for prose cleanup. Model memory is not evidence of a platform feature's absence.
 
 ## Tools and exact arguments

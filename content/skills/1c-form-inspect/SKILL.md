@@ -7,6 +7,8 @@ allowed-tools: mcp__1c-code-metadata-mcp__search_forms, mcp__1c-code-metadata-mc
 
 # 1c-form-inspect — read forms before touching them
 
+With the user-level Unica stack (`content/rules/unica-stack.md`), read form structure/module/metadata by logical address through `unica.view`/`unica.search` (`content/skills/unica-dev/SKILL.md`); the Docker table below is the bundled-stack default.
+
 Read-only. Creating or editing `Form.xml` is the `1c-metadata-manage` skill (`docs/form-manage.md`, form-compile DSL); design rules — `content/rules/forms.md`. Hand-writing a form while the skill is available is a defect.
 
 ## Tools and exact arguments

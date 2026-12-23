@@ -191,6 +191,16 @@ opencode plugin marketplace install 1c-rules
 3. Агент применяет профиль сам, если знает свою модель. Задать явно: `/rulesmodel deepseek` (или `glm`, `qwen`, `дипсик`, `квен` — команда нормализует название), пункт `[6] DeepSeek / GLM / Qwen` в установщике или строка `AGENT_MODEL=deepseekglmqwen` в `.dev.env`.
 4. Режим рассуждений и температура задаются в клиенте. Рекомендации по каждой модели — раздел 6 профиля.
 
+## Альтернативный пользовательский стек: Unica, Vanessa, MCP35, Jira/Confluence
+
+Если в проекте используется пользовательский профиль с MCP верхнего уровня вместо (или вместе с) платным комплектом Docker-MCP, правила поддерживают этот сценарий без обязательного требования Docker-серверов:
+
+- **Unica-first** — правило [`unica-stack`](content/rules/unica-stack.md) и навык [`unica-dev`](content/skills/unica-dev/SKILL.md): чтение и правка конфигурации по логическим адресам, `workspace` в каждом вызове, план `unica.apply` → `executionToken`, проверка `unica.check`; `1c-dev` — диспетчер пользовательских MCP-серверов.
+- **Jira / Confluence** — правило [`atlassian-mcp`](content/rules/atlassian-mcp.md) и навыки [`jira-mcp`](content/skills/jira-mcp/SKILL.md), [`confluence-mcp`](content/skills/confluence-mcp/SKILL.md), [`atlassian-rest-fallback`](content/skills/atlassian-rest-fallback/SKILL.md): PAT только в DPAPI/приватном хранилище, Confluence read-only, запись в Jira — только по явной просьбе.
+- **UI и тесты** — [`1c-qa-testing`](content/skills/1c-qa-testing/SKILL.md) дополнен маршрутом через Vanessa Automation MCP и YaXUnit ([`vanessa-automation`](content/skills/vanessa-automation/SKILL.md)); [`1c-live-ib`](content/skills/1c-live-ib/SKILL.md) — вариант INFATON MCP35 для живых данных; [`1c-validate`](content/skills/1c-validate/SKILL.md) — цепочка `unica.check` → `check_1c_code` → `review_1c_code`.
+- **Память** — [`cognee-memory`](content/skills/cognee-memory/SKILL.md) дополняет общий [`project-memory`](content/rules/project-memory.md) процедурой датасета и чистки дублей; существующий общий Cognee-шлюз не перезапускается.
+- **Единый пользовательский слой** `~/.agents` для BB / DSH / Grok Build / Codex / Claude Code / Cursor / OpenCode (junction/hardlink, один канон навыков, правил, команд, ролей и `AGENTS.md`) — необязательная ручная схема в [`docs/shared-user-layer.md`](docs/shared-user-layer.md); штатный установщик остаётся проектным.
+
 ## Защитные хуки 1С
 
 Хук — команда, которую агент сам запускает до и после своих действий. В `1c-rules` эту работу делает один скрипт `agent-guard` (нужен Node.js 18+):

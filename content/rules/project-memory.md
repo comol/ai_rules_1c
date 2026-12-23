@@ -40,6 +40,8 @@ These are routing examples, not permission to invent unsupported arguments. Curr
 
 Once per session, check whether an eligible external memory tool is exposed. If none is exposed, load `content/rules/memory-setup.md` for configuration checks and the appropriate reminder. This never installs a server or interrupts independent work.
 
+An existing user-managed Cognee daemon/gateway (loopback HTTP MCP, `cognee`/`user-cognee`) is reused as is: do not start a second copy or switch to stdio. Dataset/duplicate procedure: `content/skills/cognee-memory/SKILL.md`.
+
 ## Availability and fallback
 
 - Missing readers: use root `memory.md`, report local-only coverage. Disabled/unreachable is not an empty successful search. `required` gaps remain incomplete; never bypass `off` through aliases, HTTP or CLI.

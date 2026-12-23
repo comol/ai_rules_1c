@@ -8,6 +8,8 @@ argument-hint: "<business behavior, regression or existing test>"
 
 Save executable checks for calculations, query results and business behavior that merit repeated verification. The model decides whether to use this skill; a reported regression, important boundary condition or recurring calculation is a useful trigger. A one-off read-only comparison through Gate 3a may be enough for a small change. Do not make test-suite creation a mandatory full-cycle stage.
 
+With the user-level stack (`content/rules/unica-stack.md`) live-infobase checks use project-scoped INFATON MCP35 where published, else the project's own runner, `1c-batch` / `db-run.ps1`, or Vanessa Automation; `1c-data-mcp` and Unica query execution are not assumed. Reusable BSL logic checks use the project's verified YaXUnit runner; scenario tests and fixtures belong to `content/skills/vanessa-automation/SKILL.md`.
+
 ## Choose a verified execution path
 
 Inspect the target project's tests, framework version, assertions, fixtures and run command. Reuse that framework and naming style. Confirm its actual API from project examples and authoritative documentation; never assume a module suffix, assertion signature, MCP tool or installed test extension from another repository.

@@ -19,6 +19,10 @@ All of these hold:
 
 Otherwise use the web fallback of `ui-testing-tools.md`, or report the check unrun with the reason. `TOOL_QA=required` with the server missing blocks the check; the web client does not replace it.
 
+## Alternative user stack: YaXUnit and Vanessa Automation MCP
+
+Without `1c-qa` in the user-level stack (`content/rules/unica-stack.md`): server-side BSL logic checks go through the project's verified YaXUnit runner (`content/skills/1c-business-tests/SKILL.md`); thin-client Gherkin scenarios go through `VanessaAutomation` / `user-VanessaAutomation` (`content/skills/vanessa-automation/SKILL.md`) with the project's `Start-VanessaMcp.ps1` bridge and `mcp_auth` readiness check; browser regression uses the project's separate web suite (`content/skills/1c-ui-regression/SKILL.md`). `UI_TESTING` still governs when UI checks run. Report an unavailable runner or MCP as «прогон не выполнен», never as passed.
+
 **Before the first action load `content/rules/qa-testclient.md`.** It owns what the server does not do: starting and stopping the test client, visible or hidden window, screenshots, agent-desktop, and confirming data through `1c-data-mcp`. Tool argument names come from the exposed schemas; `qa_playbook` returns the sequence for the current executor.
 
 ## Other MCP servers in a check

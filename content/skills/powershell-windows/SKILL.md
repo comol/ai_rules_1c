@@ -114,3 +114,12 @@ $response = Invoke-WebRequest -Uri "http://localhost:9090/status" -UseBasicParsi
 $json = $response.Content | ConvertFrom-Json
 Write-Host "Transport: $($json.mcp.transport)"
 ```
+
+
+## Agent shell vs repository scripts
+
+- When PowerShell 7 (`pwsh`) is available, run agent shell commands and new `.ps1` with `pwsh -NoProfile -File` or `-Command`; do not invoke `powershell.exe` through UAC when `pwsh.exe` is available. Keep repository installer scripts compatible with Windows PowerShell 5.1 where the repository requires it.
+- In Windows PowerShell 5.1 never use `&&`; separate independent commands with `;` or explicit `if ($LASTEXITCODE -eq 0)`.
+- A `.ps1` with Cyrillic that may be read by 5.1 must be saved as UTF-8 with BOM or pure ASCII; after editing verify the parser (`TerminatorExpected` / `MissingEndCurly`).
+- Read UTF-8 files with `-Encoding UTF8`; avoid `Get-Content -Raw` / `Set-Content` round-trips for Cyrillic on 5.1. For Cyrillic stdout dumps write a UTF-8 file without BOM and read it with the file tool.
+- Before recursive deletion resolve the full path; never delete `$env:USERPROFILE` or its first-level directories; temporary paths must stay under `$env:TEMP`.

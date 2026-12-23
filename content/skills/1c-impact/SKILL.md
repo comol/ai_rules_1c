@@ -7,6 +7,8 @@ allowed-tools: mcp__1c-graph-metadata-mcp__get_event_subscriptions, mcp__1c-code
 
 # 1c-impact — usages, call graph, change impact
 
+With the user-level Unica stack (`content/rules/unica-stack.md`), start from Unica object structure/search (`unica.search`/`unica.view`/`unica.diff`) via `content/skills/unica-dev/SKILL.md`; the Docker graph/code table below is the bundled-stack default.
+
 Evidence for `content/rules/verification-gates.md → Gate 4` and for the pre-refactor analysis of `content/rules/tooling-playbooks.md → Refactoring`. Refactoring blind when these servers are exposed is a defect; when they are not, follow Gate 4 graceful degradation.
 
 All graph project-data calls require the explicit returned `project_id` bound to the current roots; substitute `<resolved-project-id>` in the examples. Reuse it for searches, impact, evidence and pagination, with verified layer provenance for an extension. Follow the live schema for tools without this selector and for code-server scope; use verified fixed/session/entity scope or another scoped route, never invent arguments (`content/rules/multi-contour-search.md`).

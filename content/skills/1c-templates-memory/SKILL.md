@@ -7,6 +7,8 @@ allowed-tools: mcp__1c-templates-mcp__templatesearch, mcp__1c-templates-mcp__get
 
 # 1c-templates-memory — templates and project memory
 
+With the user-level Unica stack (`content/rules/unica-stack.md`), templates come from `1c-templates`/`user-1c-templates` (`templatesearch`, `list_templates`, `get_template`); shared memory routing is `content/rules/project-memory.md` and `content/skills/cognee-memory/SKILL.md`. The Docker table below is the bundled-stack default.
+
 Template obligations and rejection criteria: `content/rules/mcp-policy.md → A. Priority and obligation`, items 8–9. Memory is a separate route below.
 
 ## Templates
