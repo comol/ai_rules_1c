@@ -1,6 +1,6 @@
 # 1C MXL Manage — Compile, Decompile, Info, Validate
 
-Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.61, `mxl-decompile` v1.32, `mxl-info` v1.9, `mxl-validate` v1.11.
+Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.61, `mxl-decompile` v1.32, `mxl-info` v1.9, `mxl-validate` v1.15.
 
 The JSON DSL the compiler reads and the decompiler writes is described in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md). Read the section the task needs (styles, column layouts, input cells, notes, groups, print, pictures), not the whole file.
 
@@ -336,7 +336,7 @@ Output is limited to 150 lines by default (`-Limit 0` disables truncation). When
 NEXT PAGE (lines 151-220): /mxl-info -TemplatePath '<path>' -Limit 150 -Offset 150
 ```
 
-With `-Format json`, the full JSON is always written and explicitly passed `-Limit`, `-Offset` or `-MaxParams` trigger a `[WARN]` on stderr. Use `-Offset N` and `-Limit N` for paginated viewing in text mode.
+With `-Format json`, the full JSON is always written and explicitly passed `-Limit` (other than `0`), `-Offset` (other than `0`), or `-MaxParams` (other than `10`) trigger a `[WARN]` on stderr (`-Limit 0`, `-Offset 0`, and `-MaxParams 10` do not warn even when passed explicitly). Use `-Offset N` and `-Limit N` for paginated viewing in text mode.
 
 ---
 ## 4. Validate — Check Correctness

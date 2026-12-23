@@ -362,7 +362,7 @@ Reads a metadata object XML from a 1C configuration export and outputs a compact
 | `ObjectPath` | Path to the object XML file or directory (auto-resolves `<name>/<name>.xml`) |
 | `Mode` | Mode: `overview` (default), `brief`, `full` |
 | `Name` | Drill-down by element name (attribute, tabular section, enum value, URL template, operation) |
-| `Limit` / `Offset` | Pagination (default 150 lines) |
+| `Limit` / `Offset` | Pagination (default 150 lines; `0` = unlimited) |
 | `OutFile` | Write result to file (UTF-8 BOM) |
 
 ```powershell
