@@ -37,9 +37,9 @@ function Read-Plan {
         '-File', $Script,
         '-Action', $Command,
         '-Tool', $Tool,
-        '-ProjectRoot', $ProjectRoot,
         '-DryRun'
     )
+    if ($ProjectRoot) { $argList += @('-ProjectRoot', $ProjectRoot) }
     if ($Source) { $argList += @('-Source', $Source) }
     $raw = & $PowerShellCommand @argList
     if ($LASTEXITCODE -ne 0) { throw "DryRun failed: $raw" }
@@ -70,6 +70,7 @@ function Run-Case([string]$Name, [scriptblock]$Body) {
 $tempRoot = if ($env:TEMP) { $env:TEMP } else { [System.IO.Path]::GetTempPath() }
 $work = Join-Path $tempRoot ("1c-rules-mp-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
+$work = [System.IO.Path]::GetFullPath($work)
 try {
     Run-Case 'source walks up to this checkout' {
         $oneC = Join-Path $work 'cf-project'
@@ -85,8 +86,14 @@ try {
     }
 
     Run-Case 'forbidden home is skipped' {
-        $homeDir = [Environment]::GetFolderPath('UserProfile')
-        $plan = Read-Plan -Command ensure -Tool cursor -ProjectRoot $homeDir
+        $homeDir = Join-Path $work 'user-home'
+        New-Item -ItemType Directory -Path $homeDir | Out-Null
+        $savedProfile = $env:USERPROFILE
+        try {
+            $env:USERPROFILE = $homeDir
+            $plan = Read-Plan -Command ensure -Tool cursor -ProjectRoot $homeDir
+        }
+        finally { $env:USERPROFILE = $savedProfile }
         Assert-Eq $plan.action 'skip' 'home must skip'
         Assert-Eq $plan.reason 'forbidden-root' 'home reason'
     }
@@ -98,6 +105,45 @@ try {
         $plan = Read-Plan -Command ensure -Tool cursor -ProjectRoot $other
         Assert-Eq $plan.action 'skip' 'non-1C must skip'
         Assert-Eq $plan.reason 'not-1c-project' 'non-1C reason'
+    }
+
+    Run-Case 'ensure discovers the current directory outside Git and the repository root inside Git' {
+        $repo = Join-Path $work 'project root'
+        $child = Join-Path $repo 'child'
+        New-Item -ItemType Directory -Path $child -Force | Out-Null
+        $savedCursor = $env:CURSOR_PROJECT_DIR
+        $savedCeiling = $env:GIT_CEILING_DIRECTORIES
+        $savedGitDir = $env:GIT_DIR
+        $savedWorkTree = $env:GIT_WORK_TREE
+        Push-Location -LiteralPath $child
+        try {
+            $env:CURSOR_PROJECT_DIR = $null
+            $env:GIT_CEILING_DIRECTORIES = $work
+            $env:GIT_DIR = $null
+            $env:GIT_WORK_TREE = $null
+            $plan = Read-Plan -Command ensure -Tool claude-code
+            Assert-Eq $plan.projectRoot $child 'outside Git use the current directory'
+            Assert-Eq $plan.action 'skip' 'empty directory must skip'
+            Assert-Eq $plan.reason 'not-1c-project' 'empty directory reason'
+
+            Set-Content -LiteralPath (Join-Path $child '.dev.env') -Value 'PREFIX=Test' -Encoding ASCII
+            $plan = Read-Plan -Command ensure -Tool claude-code
+            Assert-Eq $plan.action 'init' 'a 1C project does not require Git'
+
+            & git init --quiet $repo
+            if ($LASTEXITCODE -ne 0) { throw "git init failed: $LASTEXITCODE" }
+            $plan = Read-Plan -Command ensure -Tool claude-code
+            Assert-Eq $plan.projectRoot $repo 'Git root takes precedence over the child marker'
+            Assert-Eq $plan.action 'skip' 'empty repository root must skip'
+            Assert-Eq $plan.reason 'not-1c-project' 'empty repository reason'
+        }
+        finally {
+            Pop-Location
+            $env:CURSOR_PROJECT_DIR = $savedCursor
+            $env:GIT_CEILING_DIRECTORIES = $savedCeiling
+            $env:GIT_DIR = $savedGitDir
+            $env:GIT_WORK_TREE = $savedWorkTree
+        }
     }
 
     Run-Case 'existing tool is a no-op' {

@@ -199,7 +199,14 @@ function Resolve-TargetProjectRoot {
 
     $git = Get-Command git -ErrorAction SilentlyContinue
     if ($git) {
-        $top = & git rev-parse --show-toplevel 2>$null
+        # Windows PowerShell 5.1 can turn Git's stderr outside a repository
+        # into a terminating error even with 2>$null. Check the exit code instead.
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $top = & git rev-parse --show-toplevel 2>$null
+        }
+        finally { $ErrorActionPreference = $previousPreference }
         if ($LASTEXITCODE -eq 0 -and $top) { return (Get-NormalizedPath $top.Trim()) }
     }
 
