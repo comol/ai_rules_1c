@@ -45,6 +45,13 @@ When the graph covers the relevant base/extension layers: `list_graph_projects`,
 
 For separate indexes or missing graph layers, use each contour's mapped code tools or own files. Account for base, primary, secondary and relevant infrastructure contours before project-wide impact/absence claims; disclose missing coverage. Routing and runtime-evidence boundaries — `content/rules/multi-contour-search.md`.
 
+### Interceptors and `&ИзменениеИКонтроль` (current Graph/Code)
+
+Use only currently exposed Graph/Code tools (`get_event_subscriptions`, `run_graph_cypher_template` with `extension_interceptors`, `resolve_effective_entity`, `compare_base_and_extension`, `trace_call_chain`, `find_object_referrers`, `compact_symbol`, `compact_call`, `search_function`, `get_method_call_hierarchy`), `cfe-patch-method -Check`, and scoped source reads — never assume or promise unreleased server capabilities. Full tool steps, 1C examples and incompleteness checklists: [extension-impact.md](docs/extension-impact.md).
+
+- **Extension interceptor (what changes):** trace `event → base method → interceptor (layer, mode, file:line) → condition → target object and read vs mutated fields (layer, file:line)`; verify extension subscription XML directly (extension subscriptions may be absent from the graph index depending on server build/catalog coverage); separate static code inference from observed runtime execution and DB commit; emit a separate incompleteness block.
+- **Before/after under `&ИзменениеИКонтроль`:** disambiguate namesakes (`node_id` / `compact_symbol(name, module_path)` → `compact_call`), verify the subscription chain before and after, compare base calls against `#Удаление`/`#Вставка`, locate the guard condition and write site (distinct from base writes and aligned with event write timing), run `cfe-patch-method -Check` for vendor drift, and emit a separate incompleteness block.
+
 ## All results and zero results
 
 Use `content/rules/mcp-first-search.md` for available routes. Verify the exact target, current generation and layer coverage. Confirm old hits against source after incremental updates that may retain deleted objects. Check `truncated`, `truncation_reason`, `exhaustive` (including `data.exhaustive`), `degraded` and warnings. Follow each `cursor` or `next_cursor` with the same query, project and generation. Stop on a repeated cursor or page loop and treat the result as incomplete. A final page can still end at `limit_reached`. Split by source and event where possible, then merge by identity.

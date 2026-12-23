@@ -20,6 +20,8 @@ Draws a spreadsheet layout (`Template.xml`) as a PNG and says how its width prin
 | Zoom | no | `1.0` | Scale of the picture (0–4]. A layout wider than 15 000 px is zoomed out automatically |
 | MaxHeight | no | `16000` | Picture height limit in pixels; rows below it are left out and the run says `TRUNCATED` |
 
+**Existing template names (`ПФ_MXL_` / `PF_MXL_`).** Standard 1C / БСП configurations typically name print layouts `ПФ_MXL_<Имя>` (as in the example below), while some external processors and projects use `PF_MXL_<ShortName>`. Always pass the exact existing template name or path found in the owner's `Templates/` and print-code references — never assume one prefix or create a second layout under the other prefix (see [template-manage.md](template-manage.md)).
+
 ### Command
 
 ```powershell

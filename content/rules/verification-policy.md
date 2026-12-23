@@ -6,11 +6,9 @@ category: quality
 
 # Verification Policy — Depth and Triage
 
-**When to load this file:** during task triage, when deciding quick-fix vs. full-cycle, resolving `VERIFICATION_DEPTH`, or determining which gates a low-risk edit requires.
+Load at triage, for `VERIFICATION_DEPTH` / validator budgets, or to close a quick-fix. Full-cycle closing gates: `verification-gates.md`; delivery and DoD: `verification-delivery.md`. Depth controls validators only — `lite` never waives UI confirmation or completion review.
 
-The closing gates themselves live in `verification-gates.md`; delivery-only checks live in `verification-delivery.md`.
-
-Depth controls validators, not UI confirmation or completion review. `lite` is not a waiver of either; full-cycle DoD: `verification-delivery.md`.
+**OneScript is not 1C:Enterprise verification.** Running a BSL snippet in OneScript does not prove 1C:Enterprise compatibility or runtime behaviour (OneScript is valid only as the target runtime of a OneScript project, or as automation whose verdict comes from 1C itself). When 1C platform/infobase checks are unavailable, state what was not verified and why (e.g.: «В OneScript получено 180 ₽. На базе не проверено. Платформа и тестовая база недоступны, поэтому совместимость и результат расчёта в 1С не подтверждены»).
 
 ## Validator budget
 
@@ -47,24 +45,24 @@ When in doubt about whether a change is low-risk — treat it as promotion-trigg
 
 ## Triage details — quick-fix eligibility and promotion triggers
 
-Referenced from `AGENTS.md → Development Procedure → Triage`. Path definitions live there; this section owns the detailed metadata criteria.
+Metadata criteria for `AGENTS.md → Development Procedure → Triage`.
 
-**Isolated metadata addition (allowed as quick-fix).** A metadata change qualifies as quick-fix **only** when **all** of the following hold:
+**Isolated metadata addition (quick-fix eligible only if all hold):**
 
-- it is a **new** isolated object — independent information register (`Независимый`, no registrar) with ≤3 dimensions / ≤2 resources / no module; defined type; enumeration; constant; new attribute on an existing reference object **that is not yet referenced from any code, query, RLS condition, fill-check, or form**;
-- no existing module / query / RLS condition / event subscription / scheduled job is modified in the same change;
-- no posting (`ОбработкаПроведения`) / `ПередЗаписью` / `ПриЗаписи` / extension interceptor / role permission is touched;
-- the object does not participate in БСП-managed subsystems requiring `ПриОпределенииПодсистемСКоторымиВозможнаИнтеграция` registration in the same change.
+- **new** isolated object: independent information register (`Независимый`, no registrar, ≤3 dimensions / ≤2 resources / no module), defined type, enumeration, constant, or new attribute on an existing reference object **not yet referenced** in code, query, RLS, fill-check or form;
+- no existing module, query, RLS, event subscription or scheduled job edited in the same change;
+- no posting (`ОбработкаПроведения`), `ПередЗаписью` / `ПриЗаписи`, extension interceptor or role permission touched;
+- no БСП subsystem requiring `ПриОпределенииПодсистемСКоторымиВозможнаИнтеграция` registration in the same change.
 
-If the same task also wires the new object into existing code (a query, a movement, a form, an export) — that wiring is a separate change; either keep the wiring out of this task (deliver the isolated object first), or promote the whole task to full-cycle.
+Wiring the new object into existing code (query, movement, form, export) is separate: deliver isolated first or promote to full-cycle.
 
-**Promote to full-cycle even if the change looks small.** Escalate from quick-fix when the change touches any of:
+**Promote to full-cycle (any size) if the change touches:**
 
-- metadata wired into existing behavior — renaming or removing an object / attribute / tabular section / form / role; modifying an existing posting / write path because of the metadata change; adding a metadata object immediately used by existing modules in the same change; changes to RLS conditions, indexing of an existing dimension, fill-checks, or event subscriptions;
-- a transactional code path (`ОбработкаПроведения`, `ПередЗаписью` / `ПриЗаписи`, anything inside `НачатьТранзакцию`);
-- a **contract change** of a public `Экспорт` procedure / function of a common module — signature, return type, or observable behaviour that external callers rely on. A purely internal fix inside an export routine that preserves the contract (same inputs → same outputs for callers, the defect itself excepted) stays quick-fix within the line budget;
-- an adopted object of an extension (`ObjectBelonging=Adopted`);
-- an event subscription, scheduled / background job, or RLS condition.
+- wired metadata: rename/remove object, attribute, tabular section, form or role; posting/write path; new object used by existing modules in the same change; RLS, existing dimension index, fill-check or event subscription;
+- transactional path (`ОбработкаПроведения`, `ПередЗаписью` / `ПриЗаписи`, anything inside `НачатьТранзакцию`);
+- public `Экспорт` **contract change** in a common module (signature, return type, observable caller behaviour); an internal fix preserving inputs→outputs (the defect itself excepted) stays quick-fix within line budget;
+- adopted extension object (`ObjectBelonging=Adopted`);
+- event subscription, scheduled / background job, or RLS condition.
 
 When in doubt — full-cycle wins.
 

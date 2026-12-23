@@ -113,6 +113,21 @@ After scaffolding, use these skills to build out the report:
 
 ---
 
+## Target Configuration, Version and Source (EPF and ERF)
+
+Before diagnosing an error, checking XML sources or building an external data processor (`EPF`) or external report (`ERF`), bind the external file to its target configuration, version and source dump:
+
+1. **Determine configuration and version.** Read `<Name>`, `<Version>` and `<CompatibilityMode>` from the target dump's `Configuration.xml` (or check the configured infobase / `.v8-project.json` entry / user prompt). Inspect the EPF/ERF root XML (`format` version, `ExternalDataProcessor` vs `ExternalReport`, referenced metadata types, common modules, common forms and БСП `СведенияОВнешнейОбработке` if present) to spot compatibility clues.
+2. **State source provenance for XML checks.** Report the exact configuration XML dump used by `epf-build`'s pre-check and where its path came from, following `epf-build`'s resolution precedence: explicit `-ConfigSrc` → `.dev.env` `EXPORT_PATH` → `.v8-project.json` `configSrc` (or stub-only without a configuration dump when none is configured).
+3. **Resolve ambiguity before concluding.** If two or more configurations or versions are available in the workspace / `.v8-project.json` / MCP projects and binding is unknown, ask the user to choose the target configuration and version — never pick by list order or guess.
+4. **Do not carry conclusions across configurations (A → B example).** Suppose common module `УчетКонтрольСервер` exists **only in Configuration A** (`КонфигурацияА` v2.1, dump from `-ConfigSrc`), and does **not** exist in **Configuration B** (`КонфигурацияБ` v3.0, dump from `-ConfigSrc` / `EXPORT_PATH`). When checking both an **EPF** (`ПодборЗаказов.epf`) and an **ERF** (`АнализОтгрузок.erf`) that call `УчетКонтрольСервер.ПроверитьОстатки(...)`:
+   - Against **A** (`КонфигурацияА` v2.1, source `-ConfigSrc`): `УчетКонтрольСервер` is found in A's dump; pre-check creates its stub double and evaluates syntax/handlers for A.
+   - After switching to **B** (`КонфигурацияБ` v3.0, source `-ConfigSrc` / `EXPORT_PATH`): re-run resolution from scratch against B's dump — never reuse A's resolved modules or conclusions. Against B's complete dump, both EPF and ERF report `УчетКонтрольСервер` missing in B.
+   - **Incomplete index or undetermined target:** never carry findings from A into B and never claim a module is absent on an incomplete dump/index — leave absence open and state which dump/index or target choice is missing.
+5. **Stub-check boundary.** A passing pre-check in a temporary stub infobase (`stub-db-create` with empty common-module, common-form and reference-type doubles) validates syntax/handlers against stubs only and **does not prove** runtime execution or full compatibility in the target infobase; verify runtime in the actual target infobase (`-InfoBasePath` / server connection + `db-run`).
+
+---
+
 ## 3. Build — Compile from XML Sources
 
 Builds an EPF or ERF file from XML sources using the 1C platform. The same script handles both data processors and reports.
@@ -299,7 +314,7 @@ Exit code: 0 = all checks passed, 1 = errors found.
 - **After scaffolding**: verify the scaffold
 - **After adding form/template**: ensure ChildObjects, files, and references are correct
 - **After manual XML editing**: detect structural errors before building
-- **When debugging builds**: find the cause of Designer errors
+- **When debugging builds**: find the cause of Designer errors (bind the target configuration, version and dump source first — see *Target Configuration, Version and Source (EPF and ERF)* above)
 
 ---
 
