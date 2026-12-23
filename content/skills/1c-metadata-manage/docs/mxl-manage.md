@@ -1,6 +1,6 @@
 # 1C MXL Manage — Compile, Decompile, Info, Validate
 
-Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.61, `mxl-decompile` v1.32, `mxl-info` v1.7, `mxl-validate` v1.11.
+Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.61, `mxl-decompile` v1.32, `mxl-info` v1.9, `mxl-validate` v1.11.
 
 The JSON DSL the compiler reads and the decompiler writes is described in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md). Read the section the task needs (styles, column layouts, input cells, notes, groups, print, pictures), not the whole file.
 
@@ -199,7 +199,7 @@ Reads `Template.xml` of a spreadsheet document and outputs a compact summary: na
 | Format | no | `text` | Output format: `text` or `json` |
 | WithText | no | false | Include static text and templates |
 | MaxParams | no | 10 | Max parameters per area in listing |
-| Limit | no | 150 | Max output lines (overflow protection) |
+| Limit | no | 150 | Max output lines (`0` = unlimited) |
 | Offset | no | 0 | Skip N lines (for pagination) |
 
 Specify either `-TemplatePath` (the file itself — unlike `mxl-validate`, a template directory is not resolved), or both `-ProcessorName` and `-TemplateName`. A malformed XML file gives a location block (line, position, excerpt) and exit 1.
@@ -330,12 +330,13 @@ Shows static text (labels, headers) and template strings with substitutions `[Pa
 
 ### Overflow Protection
 
-Output is limited to 150 lines by default. When exceeded:
+Output is limited to 150 lines by default (`-Limit 0` disables truncation). When exceeded:
 ```
-[TRUNCATED] Shown 150 of 220 lines. Use -Offset 150 to continue.
+[TRUNCATED] Showing lines 1-150 of 220 (70 more).
+NEXT PAGE (lines 151-220): /mxl-info -TemplatePath '<path>' -Limit 150 -Offset 150
 ```
 
-Use `-Offset N` and `-Limit N` for paginated viewing.
+With `-Format json`, the full JSON is always written and explicitly passed `-Limit`, `-Offset` or `-MaxParams` trigger a `[WARN]` on stderr. Use `-Offset N` and `-Limit N` for paginated viewing in text mode.
 
 ---
 ## 4. Validate — Check Correctness

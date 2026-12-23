@@ -612,6 +612,18 @@
       "authority": "1c-meta-validate/scripts/meta-validate.ps1",
       "note": "cross-validator foreign-root diagnostic (upstream family foreign_validator_hint); identical copy in all 11 *-validate.ps1 scripts",
       "localVariants": []
+    },
+    {
+      "function": "Format-PagingCommand",
+      "authority": "1c-meta-info/scripts/meta-info.ps1",
+      "note": "info pagination next-page command builder (upstream family paging: command); identical copy in all 8 *-info.ps1 scripts",
+      "localVariants": []
+    },
+    {
+      "function": "Get-PagingFooter",
+      "authority": "1c-meta-info/scripts/meta-info.ps1",
+      "note": "info pagination line-range footer (upstream family paging: footer); identical copy in all 8 *-info.ps1 scripts",
+      "localVariants": []
     }
   ],
   "declaredBeforeUse": {

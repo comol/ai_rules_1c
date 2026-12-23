@@ -320,8 +320,8 @@ Reads a Template.xml Data Composition Schema (DCS) and outputs a compact summary
 | `Mode` | Analysis mode (default `overview`) |
 | `Name` | Name of data set (query), field (fields/calculated/resources/trace), variant (variant), or grouping/field (templates) |
 | `Batch` | Query batch number, 0 = all (query mode only) |
-| `Limit` / `Offset` | Pagination (default 150 lines) |
-| `OutFile` | Write result to file (UTF-8 BOM) |
+| `Limit` / `Offset` | Pagination (default 150 lines; `0` = unlimited). Ignored with `-Raw` (prints `[WARN]` to stderr if passed explicitly) |
+| `OutFile` | Write result to file (UTF-8 BOM; follows `-Limit`/`-Offset`, use `-Limit 0` or `-Raw` for full output) |
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-skd-info/scripts/skd-info.ps1 -TemplatePath "<path>"

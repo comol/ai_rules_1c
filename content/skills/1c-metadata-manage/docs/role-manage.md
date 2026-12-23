@@ -162,7 +162,8 @@ Templates: ForRegister, ByValues
 ---
 Total: 138 allowed, 18 denied
 
-[TRUNCATED] Shown 150 of 220 lines. Use -Offset 150 to continue.
+[TRUNCATED] Showing lines 1-150 of 220 (70 more).
+NEXT PAGE (lines 151-220): /role-info -RightsPath '<path>' -Limit 150 -Offset 150
 ```
 
 `[RLS]` — right with a row-level restriction; `-View`, `-Edit` — denied rights (with `-ShowDenied`); nested objects shown with a suffix: `Contractors.StandardAttribute.PredefinedDataName`.

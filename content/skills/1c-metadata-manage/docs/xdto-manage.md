@@ -37,7 +37,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | `Depth` | no | Expansion depth for nested objects. Default 1 |
 | `RequiredOnly` | no | Keep only mandatory properties — the skeleton for "fill in what is required" |
 | `Mode` | no | `used-by` — show what references the type |
-| `Limit` / `Offset` | no | Pagination. Default 150 lines |
+| `Limit` / `Offset` | no | Line-based pagination across all modes and `-OutFile`. Default 150 lines (`0` = unlimited) |
 | `OutFile` | no | Write the result to a file (UTF-8 BOM) |
 
 The entry point is derived from the path: sources root → list of packages; package directory → its contents.

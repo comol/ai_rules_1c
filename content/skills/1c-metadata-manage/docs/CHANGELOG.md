@@ -22,6 +22,10 @@ No script files were brought into `tools/` — the operations are pure module-te
 
 ## cf-manage.md
 
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `cf-info` v1.12 → **v1.13** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`, and `[INFO]` when `-Offset` exceeds total lines without duplicating the last line. Full combined note under `meta-manage.md`.
+
 ### Local fix `2026-11-25` — nested validator runs pass `-ExecutionPolicy Bypass`
 
 `cf-edit` v1.37 → **v1.38**: its sibling `cf-validate` was started with `-NoProfile -File` only. The child inherits a policy only through `PSExecutionPolicyPreference`, which `-ExecutionPolicy` sets; a parent started without it (pwsh 7, whose RemoteSigned default runs the parent) leaves it unset, the child Windows PowerShell 5.1 applies its own policy, and on a machine where that is Restricted the auto-validation failed with "running scripts is disabled on this system" although the edit itself ran. The nested launch now passes `-ExecutionPolicy Bypass`. Pinned by a static case in `tools/tests/metadata-tools-regression.ps1` (no nested `-NoProfile … -File` launch in `tools/**/*.ps1` without the flag).
@@ -439,6 +443,10 @@ The PowerShell script `tools/1c-epf-validate/scripts/epf-validate.ps1` was refre
 
 ## form-manage.md
 
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `form-info` v1.16 → **v1.17** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`; hints are no longer counted inside the paginated slice and are printed after the page and footer. Full combined note under `meta-manage.md`.
+
 ### Local fix `2026-12-07` — Windows directory-lock retry and diagnostics in `remove-form`
 
 `remove-form.ps1` (via `tools/_common/WindowsFs.ps1`) and `remove-form.py` (via stdlib `ctypes` `rstrtmgr.dll`) now retry transient Windows lock errors (`Win32` 5 / 32 / 33 / 145) during quarantine rename/replace/remove/rollback and, when a directory or file remains locked, preserve transaction rollback while reporting the operation, path(s), Win32 code, locking process + PID (Restart Manager), and recovery instructions. Same retry/diagnostics added to `meta-remove.ps1` and `remove-template.ps1`.
@@ -614,6 +622,14 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 
 ## meta-manage.md
 
+### Upstream sync 2026-12-24 (5688a4f) — unified `*-info` paging footer and limits
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): eight PowerShell info scripts updated from merge base `29a3a9e` (unchanged between `29a3a9e` and `69a6715`; zero local code deltas prior to sync): `cf-info` v1.12 → **v1.13**, `form-info` v1.16 → **v1.17**, `meta-info` v1.17 → **v1.18**, `mxl-info` v1.7 → **v1.9**, `role-info` v1.7 → **v1.8**, `skd-info` v1.15 → **v1.17**, `subsystem-info` v1.7 → **v1.8**, `xdto-info` v1.3 → **v1.5**.
+
+- **Unified two-line paging footer** (1188da99, b6ef9198, a2d4c838, 36fe312e, e548018a): replaces old truncation strings with `[TRUNCATED] Showing lines X-Y of N (M more).` + `NEXT PAGE (lines ...): /<skill> ...`. `Format-PagingCommand` preserves zero values, quotes values with spaces, leading `-`, backslashes or shell metacharacters using single quotes (escaping `'` as `''`), and keeps the caller's original path. `-Limit 0` disables truncation across all eight scripts; negative `-Offset` is clamped to `0`.
+- **Tool-specific fixes**: `cf-info` prints `[INFO]` on out-of-range `-Offset` without duplicating the last line; `form-info` prints hints after the page and footer instead of counting them in line totals; `mxl-info` writes `[WARN]` to stderr when `-Limit` / `-Offset` / `-MaxParams` are explicitly passed with `-Format json` (86f03f39, d9a74960); `skd-info` applies pagination to `-OutFile` too, while `-Raw` outputs the full query and writes `[WARN]` to stderr if `-Limit` / `-Offset` are explicitly passed (e548018a, d9a74960); `xdto-info` switches all modes (package list, package overview, type properties, `used-by`) and `-OutFile` to unified line-based pagination (2a8fc92c).
+- **Drift registry and not-vendored items**: `Format-PagingCommand` and `Get-PagingFooter` (authority `1c-meta-info/scripts/meta-info.ps1`) are registered in `tools/tests/vendored-drift.registry.json`. Python `*-info.py` ports and upstream test fixtures are not vendored.
+
 ### Upstream sync 2026-12-16 (5d65818) — `type+=` for borrowed types
 
 [`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `meta-edit` upstream v1.78 → v1.79, downstream v1.80 → **v1.81** (PowerShell and Python; v1.80 was already assigned locally). Merge base `168f10a`; upstream did not touch either runtime in between.
@@ -767,6 +783,10 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 
 ## mxl-manage.md
 
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `mxl-info` v1.7 → **v1.9** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`; with `-Format json`, full JSON is always emitted and explicitly passed `-Limit`, `-Offset` or `-MaxParams` print `[WARN]` to stderr listing the ignored options. Full combined note under `meta-manage.md`.
+
 ### Upstream sync 2026-12-06 (8b65398)
 
 `mxl-validate` v1.12 → **v1.15** (4b97a05, e78cbab, 30b7d13, 2568ec1, with `Get-ForeignValidatorHint` from 9c5141a).
@@ -826,6 +846,10 @@ The compile/decompile/info scripts (`mxl-compile`, `mxl-decompile`, `mxl-info`) 
 
 ## role-manage.md
 
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `role-info` v1.7 → **v1.8** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`) and negative `-Offset` clamped to `0`. Full combined note under `meta-manage.md`.
+
 ### Upstream sync 2026-11-30 (44e9bbd, two PowerShell scripts)
 
 `role-compile` v1.51 and the downstream `role-edit` v1.13 receive upstream fixes `8d776833` and `44e9bbd`; the upstream version lines themselves did not change.
@@ -880,6 +904,10 @@ The PowerShell scripts under `tools/1c-role-{compile,info,validate}/scripts/` we
 - **All 10 validators** (`role-validate`, `meta-validate`, `epf-validate`, `skd-validate`, `cf-validate`, `cfe-validate`, `form-validate`, `mxl-validate`, `subsystem-validate`, `interface-validate`) now emit a single one-liner by default; the full per-check trace is available via `-Detailed`. Each accepts a folder path as the primary file argument and resolves to the canonical XML file (e.g. `Roles/MyRole` → `Roles/MyRole/Ext/Rights.xml`). The universal `-Path` parameter is supported in addition to the legacy named parameters (`-RolePath`, `-FormPath`, `-TemplatePath`, `-ObjectPath`, …).
 
 ## skd-manage.md
+
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `skd-info` v1.15 → **v1.17** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`; `-OutFile` now follows pagination and includes the footer (pass `-Limit 0` or `-Raw` for full output); `-Raw` prints the full query and writes `[WARN]` to stderr if `-Limit` or `-Offset` is explicitly passed. Full combined note under `meta-manage.md`.
 
 ### Upstream sync 2026-12-03 (168f10a)
 
@@ -975,6 +1003,10 @@ The PowerShell scripts under `tools/1c-skd-{compile,edit,info,validate}/scripts/
 - Section `query` of `-Mode full` prints external dataset names when no queries exist (no more anonymous "(no query datasets)").
 
 ## subsystem-manage.md
+
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `subsystem-info` v1.7 → **v1.8** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`) and negative `-Offset` clamped to `0`. Full combined note under `meta-manage.md`.
 
 ### Upstream sync 2026-12-01 (76a6c6e)
 
@@ -1095,6 +1127,10 @@ Scripts refreshed from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikola
 - Platform path resolution follows the `db-*` chain (explicit → `.dev.env` → `.v8-project.json` → auto-detect), locally patched to also accept the version install directory shape used by `.dev.env` `PLATFORM_PATH` (resolves `bin\` for `wsap24.dll`).
 
 ## xdto-manage.md
+
+### Upstream sync 2026-12-24 (5688a4f)
+
+[`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `xdto-info` v1.3 → **v1.5** (merge base `29a3a9e`). Switched all modes (package list, package overview, type properties, `used-by`) and `-OutFile` to unified line-based pagination with `Format-PagingCommand` / `Get-PagingFooter`, `-Limit 0` (unlimited), negative `-Offset` clamped to `0`, and `[INFO]` when `-Offset` exceeds total lines. Full combined note under `meta-manage.md`.
 
 ### Local fix `2026-12-07` — Windows directory-lock diagnostics in `xdto-edit rename`
 

@@ -375,7 +375,7 @@ Reads a Form.xml of a managed form and outputs a compact summary: element tree, 
 |-----------|:--------:|---------|-------------|
 | `Path` (alias `FormPath`) | yes | — | Path to `Form.xml` (also accepts a folder, the script resolves to `Forms/<Name>/Ext/Form.xml`) |
 | `Expand` | no | — | Page names to expand: list of names, single name, or `*` for all |
-| `Limit` | no | `150` | Max output lines (overflow protection) |
+| `Limit` | no | `150` | Max output lines (`0` = unlimited) |
 | `Offset` | no | `0` | Skip N lines (for pagination) |
 | `Handlers` | no | off | Switch. Shows each bound handler (form and element events, command actions) with its line range in `Ext/Form/Module.bsl`; a handler missing from the module is marked |
 
@@ -538,12 +538,13 @@ For detailed inspection — use grep on element name from the summary.
 
 ### Overflow Protection
 
-Output is limited to 150 lines by default. When exceeded:
+Output is limited to 150 lines by default (`-Limit 0` disables truncation). When exceeded:
 ```
-[TRUNCATED] Shown 150 of 220 lines. Use -Offset 150 to continue.
+[TRUNCATED] Showing lines 1-150 of 220 (70 more).
+NEXT PAGE (lines 151-220): /form-info -FormPath '<path>' -Limit 150 -Offset 150
 ```
 
-Use `-Offset N` and `-Limit N` for paginated viewing.
+Hints are printed after the page and footer. Use `-Offset N` and `-Limit N` for paginated viewing.
 
 ---
 
