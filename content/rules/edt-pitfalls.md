@@ -10,9 +10,9 @@ Load **only** when `USE_EDT=true` (or editing an MDO tree) and performing BSL/me
 
 ## 1. Safe BSL Writes (`write_module_source`)
 
-- **Prefer scoped modes:** use `searchReplace` (unique `oldSource` proving you read current code), `replaceMethod`, or `replaceLines` (always with `expectedText`).
-- **Never use `replace` to edit a single method:** `replace` overwrites the entire module with no built-in undo. Allow `replace` only for a brand-new module, a tiny module (<50 lines) passed in full, or an explicit user-approved full rewrite.
-- **Keep rollback state in context:** hold `oldSource` until the write response confirms clean syntax; if the wrong block changed, revert immediately with the inverse `searchReplace`. Never pass `skipSyntaxCheck=true` to silence block-balance errors.
+- **Prefer scoped block modes:** use `replaceLines`, `insertLines`, `deleteLines`, `replaceMethod`, or `searchReplace` (unique `oldSource`; capped at 500 characters in `2.33.0+`); `2.33.0+` accepts several edits per call. In `2.33.0+` the line modes, method modes and `edits` require `expectedHash` — the `contentHash` returned by the last read or write of the module; on older versions check the guard parameter via `get_tool_guide`. Address the module by `fqn` + `moduleType` in `2.33.0+` (legacy `modulePath`/`filePath` parameters are rejected).
+- **Do not rely on `mode=replace` for existing code:** `replace` overwrites the entire module with no built-in undo, and starting with `EDT-MCP 2.33.0` `mode=replace` over existing code is **rejected by default** (`Whole-module overwrite` is deprecated and off unless explicitly enabled by the user). Reserve full writes for brand-new/empty modules or an explicit user-approved rewrite on older servers.
+- **Keep rollback state in context:** hold the previous block text until the write response confirms clean syntax; if the wrong block changed, revert immediately with the inverse block edit. Never pass `skipSyntaxCheck=true` to silence block-balance errors.
 
 ## 2. Thick-Client Monopoly and `.cf` / `.cfe` Export
 

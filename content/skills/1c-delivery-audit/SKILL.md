@@ -1,6 +1,6 @@
 ---
 name: 1c-delivery-audit
-description: "Audit a 1C delivery against its passport."
+description: "Use when auditing a 1C delivery against its passport using client-base and vendor-delivery dumps."
 argument-hint: "<passport.md> <client-base dump> <vendor-delivery dump>"
 ---
 

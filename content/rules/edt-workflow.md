@@ -41,7 +41,7 @@ Hard rules for the EDT format:
 
 In order of preference:
 
-1. **EDT-MCP, when exposed** — `create_metadata`, `modify_metadata`, `delete_metadata`, `rename_metadata_object`, `adopt_metadata_object` (borrowing a base object into an extension), `write_module_source` for module code. EDT owns the model, so EDT performs the change. This is the EDT-format equivalent of the `1c-metadata-manage` hard gate, and it carries the same reporting duty.
+1. **EDT-MCP, when exposed** — `create_metadata`, `modify_metadata`, `delete_metadata`, `rename_metadata_object`, `adopt_metadata_object` (borrowing a base object into an extension, and in `2.33.0+` checking drift via `status` / refreshing via `update`), `write_module_source` for module code. In `EDT-MCP 2.33.0+`, address modules by `fqn` + `moduleType` (never legacy file paths), read templates via `get_metadata_details` / `template_content` (not `read_module_source`), and use `import_existing_project` to attach an existing EDT folder in place (whereas `import_configuration_from_xml` creates a new project). Check `get_tool_guide` or the server's `skill://` resources when unsure about parameters. EDT owns the model, so EDT performs the change. This is the EDT-format equivalent of the `1c-metadata-manage` hard gate, and it carries the same reporting duty.
 2. **The EDT UI, by the user** — when EDT-MCP is absent, hand the user a precise, ordered instruction (object, properties, exact names) instead of editing files. Slower for the user, but it is the only correct path left inside EDT format.
 3. **Export → XML toolchain → import** — only when the change genuinely requires the XML tools and the user accepts the round trip. `export_configuration_to_xml` produces a Designer dump; work on it with `1c-metadata-manage`; bring it back with the platform / EDT import path. **Confirm first:** `import_configuration_from_xml` creates a **new** EDT project rather than updating the current one, so an unconfirmed round trip can strand the workspace. Never start this silently to route around option 1 or 2.
 
@@ -78,7 +78,7 @@ BSL validation is **format-agnostic**: Gates 1–3 (`syntaxcheck` → `check_1c_
 
 What changes:
 
-- **Gate 5 (`verify_xml`) does not apply to MDO.** Use EDT's validation: `revalidate_objects` → `get_project_errors` / `get_problem_summary`. In `auto`/`off` without MCP, request the corresponding validation in EDT by the user, bound to the current saved state; until results arrive it is unverified. `required` remains blocked without its tool evidence. Report the actual source of validation.
+- **Gate 5 (`verify_xml`) does not apply to MDO.** Use EDT's validation: `revalidate_objects` → `get_project_errors` / `get_problem_summary`. If EDT reports that massive checks are disabled (`Disable massive checks computation`), note that validation and `find_references` coverage is incomplete instead of claiming a clean check. In `auto`/`off` without MCP, request the corresponding validation in EDT by the user, bound to the current saved state; until results arrive it is unverified. `required` remains blocked without its tool evidence. Report the actual source of validation.
 - **`apply_quick_fix`** applies EDT's official auto-fix to **one** marker. Apply deliberately, one at a time, and re-validate — it is a code change like any other, not a formatting nicety. `get_check_description` explains what a check code actually means before you "fix" it.
 - **Budget discipline is unchanged** (`mcp-policy.md → B.1`): re-validating unchanged state is forbidden, and EDT markers do not open a new retry loop of their own.
 - `validate_query` (EDT-MCP) checks query text against the **project's metadata** — syntax and semantic errors with line numbers, without touching an infobase. It satisfies Gate 3a's query branch when `1c-data-mcp` is not exposed, and complements it when it is: EDT resolves tables and fields, `1c-data-mcp` answers what the live base returns. State which one produced the evidence.
@@ -94,7 +94,7 @@ What changes:
 ## Forms
 
 - **`get_form_layout_snapshot`** returns the calculated layout as text — the default choice for "what does this form look like / did my change land". It is far cheaper than an image and diffable between states.
-- **`get_form_screenshot`** / `get_template_screenshot` need EDT started with `-DnativeFormBufferedLayoutRender=true` (`/install-edt-mcp`, step 3). Use them for genuine visual questions only.
+- **`get_form_screenshot`** / `get_template_screenshot`: `get_form_screenshot` is disabled by default in EDT-MCP Preferences. On **EDT 2027.1 (Windows)** it works without a JVM flag (and is unsupported on Linux/macOS 2027.1); on **EDT 2026.2 (Windows)** it requires `-DnativeFormBufferedLayoutRender=true` (`/install-edt-mcp`, step 3, which blanks EDT's own form designer for the session; on Linux/macOS the flag has no effect). Use screenshot tools for genuine visual questions only.
 - Layout knowledge itself is format-independent — `standards(name="form-patterns")` applies unchanged.
 
 ## Git and the configuration repository
@@ -107,7 +107,7 @@ What changes:
 
 - EDT-MCP includes filesystem, code-writing, database-update and debug operations, and treats every connected client as fully trusted. Keep it bound to loopback; a non-loopback bind requires an auth token and a trusted network (`/install-edt-mcp`, step 3).
 - Operations EDT-MCP classifies as **destructive** — `delete_metadata`, `rename_metadata_object`, `delete_project`, `delete_infobase`, `update_database`, and `modify_metadata` when it changes a data type — prompt for consent by default. That prompt is a feature: it is the user's decision point, not an obstacle. **Never** disable it on the user's behalf (the `EDT_MCP_DESTRUCTIVE_CONSENT=allow` override, or the "Allow all" consent level) — propose it only if the user asks for unattended automation, and say what it removes.
-- Debug and profiling tools (`debug_launch`, `set_breakpoint`, `start_profiling`, …) act on a running application. Confirm the target is a dev / test base first, exactly as the deployment commands require.
+- Debug and profiling tools (`launch` [`debug_launch` on older versions], `set_breakpoint`, `start_profiling`, …) act on a running application. Confirm the target is a dev / test base first, exactly as the deployment commands require.
 
 ## Reporting
 

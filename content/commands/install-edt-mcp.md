@@ -11,7 +11,7 @@ EDT-MCP must run inside the same EDT process that owns the workspace. Do **not**
 
 Use this command when the user develops in EDT and needs live IDE state, EDT diagnostics, native refactoring, metadata/forms, application launch/update or debugging. It complements the 1C MCP bundle; it does not replace documentation, templates, BSP, code index or graph search.
 
-Check the exact EDT build and plugin version against the upstream README at install time. On Windows, EDT-MCP `2.30.1` gave these results.
+Check the exact EDT build and plugin version against the upstream README at install time. `EDT-MCP 2.33.0` targets **1C:EDT `2027.1.0`** and **`2026.2.2`** (compatibility with earlier builds is not guaranteed). On Windows, earlier `2.30.1` verification also confirmed:
 
 - **EDT `2026.2.2+21`** — p2 installed the plugin. DSH `/check-edt` passed with `get_edt_version` and `list_projects`.
 - **EDT `2026.1.3+25`** — p2 exited with code `13`. EDT provides `com._1c.g5.v8.dt.bsl.resource` version `15.4.0`, but the plugin requires `[15.4.1, 16.0.0)`. DSH `/check-edt` could not connect.
@@ -71,24 +71,26 @@ Do not guess the EDT version inside the path.
 
 After EDT restarts, open `Window → Preferences → MCP Server` and recommend:
 
-- bind to loopback, default port `8765`;
-- enable auto-start;
+- choose transport: local **stdio** (clear `Enable MCP over HTTP` and use `Copy stdio .mcp.json` — starts EDT automatically on Windows, attaches to running EDT on Linux) or **HTTP** bound to loopback, default port `8765` (HTTP auto-start is off by default; enable auto-start or start from the status bar);
 - consent level `Ask always` for destructive operations — that is the default, and it stays;
-- begin with the `Analysis Only` or `Code Review` tool preset; enable write/debug groups deliberately (`All Tools` / `Development` only on request);
-- enable progressive disclosure when the client benefits from a smaller initial tool list (the core toolset is exposed first; the client reveals groups with `list_toolsets` → `enable_toolset` → re-request `tools/list`);
-- for Cursor, enable `Plain text mode (Cursor compatibility)`.
+- begin with the `Analysis Only` or `Code Review` tool preset; enable write/debug groups deliberately (`All Tools` / `Development` only on request). Note that `git`, `ask_workmate`, `get_form_screenshot`, and the optional `workmate` group (EDT 2027.1) are **disabled by default** — `enable_toolset` only reveals hidden progressive-disclosure groups and does not enable disabled tools;
+- enable `Progressive disclosure` only for clients that re-read `tools/list` on `notifications/tools/list_changed` and do not lazy-load MCP tools themselves (Codex and Claude Code already lazy-load tools, so progressive disclosure saves them nothing);
+- for clients needing full text in `content[0].text` (e.g. Cursor), use `/mcp/plaintext` on HTTP, `"-resultMode", "plaintext"` on stdio, or enable `Plain text mode (Cursor compatibility)`.
+- for files outside a project in windowed EDT (`2.33.0+`), configure named **Allowed roots** (`name=folder`) on the General tab so tools receive `<root>/<relative path>` instead of absolute paths.
 
 Keep remote access disabled by default. If the user enables non-loopback access, require an auth token and a trusted network. Treat every connected client as fully trusted because EDT-MCP includes filesystem, code-writing, database-update and debug operations.
 
 Operations classified as destructive — `delete_metadata`, `rename_metadata_object`, `delete_project`, `delete_infobase`, `update_database`, and `modify_metadata` when it changes a data type — prompt for consent. Do not weaken this on the user's behalf: the `Allow all` level and the `EDT_MCP_DESTRUCTIVE_CONSENT=allow` environment override exist for unattended automation only, and if the user asks for them, state plainly what they remove.
 
-Optional form screenshots need this JVM property after `-vmargs` in the selected installation's `1cedt.ini`:
+Optional form screenshots (`get_form_screenshot`, disabled by default):
+- On **EDT 2027.1 (Windows)**, no JVM flag is required (unsupported on Linux/macOS 2027.1).
+- On **EDT 2026.2 (Windows only)**, add this JVM property after `-vmargs` in the selected installation's `1cedt.ini` (it replaces EDT's own form designer view with a grey rectangle for the whole session; on Linux/macOS the flag has no effect):
 
 ```text
 -DnativeFormBufferedLayoutRender=true
 ```
 
-Offer this edit only when form screenshot/layout tools are wanted. Back up the exact INI file before changing it and do not create duplicate properties.
+Offer this INI edit only on Windows EDT 2026.2 when form screenshots are wanted. Back up the exact INI file before changing it and do not create duplicate properties.
 
 ### 4. Register the active AI client
 
@@ -120,7 +122,7 @@ Do not configure both a direct EDT endpoint and the multi-EDT proxy unless the u
    Invoke-RestMethod -Uri 'http://127.0.0.1:8765/health' -TimeoutSec 10
    ```
 
-3. Verify the client exposes core EDT tools and run a read-only call: `get_edt_version` / `get_server_status`, then `list_projects`. With progressive disclosure on, `list_toolsets` shows which groups are hidden; `get_tool_guide` is the authoritative per-tool parameter reference for later work.
+3. Verify the client exposes core EDT tools and run a read-only call: `get_edt_version` / `get_server_status` (check transport status and Allowed roots), then `list_projects`. With progressive disclosure on, `list_toolsets` shows which groups are hidden; `get_tool_guide` (`mode=summary` / `section` / `query`) and the built-in `skill://` resources (`resources/list` + `resources/read`, `2.33.0+`) are the authoritative references for later work.
 4. Report the selected EDT path/version, plugin endpoint, client config path, preset, and whether screenshot support was enabled.
 5. Confirm `.dev.env` holds `USE_EDT=true` (step 0) and tell the user in one line that the EDT rules are now active — `content/rules/edt-workflow.md`.
 

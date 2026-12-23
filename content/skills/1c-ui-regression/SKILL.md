@@ -1,6 +1,6 @@
 ---
 name: 1c-ui-regression
-description: "Create or maintain reusable unattended 1C web-client UI regression tests. Interactive UI checks stay with 1c-tester."
+description: "Use when creating or maintaining reusable unattended 1C web-client UI regression tests. Interactive UI checks stay with 1c-tester."
 argument-hint: "<feature or existing UI test>"
 ---
 

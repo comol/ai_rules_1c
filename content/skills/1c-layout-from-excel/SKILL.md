@@ -1,6 +1,6 @@
 ---
 name: 1c-layout-from-excel
-description: ".xlsx to MXL (OfficeCLI, mxl-compile); multi-sheet XLSX via ТабличныйДокумент / ПакетОтображаемыхДокументов (no COM)."
+description: "Use when converting .xlsx to MXL (OfficeCLI, mxl-compile) or building multi-sheet XLSX via ТабличныйДокумент / ПакетОтображаемыхДокументов (no COM)."
 ---
 
 # 1C Layout from Excel (via OfficeCLI)

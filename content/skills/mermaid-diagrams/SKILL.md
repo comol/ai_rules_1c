@@ -1,6 +1,6 @@
 ---
 name: mermaid-diagrams
-description: "Author Mermaid diagrams (flowcharts, sequence, state, ER) that render cleanly across viewers in Markdown or docs."
+description: "Use when authoring Mermaid diagrams (flowcharts, sequence, state, ER) that render cleanly across viewers in Markdown or docs."
 ---
 
 # Mermaid Diagrams Skill
