@@ -290,7 +290,7 @@ All keys are optional and combine freely. Take names from `1c-form-info`.
 | `move` | Move a name or a list of names (kept together, in that order) with their content; a position is required |
 | `set` | Change properties of a name or a list of names; `null` resets a property; a string `title` changes the Russian text only; `group` changes a group's orientation; `events` adds handlers. Name, element type, data path and a button's command are not changed by `set` — remove and add again |
 | `remove` | Delete a name or a list; a group / page / table with its content. Refused while `Module.bsl` still references what is being removed |
-| `autoCmdBar` | Properties of the form command bar: `{ "autoCmdBar": "ФормаКоманднаяПанель", "autofill": false }`, `horizontalAlign` |
+| `autoCmdBar` | Properties of the form command bar: `{ "autoCmdBar": "ФормаКоманднаяПанель", "autofill": false }`, `horizontalAlign`, `displayImportance` (empty string or `null` removes the attribute) |
 
 | Position keys | Where |
 |---------------|-------|

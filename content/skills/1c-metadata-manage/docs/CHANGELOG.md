@@ -443,6 +443,18 @@ The PowerShell script `tools/1c-epf-validate/scripts/epf-validate.ps1` was refre
 
 ## form-manage.md
 
+### Upstream sync 2026-12-24 (371a888)
+
+[`5688a4f...371a888`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/5688a4fdbd71...371a888d3083): `form-compile` v1.244 → **v1.248** (PowerShell and Python), `form-edit` v1.60 → **v1.64**, `form-decompile` v0.160 → **v0.162** (merge base `29a3a9e`; the four files did not change upstream between `4fc37e1` and `5688a4f`). All local deltas of these files are kept.
+
+- **Broken XML fixed** (73f9c133): a shorthand array `commandBar` / `contextMenu` with two or more buttons wrote a blank `DisplayImportance=" "`, and the platform refused the form. The attribute is now read from an object only (PowerShell; the Python runtime was not affected).
+- **`displayImportance` no longer lost** (fd22292d): on an empty companion panel, on `extendedTooltip` (alone or next to a multilingual text) and on the standard table additions. The value is normalized (`high` → `High`). `form-decompile` reads it back in the same places, plus `UserVisible` of `ExtendedTooltip`.
+- **`extendedTooltip`** (976c7608, 371a888d): own-content keys such as `userVisible` no longer end up as a language code in `<v8:lang>`; `formatted` is honoured next to language keys.
+- **`form-edit`**: `autoCmdBar` accepts `displayImportance`; an empty string or `null` removes the attribute.
+- `form-dsl-spec.md`: an explicit `commandBar` takes priority over the dynamic-list `tableAutofill` heuristic (describes the existing behaviour).
+
+Not taken: Python `form-edit` and `form-decompile` (this ruleset ships only the PowerShell runtime of both).
+
 ### Upstream sync 2026-12-24 (5688a4f)
 
 [`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `form-info` v1.16 → **v1.17** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`; hints are no longer counted inside the paginated slice and are printed after the page and footer. Full combined note under `meta-manage.md`.
