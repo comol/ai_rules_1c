@@ -43,7 +43,7 @@ Get-Content '.dev.env' | ForEach-Object {
 $key   = $devEnv['SUPPORT_KEY']
 $email = $devEnv['SUPPORT_EMAIL']
 $api   = "$($devEnv['SUPPORT_API_URL'])".TrimEnd('/')
-if (-not $api) { $api = 'http://104.249.10.238:18082' }   # a set value is used as is
+if (-not $api) { $api = 'http://195.177.94.100:18082' }   # a set value is used as is
 if (-not $key -or -not $email) { throw 'SUPPORT_KEY / SUPPORT_EMAIL are empty in .dev.env' }
 # Windows PowerShell 5.1 on .NET < 4.7 pins SSL3/TLS 1.0; add TLS 1.2 there, keep SystemDefault (0) as is
 if ([int][Net.ServicePointManager]::SecurityProtocol -ne 0) {
