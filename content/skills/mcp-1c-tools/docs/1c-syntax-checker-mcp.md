@@ -71,7 +71,7 @@ Budget, blocking severities and the confirmation rule are owned by `content/rule
 
 ## Comparing two BSL LS reports
 
-When separating pre-existing findings from regressions across two ready BSL LS reports (`before` vs `after`), follow `content/skills/1c-validate/SKILL.md → Comparing two BSL LS reports (before vs after)`. Compare multisets keyed by `(relative_file, code, severity, message)` (ignoring line/column coordinates) only after confirming matching normalized relative file sets, analyzer/config, mode, `provenance`, valid source hashes and non-truncated `checked` status.
+When separating pre-existing findings from regressions across two ready BSL LS reports (`before` vs `after`), follow `content/skills/1c-validate/SKILL.md → Comparing two BSL LS reports (before vs after)`. Because the server returns `diagnostics`, `diagnostic_asides`, `summary`, `filters`, `provenance`, and `request_rewrite` — without check mode or file hashes — the caller records check mode and source SHA-256 alongside each report. Compare multisets keyed by `(relative_file, code, severity, message)` (ignoring line/column coordinates) only after confirming both reports are complete (parsed without tool/parse error, `summary.truncated=false`), share normalized relative file sets, analyzer/config (`filters`), caller-recorded mode, and `provenance`, and match their respective source versions (`before` SHA-256 against the baseline file, `after` SHA-256 against the current saved file; hashes normally differ on edited files).
 
 | Scenario | Before → After | Classification | Note |
 |---|---|---|---|
@@ -79,6 +79,6 @@ When separating pre-existing findings from regressions across two ready BSL LS r
 | Added duplicate in one file | `A.bsl` `UnusedLocalVariable` (same msg): count `1 → 2` | `1 remaining`, `1 new` | Multiset count detects adding a single repeat; set diff would miss it |
 | Removed duplicate in one file | `A.bsl` `UnusedLocalVariable` (same msg): count `2 → 1` | `1 remaining`, `1 resolved` | Which specific instance disappeared is not identified mechanically |
 | Identical finding across files | `A.bsl` count `1 → 0`, `B.bsl` count `0 → 1` | `1 resolved (A.bsl)`, `1 new (B.bsl)` | Relative file path stays in the key; files never cancel each other |
-| Incompatible / partial report | `summary.truncated=true`, error status, stale hash, different `provenance` or file list | `сомнительный результат (Не проверено: <reason>)` | Never report «новых замечаний нет» on doubtful comparison |
+| Incompatible / partial report | `summary.truncated=true`, tool/parse error, missing/mismatched `before` or `after` SHA-256, different `filters`/mode/`provenance` or file list | `сомнительный результат (Не проверено: <reason>)` | Never report «новых замечаний нет» on doubtful comparison |
 
 Source attribution and license: `content/skills/1c-platform-help/NOTICE.md`.

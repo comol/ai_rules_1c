@@ -17,18 +17,20 @@ All gates resolve `TOOL_*` directly through `content/rules/tool-policy.md`. Eval
 ## Gate execution and evidence reuse
 
 A gate is a requirement for the current artifact state, not a request to call the same tool
-again. The final editor owns its validator run and records Git `commit` + `dirty` state,
-artifact path, content fingerprint (SHA-256 or Git blob ID; outside Git, fingerprints +
-timestamps), validator result, run count and execution context (configuration/extension,
-platform version). A commit ID alone does not identify uncommitted edits.
+again. The final editor owns its applicable validator run and records Git `commit` + `dirty`
+state, artifact path, content fingerprint (SHA-256 or Git blob ID; outside Git, fingerprints +
+timestamps), validator result, run count and relevant execution context (configuration/extension,
+platform version) in the handoff / implementation report. A commit ID alone does not identify
+uncommitted edits.
 
 **Self-description is not evidence.** Another agent's or author's prose claim ("исправлено",
-"проверено") without attached verifiable output is never a result. The parent closing gate MUST
-reuse recorded evidence only when verifiable output matches current `commit + dirty` /
-fingerprint and context (checking fingerprints or reading targets is not a repeat run), and MUST
-NOT repeat validators on unchanged content (`mcp-policy.md → C.1`). Any later edit invalidates
-affected evidence (`Не проверено / повторить`); the final editor becomes the new owner. Same for
-`verify_xml`, impact analysis, and acceptance records
+"проверено") without attached verifiable output is never a result. When attached verifiable
+output matches the current content fingerprint and relevant context, the parent closing gate MUST
+reuse that evidence (a new commit that keeps the same file fingerprint does not invalidate it;
+checking fingerprints or reading targets is not a repeated run). It runs only missing or stale
+gates and MUST NOT repeat a validator against unchanged content (`mcp-policy.md → C.1`). Any
+later edit invalidates affected evidence (`Не проверено / повторить`); the final editor becomes
+the new owner. Same for `verify_xml`, impact analysis, and acceptance records
 (`content/skills/1c-business-tests/SKILL.md → Acceptance record and revision binding`).
 
 
