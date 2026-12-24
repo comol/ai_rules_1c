@@ -104,7 +104,8 @@ When the user supplies a local path (in the command prompt or in reply to Step 1
 
 - **Local `.zip` archive** (e.g. `C:\Users\<user>\Downloads\MCP_Distr.zip`): verify the file exists and is readable, then unpack it into `<TARGET>` per Step 1.1.h (if `<TARGET>` already contains `INSTALL.md`, stop with the existing-directory guard below). Leave the user's archive file untouched (do not delete it) and continue straight to Step 2.
 - **Already unpacked distribution folder**: verify it contains `INSTALL.md`, `config.env`, `servers/` and `Graph_metadata_search/` (if all four sit inside a single top-level wrapper subfolder, confirm and use that subfolder). Check whether MCP containers are already installed on the selected host (`docker ps -a` for `1c_*_mcp` / GraphMetadata) or `config.env` already holds filled user paths/tokens from a previous setup:
-  - if no existing installation is present (a fresh manual unpack for first-time setup) — use that folder as `<TARGET>`, skip Step 1.1 completely, and continue straight to Step 2;
+  - if no existing containers and no filled user values in `config.env` (a fresh manual unpack for first-time setup) — use that folder as `<TARGET>`, skip Step 1.1 completely, and continue straight to Step 2;
+  - if no MCP containers exist yet but `config.env` already contains filled user values — ask whether to reuse those filled values in Step 5 or reset them before installing, without silently overwriting existing keys;
   - if MCP containers are already installed — tell the user this looks like an existing installation and offer `/updatemcp` (passing a fresh archive or separate unpacked folder if keys/instructions also need updating) instead of reinstalling from scratch.
 
 If the user did **not** provide a local archive or unpacked folder and `<TARGET>` already exists and contains `INSTALL.md`, **stop** and tell the user:
@@ -204,7 +205,7 @@ function Get-YandexDiskCandidates {
     param([string]$Html)
     $seen  = @{}
     $items = New-Object System.Collections.Generic.List[object]
-    $urlPat     = 'https?://(?:disk\.yandex\.[a-z]{2,}(?:\.[a-z]{2,})?|yadi\.sk)/[di]/[A-Za-z0-9_\-]+'
+    $urlPat     = 'https?://(?:disk(?:\.360)?\.yandex\.[a-z]{2,}(?:\.[a-z]{2,})?|yadi\.sk)/[di]/[A-Za-z0-9_\-]+'
     $mcpPat     = '(?i)(?:mcp|\u043c\u0441\u0440)'
     $excludePat = '(?i)(?:gateway|\u0448\u043b\u044e\u0437|dsh|harness)'
 
@@ -292,7 +293,7 @@ function Resolve-McpArchiveFromYandexLink {
     $found = @(Search-YandexDir -Path '' -Depth 0)
     if ($found.Count -eq 0) { return $null }
     return ($found | Sort-Object {
-        if ($_.modified) { [DateTimeOffset]::Parse($_.modified) } else { [DateTimeOffset]::MinValue }
+        if ($_.modified) { [DateTimeOffset][datetime]$_.modified } else { [DateTimeOffset]::MinValue }
     } -Descending | Select-Object -First 1)
 }
 
@@ -347,7 +348,7 @@ if (-not $meta) {
     $headers['Referer'] = 'https://vibecoding1c.ru/members/'
     $profileResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/getprofile/' -Method Post `
         -Body ([Text.Encoding]::UTF8.GetBytes($profileBody)) `
-        -ContentType 'application/json; charset=UTF-8' -Headers $headers
+        -ContentType 'application/json; charset=UTF-8' -Headers $headers -TimeoutSec 20
 
     if ($profileResp.code -eq 'unauthorized') {
         throw "Tilda getprofile unauthorized. Drop the cached credentials in memory.md and ask the user again."
@@ -430,9 +431,9 @@ if (-not $meta) {
 
 ##### Step 1.1.e — Confirm and download via the Yandex Disk Public API
 
-If coming from Step 1.1.f (browser fallback) or a user-pasted Yandex Disk link rather than Step 1.1.d, run `$meta = Resolve-McpArchiveFromYandexLink -PublicUrl $publicUrl` first so that a non-MCP link (such as DSH/Pi or extra materials) is caught before download and a folder link resolves to `MCP_Distr*.zip` with `$meta.ItemPath`. If `$meta` is `$null`, the link does not contain `MCP_Distr*.zip` — stop and pick the «МСР серверы» / MCP button instead.
+If coming from Step 1.1.f (browser fallback) or a user-pasted Yandex Disk link rather than Step 1.1.d, define `Resolve-McpArchiveFromYandexLink` from Step 1.1.d in the same shell session and run `$meta = Resolve-McpArchiveFromYandexLink -PublicUrl $publicUrl` first so that a non-MCP link (such as DSH/Pi or extra materials) is caught before download and a folder link resolves to `MCP_Distr*.zip` with `$meta.ItemPath`. If `$meta` is `$null`, the link does not contain `MCP_Distr*.zip` — stop and pick the «МСР серверы» / MCP button instead.
 
-Show `$meta.name`, `$meta.size`, and `$meta.modified` to the user **before** calling `Invoke-WebRequest` and ask for explicit confirmation — the archive can be several hundred MB on some releases. **Never print `$meta.PublicUrl` or `$directUrl`.**
+Show `$meta.name`, `$meta.size`, and `$meta.modified` to the user **before** calling `Invoke-WebRequest` and ask for explicit confirmation — the archive can be several hundred MB on some releases. **Never print `$meta.PublicUrl` or `$directUrl`.** If each tool invocation runs in a fresh shell process (so `$meta` and helper functions from Step 1.1.d are not retained across turns), re-run Steps `1.1.b`–`1.1.e` together in one shell call after confirmation without printing the link.
 
 ```powershell
 $encoded = [Uri]::EscapeDataString($meta.PublicUrl)
