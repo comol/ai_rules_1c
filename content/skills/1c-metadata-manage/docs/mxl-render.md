@@ -1,31 +1,38 @@
 # 1C MXL Render — PNG Sketch and A4 Width
 
-Draws a spreadsheet layout (`Template.xml`) as a PNG and says how its width prints on A4. It is a preview for the agent — to look at a layout it compiled, decompiled or is about to fill — not the platform's rendering. Tool: `mxl-render` v1.2, a local tool of this ruleset (not vendored from cc-1c-skills). The other MXL tools (compile, decompile, info, validate) are in [mxl-manage.md](mxl-manage.md).
+Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a PNG and says how its width prints on A4. It is a preview for the agent — to look at a layout it compiled, decompiled or is about to fill — not the platform's rendering. Tool: `mxl-render` v1.3, a local tool of this ruleset (not vendored from cc-1c-skills). The other MXL tools (compile, decompile, info, validate) are in [mxl-manage.md](mxl-manage.md).
 
 **Windows only.** Drawing uses System.Drawing (GDI+). Under `pwsh` on Linux / macOS the script exits `1` before writing anything; use `mxl-info` for the structure there.
+
+**XML formats vs binary `.mxl`.** Both Designer XML dumps (`.../Templates/<Name>/Ext/Template.xml`) and 1C:EDT spreadsheet templates (`.../Templates/<Name>/Template.mxlx`) store the same spreadsheet XML schema (`http://v8.1c.ru/8.2/data/spreadsheet`); `mxl-render` reads both read-only and writes only the PNG outside the source tree. Binary `.mxl` files (`MOXCEL` format saved by the platform) are not XML — `mxl-render` refuses them with exit `1` before parsing; dump or save to XML first (or use live EDT / 1C platform preview).
 
 ### Usage
 
 ```
-1c-mxl-render <TemplatePath> [-OutputPath <png>] [-Area <name>]
+1c-mxl-render <TemplatePath> [-OutputPath <png>] [-Area <name>] [-MaxWidth <px>] [-MaxHeight <px>]
 1c-mxl-render <ProcessorName> <TemplateName>
 ```
 
 | Parameter | Required | Default | Description |
 |-----------|:--------:|---------|-------------|
-| TemplatePath | no | — | `Template.xml`, the template directory (`Templates/<Name>` → `Ext/Template.xml`) or its descriptor `Templates/<Name>.xml` (alias `-Path`) |
-| ProcessorName / TemplateName / SrcDir | no | `src` | Name-based path, as in `mxl-validate` |
-| OutputPath | no | `%TEMP%\mxl-render\<Owner>.<Template>[.<Area>].png` | Where the PNG goes. Keep it outside the source tree: a file next to `Template.xml` would end up in the dump |
-| Area | no | — | Draw only the rows of this named area (`Rows` / `Rectangle`); an unknown name lists the existing ones and exits `1` |
-| Zoom | no | `1.0` | Scale of the picture (0–4]. A layout wider than 15 000 px is zoomed out automatically |
-| MaxHeight | no | `16000` | Picture height limit in pixels; rows below it are left out and the run says `TRUNCATED` |
+| TemplatePath | no | — | `Template.xml` or EDT `Template.mxlx`, the template directory (`Templates/<Name>` → `Ext/Template.xml` or `Template.mxlx`), Designer descriptor `Templates/<Name>.xml` or EDT descriptor `Templates/<Name>/<Name>.mdo` (alias `-Path`) |
+| ProcessorName / TemplateName / SrcDir | no | `src` | Name-based path (resolves `Ext/Template.xml`, then EDT `Template.mxlx`) |
+| OutputPath | no | `%TEMP%\mxl-render\<Owner>.<Template>[.<Area>].png` | Where the PNG goes. Keep it outside the source tree: a file next to `Template.xml` / `Template.mxlx` would end up in the dump |
+| Area | no | — | Crop to a named cell area: `Rows` (row slice), `Columns` (column slice), `Rectangle` (rows + columns), or a `Rows\|Columns` intersection (e.g. `Строка\|КолонкиДенег`). Case-insensitive; an unknown name or named drawing lists existing cell areas and exits `1` |
+| Zoom | no | `1.0` | Scale of the picture (0–4]. Zoomed out automatically if canvas width exceeds `-MaxWidth` |
+| MaxWidth | no | `15000` | Picture width limit in pixels (at least `200`); wider canvases are scaled down proportionally and print a `Scale:` line |
+| MaxHeight | no | `16000` | Picture height limit in pixels (at least `200`); rows below it are left out and the run says `TRUNCATED` |
 
 **Existing template names (`ПФ_MXL_` / `PF_MXL_`).** Standard 1C / БСП configurations typically name print layouts `ПФ_MXL_<Имя>` (as in the example below), while some external processors and projects use `PF_MXL_<ShortName>`. Always pass the exact existing template name or path found in the owner's `Templates/` and print-code references — never assume one prefix or create a second layout under the other prefix (see [template-manage.md](template-manage.md)).
 
 ### Command
 
 ```powershell
+# Whole layout (Designer Template.xml or EDT Template.mxlx)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-mxl-render/scripts/mxl-render.ps1 -TemplatePath "<path>/Ext/Template.xml"
+
+# Named area preview (Rows, Columns, Rectangle, or Rows|Columns intersection)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-mxl-render/scripts/mxl-render.ps1 -TemplatePath "<path>/Template.mxlx" -Area "Шапка" -MaxWidth 1200
 ```
 
 Then open the PNG the run names (the Read tool shows images).
@@ -78,4 +85,4 @@ A column-width unit is drawn as 7/8 of a pixel at zoom 1 (0.2315 mm at 96 dpi, a
 
 ### Exit codes
 
-`0` — the PNG is written. `1` — nothing written: not Windows, file not found, not a spreadsheet layout (for example a DCS template), unknown `-Area`, a bad parameter.
+`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a bad parameter.

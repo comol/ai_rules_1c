@@ -2684,6 +2684,14 @@ Register-Case 'v8-xsd-fetch: the target comes from .dev.env V8_XSD_PATH and is c
 $MxlCompile   = Join-Path $ToolsDir '1c-mxl-compile\scripts\mxl-compile.ps1'
 $MxlDecompile = Join-Path $ToolsDir '1c-mxl-decompile\scripts\mxl-decompile.ps1'
 $MxlValidate  = Join-Path $ToolsDir '1c-mxl-validate\scripts\mxl-validate.ps1'
+$MxlRender    = Join-Path $ToolsDir '1c-mxl-render\scripts\mxl-render.ps1'
+$MxlRenderSkipReason = if (-not $WindowsHost) { 'mxl-render requires Windows GDI+ (System.Drawing).' } else { '' }
+
+function Get-PngSize([string]$Path) {
+    Add-Type -AssemblyName System.Drawing
+    $img = [System.Drawing.Image]::FromFile($Path)
+    try { return [pscustomobject]@{ Width = $img.Width; Height = $img.Height } } finally { $img.Dispose() }
+}
 
 function Write-MxlJson([string]$Path, [string]$Json) {
     New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
@@ -2842,6 +2850,164 @@ Register-Case 'support guard: mxl-compile refuses a locked owner before creating
     Assert-True ($run.StdErr -match 'support-guard') "stderr does not name the guard: $($run.StdErr)"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $Work 'Catalogs\Locked'))) 'the refused compile created the template directory'
 }
+
+Register-Case 'mxl-render: whole layout, named areas (Rows, Columns, Rectangle, Rows|Columns) and -MaxWidth' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'layout.json') @'
+{ "columns": 6, "page": "A4-portrait",
+  "columnWidths": { "1": "1x", "2": "5x", "3": "1.5x", "4": "2x", "5": "2.5x", "6": "3x" },
+  "styles": { "b": { "border": "Solid" } },
+  "areas": [
+    { "name": "Header", "rows": [ [ { "span": 6, "text": "Invoice Title" } ] ] },
+    { "name": "Row", "rows": [ { "rowStyle": "b", "cells": ["1", "{Item}", "pcs", "{Qty}", "{Price}", "{Amount}"] } ] },
+    { "name": "Totals", "rows": [
+      [ null, null, null, null, "Total:", "{TotalSum}" ],
+      [ null, null, null, null, "Payable:", "{PaySum}" ] ] } ],
+  "namedAreas": [
+    { "name": "MoneyCols", "cols": "5-6" },
+    { "name": "TotalsBox", "rows": "3-4", "cols": "5-6" } ],
+  "printSettings": { "pageOrientation": "Portrait", "fitToPage": true } }
+'@
+    $tpl = Join-Path $Work 'Documents\Order\Templates\PrintForm\Ext\Template.xml'
+    $cmp = Invoke-Tool $MxlCompile @('-JsonPath', 'layout.json', '-OutputPath', $tpl) $Work
+    Assert-Equal 0 $cmp.ExitCode "mxl-compile (stderr: $($cmp.StdErr))"
+
+    $wholePng = Join-Path $Work 'whole.png'
+    $rWhole = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-OutputPath', $wholePng) $Work
+    Assert-Equal 0 $rWhole.ExitCode "whole render (stderr: $($rWhole.StdErr))"
+    Assert-True ($rWhole.StdOut -match '=== MXL render: Order\.PrintForm ===') "label: $($rWhole.StdOut)"
+    Assert-True ($rWhole.StdOut -match 'Rows drawn: 1-4 of 4') "whole rows: $($rWhole.StdOut)"
+    $szWhole = Get-PngSize $wholePng
+
+    $rowsPng = Join-Path $Work 'rows.png'
+    $rRows = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-Area', 'Header', '-OutputPath', $rowsPng) $Work
+    Assert-Equal 0 $rRows.ExitCode "Rows area (stderr: $($rRows.StdErr))"
+    Assert-True ($rRows.StdOut -match 'Rows drawn: 1-1 of 4 \(area Header, Rows\)') "Rows output: $($rRows.StdOut)"
+    $szRows = Get-PngSize $rowsPng
+    Assert-Equal $szWhole.Width $szRows.Width 'Rows area should preserve full layout width'
+    Assert-True ($szRows.Height -lt $szWhole.Height) "Rows area height $($szRows.Height) not smaller than whole $($szWhole.Height)"
+
+    $colsPng = Join-Path $Work 'cols.png'
+    $rCols = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-Area', 'MoneyCols', '-OutputPath', $colsPng) $Work
+    Assert-Equal 0 $rCols.ExitCode "Columns area (stderr: $($rCols.StdErr))"
+    Assert-True ($rCols.StdOut -match 'Columns drawn: 5-6 of 6') "Columns output: $($rCols.StdOut)"
+    $szCols = Get-PngSize $colsPng
+    Assert-True ($szCols.Width -lt $szWhole.Width) "Columns area width $($szCols.Width) not cropped from whole $($szWhole.Width)"
+    Assert-Equal $szWhole.Height $szCols.Height 'Columns area should keep full layout height'
+
+    $rectPng = Join-Path $Work 'rect.png'
+    $rRect = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-Area', 'TotalsBox', '-OutputPath', $rectPng) $Work
+    Assert-Equal 0 $rRect.ExitCode "Rectangle area (stderr: $($rRect.StdErr))"
+    Assert-True ($rRect.StdOut -match 'Rows drawn: 3-4 of 4 \(area TotalsBox, Rectangle\)') "Rectangle rows: $($rRect.StdOut)"
+    Assert-True ($rRect.StdOut -match 'Columns drawn: 5-6 of 6') "Rectangle cols: $($rRect.StdOut)"
+    $szRect = Get-PngSize $rectPng
+    Assert-True ($szRect.Width -lt $szWhole.Width -and $szRect.Height -lt $szWhole.Height) "Rectangle not cropped on both axes: $($szRect.Width)x$($szRect.Height) vs $($szWhole.Width)x$($szWhole.Height)"
+
+    $intPng = Join-Path $Work 'intersect.png'
+    $rInt = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-Area', 'row|moneycols', '-OutputPath', $intPng) $Work
+    Assert-Equal 0 $rInt.ExitCode "Intersection area (stderr: $($rInt.StdErr))"
+    Assert-True ($rInt.StdOut -match 'Rows drawn: 2-2 of 4 \(area Row\|MoneyCols, Intersection\)') "Intersection rows: $($rInt.StdOut)"
+    Assert-True ($rInt.StdOut -match 'Columns drawn: 5-6 of 6') "Intersection cols: $($rInt.StdOut)"
+    $szInt = Get-PngSize $intPng
+    Assert-True ($szInt.Width -lt $szWhole.Width -and $szInt.Height -lt $szRect.Height) "Intersection bounds: $($szInt.Width)x$($szInt.Height)"
+
+    $maxWPng = Join-Path $Work 'maxw.png'
+    $rMaxW = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-MaxWidth', '400', '-OutputPath', $maxWPng) $Work
+    Assert-Equal 0 $rMaxW.ExitCode "-MaxWidth render (stderr: $($rMaxW.StdErr))"
+    Assert-True ($rMaxW.StdOut -match 'Scale: zoomed to \d+(\.\d+)?x to fit -MaxWidth 400 px') "Scale line: $($rMaxW.StdOut)"
+    $szMaxW = Get-PngSize $maxWPng
+    Assert-True ($szMaxW.Width -le 400) "MaxWidth 400 exceeded: $($szMaxW.Width) px"
+} -SkipReason $MxlRenderSkipReason
+
+Register-Case 'mxl-render: missing area, empty named areas and NamedItemDrawing fail cleanly without writing PNG' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'with-drawing.json') @'
+{ "columns": 2,
+  "areas": [ { "name": "Head", "rows": [ ["A", "B"] ] } ],
+  "drawings": [ { "type": "Rectangle", "name": "StampBox", "from": "1,1", "to": "1,2" } ] }
+'@
+    $tpl1 = Join-Path $Work 't1\Ext\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'with-drawing.json', '-OutputPath', $tpl1) $Work).ExitCode 'compile t1'
+
+    $badPng1 = Join-Path $Work 'bad1.png'
+    $r1 = Invoke-Tool $MxlRender @('-TemplatePath', $tpl1, '-Area', 'NoSuchArea', '-OutputPath', $badPng1) $Work
+    Assert-Equal 1 $r1.ExitCode 'unknown area must exit 1'
+    Assert-True ($r1.StdErr -match "Area 'NoSuchArea' not found\. Named areas: Head") "stderr: $($r1.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $badPng1)) 'unknown area must not write PNG'
+
+    $badPng2 = Join-Path $Work 'bad2.png'
+    $r2 = Invoke-Tool $MxlRender @('-TemplatePath', $tpl1, '-Area', 'StampBox', '-OutputPath', $badPng2) $Work
+    Assert-Equal 1 $r2.ExitCode 'NamedItemDrawing passed to -Area must exit 1'
+    Assert-True ($r2.StdErr -match 'NamedItemDrawing') "stderr: $($r2.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $badPng2)) 'NamedItemDrawing error must not write PNG'
+
+    Write-MxlJson (Join-Path $Work 'no-areas.json') '{ "columns": 1, "areas": [ { "rows": [ ["Only"] ] } ] }'
+    $tpl2 = Join-Path $Work 't2\Ext\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'no-areas.json', '-OutputPath', $tpl2) $Work).ExitCode 'compile t2'
+
+    $badPng3 = Join-Path $Work 'bad3.png'
+    $r3 = Invoke-Tool $MxlRender @('-TemplatePath', $tpl2, '-Area', 'Anything', '-OutputPath', $badPng3) $Work
+    Assert-Equal 1 $r3.ExitCode 'missing area on empty-areas template must exit 1'
+    Assert-True ($r3.StdErr -match 'Named areas: \(none\)') "stderr: $($r3.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $badPng3)) 'empty-areas error must not write PNG'
+} -SkipReason $MxlRenderSkipReason
+
+Register-Case 'mxl-render: EDT Template.mxlx paths (.mxlx, folder, .mdo, label) and binary .mxl refusal' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'edt.json') '{ "columns": 2, "areas": [ { "name": "Head", "rows": [ ["Col1", "{Val}"] ] } ] }'
+    $rawXml = Join-Path $Work 'raw\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'edt.json', '-OutputPath', $rawXml) $Work).ExitCode 'compile edt sample'
+
+    $edtObjDir = Join-Path $Work 'edt\src\Documents\Order\Templates\PrintForm'
+    New-Item -ItemType Directory -Path $edtObjDir -Force | Out-Null
+    $edtMxlx = Join-Path $edtObjDir 'Template.mxlx'
+    $edtMdo  = Join-Path $edtObjDir 'PrintForm.mdo'
+    Copy-Item -LiteralPath $rawXml -Destination $edtMxlx -Force
+    [System.IO.File]::WriteAllText($edtMdo, '<?xml version="1.0" encoding="UTF-8"?><mdclass:Template xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass"><name>PrintForm</name></mdclass:Template>', (New-Object System.Text.UTF8Encoding($false)))
+
+    $edtCtDir = Join-Path $Work 'edt\src\CommonTemplates\SharedTpl'
+    New-Item -ItemType Directory -Path $edtCtDir -Force | Out-Null
+    $edtCtMxlx = Join-Path $edtCtDir 'Template.mxlx'
+    Copy-Item -LiteralPath $rawXml -Destination $edtCtMxlx -Force
+
+    $defOut1 = Join-Path (Join-Path ([System.IO.Path]::GetTempPath()) 'mxl-render') 'Order.PrintForm.png'
+    $defOut2 = Join-Path (Join-Path ([System.IO.Path]::GetTempPath()) 'mxl-render') 'SharedTpl.png'
+    try {
+        $rDirect = Invoke-Tool $MxlRender @('-TemplatePath', $edtMxlx) $Work
+        Assert-Equal 0 $rDirect.ExitCode "EDT direct .mxlx (stderr: $($rDirect.StdErr))"
+        Assert-True ($rDirect.StdOut -match '=== MXL render: Order\.PrintForm ===') "EDT owner label: $($rDirect.StdOut)"
+        Assert-True (Test-Path -LiteralPath $defOut1) "default PNG not at Order.PrintForm.png: $($rDirect.StdOut)"
+
+        $rCommon = Invoke-Tool $MxlRender @('-TemplatePath', $edtCtMxlx) $Work
+        Assert-Equal 0 $rCommon.ExitCode "EDT CommonTemplate .mxlx (stderr: $($rCommon.StdErr))"
+        Assert-True ($rCommon.StdOut -match '=== MXL render: SharedTpl ===') "EDT CommonTemplate label: $($rCommon.StdOut)"
+        Assert-True (Test-Path -LiteralPath $defOut2) "default PNG not at SharedTpl.png: $($rCommon.StdOut)"
+    } finally {
+        Remove-Item -LiteralPath $defOut1, $defOut2 -Force -ErrorAction SilentlyContinue
+    }
+
+    $dirPng = Join-Path $Work 'edt-dir.png'
+    $rDir = Invoke-Tool $MxlRender @('-TemplatePath', $edtObjDir, '-Area', 'Head', '-OutputPath', $dirPng) $Work
+    Assert-Equal 0 $rDir.ExitCode "EDT directory resolve (stderr: $($rDir.StdErr))"
+    Assert-True (Test-Path -LiteralPath $dirPng) 'EDT directory render did not write PNG'
+
+    $mdoPng = Join-Path $Work 'edt-mdo.png'
+    $rMdo = Invoke-Tool $MxlRender @('-TemplatePath', $edtMdo, '-OutputPath', $mdoPng) $Work
+    Assert-Equal 0 $rMdo.ExitCode "EDT .mdo descriptor resolve (stderr: $($rMdo.StdErr))"
+    Assert-True (Test-Path -LiteralPath $mdoPng) 'EDT .mdo render did not write PNG'
+
+    $byNamePng = Join-Path $Work 'edt-byname.png'
+    $rName = Invoke-Tool $MxlRender @('-ProcessorName', 'Order', '-TemplateName', 'PrintForm', '-SrcDir', (Join-Path $Work 'edt\src\Documents'), '-OutputPath', $byNamePng) $Work
+    Assert-Equal 0 $rName.ExitCode "EDT name-based resolve (stderr: $($rName.StdErr))"
+    Assert-True (Test-Path -LiteralPath $byNamePng) 'EDT name-based render did not write PNG'
+
+    $binMxl = Join-Path $FixturesDir 'repo-ops\report-history-audit.mxl'
+    $binPng = Join-Path $Work 'bin.png'
+    $rBin = Invoke-Tool $MxlRender @('-TemplatePath', $binMxl, '-OutputPath', $binPng) $Work
+    Assert-Equal 1 $rBin.ExitCode 'binary MOXCEL .mxl must exit 1'
+    Assert-True ($rBin.StdErr -match 'Binary \.mxl \(MOXCEL\) is not supported') "binary .mxl stderr: $($rBin.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $binPng)) 'binary .mxl refusal must not write PNG'
+} -SkipReason $MxlRenderSkipReason
 
 # ---------------------------------------------------------------- meta-remove reference checks
 

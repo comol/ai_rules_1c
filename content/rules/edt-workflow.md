@@ -34,7 +34,7 @@ EDT and Designer store the same configuration in **two different on-disk formats
 Hard rules for the EDT format:
 
 - **Never hand-edit `*.mdo`, `*.form`, or anything under `DT-INF/`.** They are a generated projection of EDT's model; a hand edit is the same class of defect as hand-editing metadata XML (`AGENTS.md → Skills and Subagents`), with none of the recovery tooling.
-- **Never point the `1c-metadata-manage` XML tools at `src/`.** They expect Designer XML; feeding MDO to them produces a broken tree, not an error message you can trust.
+- **Never point the mutating `1c-metadata-manage` XML tools at `src/`.** They expect Designer XML; feeding MDO to them produces a broken tree, not an error message you can trust. Only the read-only `1c-mxl-render` preview reads saved EDT `Template.mxlx` directly (same spreadsheet XML schema, writes only a PNG outside `src/`).
 - BSL modules are ordinary `.bsl` files in **both** formats. Reading and editing BSL is unchanged — subject to *Model vs disk* below.
 
 ## Mutating metadata in an EDT-format tree
@@ -95,6 +95,7 @@ What changes:
 
 - **`get_form_layout_snapshot`** returns the calculated layout as text — the default choice for "what does this form look like / did my change land". It is far cheaper than an image and diffable between states.
 - **`get_form_screenshot`** / `get_template_screenshot`: `get_form_screenshot` is disabled by default in EDT-MCP Preferences. On **EDT 2027.1 (Windows)** it works without a JVM flag (and is unsupported on Linux/macOS 2027.1); on **EDT 2026.2 (Windows)** it requires `-DnativeFormBufferedLayoutRender=true` (`/install-edt-mcp`, step 3, which blanks EDT's own form designer for the session; on Linux/macOS the flag has no effect). Use screenshot tools for genuine visual questions only.
+- **Offline spreadsheet template preview (`Template.mxlx`):** when EDT-MCP is unavailable or headless on Windows, `1c-mxl-render` (`content/skills/1c-metadata-manage/docs/mxl-render.md`) previews saved/synced `Template.mxlx` to PNG with `-Area` (`Rows` / `Columns` / `Rectangle` / `Rows|Columns`), `-MaxWidth` / `-MaxHeight` and A4 width estimation. Binary `.mxl` (`MOXCEL`) is not supported by `mxl-render`.
 - Layout knowledge itself is format-independent — `standards(name="form-patterns")` applies unchanged.
 
 ## Git and the configuration repository
@@ -117,7 +118,7 @@ A task that used EDT-MCP names it in the final answer in one line: `EDT tooling:
 
 - ✅ `USE_EDT` checked before any EDT-specific decision; nothing EDT-related proposed when it is `false`.
 - ✅ Source format established from the tree (XML dump / MDO / hybrid) before the first metadata action.
-- ✅ No hand edits of `*.mdo` / `*.form` / `DT-INF/`, and no XML tools pointed at `src/`.
+- ✅ No hand edits of `*.mdo` / `*.form` / `DT-INF/`, and no mutating XML tools pointed at `src/`.
 - ✅ Metadata mutations in an MDO tree went through EDT-MCP, the EDT UI, or a confirmed export/import round trip.
 - ✅ Model↔disk state reconciled before cross-tool reads or validation.
 - ✅ BSL gates run unchanged; EDT validation recorded where `verify_xml` does not apply.

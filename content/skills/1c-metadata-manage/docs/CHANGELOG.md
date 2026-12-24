@@ -783,6 +783,15 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 
 ## mxl-manage.md
 
+### Local fix `2026-12-24` — `mxl-render` v1.3: column/rectangle/intersection area cropping, EDT `Template.mxlx`, `-MaxWidth`, binary `.mxl` guard
+
+`mxl-render` v1.2 → **v1.3** (local tool of this ruleset, not vendored):
+
+- **Named-area cropping:** `-Area` previously cropped only rows (so `Rectangle` kept full layout width, `Columns` drew the whole layout unchanged, and `Rows|Columns` intersections failed). It now crops columns for `Columns` and `Rectangle`, supports `Rows|Columns` intersections (matching `mxl-info` / `GetArea`), clips cross-boundary merges and text cleanly, updates column header numbers to the visible slice and prints `Columns drawn:`. Unknown names still exit `1` without writing a PNG, print `(none)` when no areas exist and distinguish `NamedItemDrawing` from cell areas.
+- **EDT `Template.mxlx` and binary `.mxl`:** resolves EDT template directories (`Templates/<Name>` → `Template.mxlx`), EDT `.mdo` descriptors (`<Name>.mdo` → sibling `Template.mxlx`) and name-based lookup, derives `<Owner>.<Template>` (or `<Template>` for `CommonTemplates`) instead of `Templates` / `CommonTemplates`, and refuses binary `.mxl` (`MOXCEL`) with a clear error before XML parsing.
+- **Width cap:** new `-MaxWidth` parameter (default `15000`, min `200`) scales canvas width proportionally including gutter width and prints a `Scale:` line when reduced.
+- Pinned by new Windows regression cases in `tools/tests/metadata-tools-regression.ps1`.
+
 ### Upstream sync 2026-12-24 (5688a4f)
 
 [`69a6715...5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/69a6715f99f0...5688a4fdbd71): `mxl-info` v1.7 → **v1.9** (merge base `29a3a9e`). Unified two-line paging footer (`Format-PagingCommand` / `Get-PagingFooter`), `-Limit 0` (unlimited), negative `-Offset` clamped to `0`; with `-Format json`, full JSON is always emitted and explicitly passed `-Limit`, `-Offset` or `-MaxParams` print `[WARN]` to stderr listing the ignored options. Full combined note under `meta-manage.md`.
