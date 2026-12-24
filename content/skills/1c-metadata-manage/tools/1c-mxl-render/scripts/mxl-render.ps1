@@ -87,7 +87,9 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	if (-not (Test-Path -LiteralPath $TemplatePath)) {
 		$fn = [System.IO.Path]::GetFileName($TemplatePath)
 		if ($fn -eq "Template.xml") {
-			$c = Join-Path (Join-Path (Split-Path $TemplatePath) "Ext") $fn
+			$dir = Split-Path $TemplatePath
+			if (-not $dir) { $dir = '.' }
+			$c = Join-Path (Join-Path $dir "Ext") $fn
 			if (Test-Path -LiteralPath $c) { $TemplatePath = $c }
 		}
 	}
@@ -97,10 +99,12 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	if ($ext -eq ".xml" -and [System.IO.Path]::GetFileName($TemplatePath) -ne "Template.xml") {
 		$stem = [System.IO.Path]::GetFileNameWithoutExtension($TemplatePath)
 		$dir = Split-Path $TemplatePath
+		if (-not $dir) { $dir = '.' }
 		$c = Join-Path (Join-Path (Join-Path $dir $stem) "Ext") "Template.xml"
 		if (Test-Path -LiteralPath $c) { $TemplatePath = $c }
 	} elseif ($ext -eq ".mdo") {
 		$dir = Split-Path $TemplatePath
+		if (-not $dir) { $dir = '.' }
 		$c = Join-Path $dir "Template.mxlx"
 		if (Test-Path -LiteralPath $c) { $TemplatePath = $c }
 	}

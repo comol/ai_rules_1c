@@ -3001,6 +3001,25 @@ Register-Case 'mxl-render: EDT Template.mxlx paths (.mxlx, folder, .mdo, label) 
     Assert-Equal 0 $rName.ExitCode "EDT name-based resolve (stderr: $($rName.StdErr))"
     Assert-True (Test-Path -LiteralPath $byNamePng) 'EDT name-based render did not write PNG'
 
+    # A bare file name has no parent directory: every redirect must fall back to the current one.
+    $cfgTplDir = Join-Path $Work 'cfg\Documents\Order\Templates'
+    $cfgExtDir = Join-Path $cfgTplDir 'PrintForm\Ext'
+    New-Item -ItemType Directory -Path $cfgExtDir -Force | Out-Null
+    Copy-Item -LiteralPath $rawXml -Destination (Join-Path $cfgExtDir 'Template.xml') -Force
+    [System.IO.File]::WriteAllText((Join-Path $cfgTplDir 'PrintForm.xml'), '<?xml version="1.0" encoding="UTF-8"?><MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"/>', (New-Object System.Text.UTF8Encoding($false)))
+    $bareCases = @(
+        @{ Name = 'PrintForm.mdo'; Cwd = $edtObjDir },
+        @{ Name = 'PrintForm.xml'; Cwd = $cfgTplDir },
+        @{ Name = 'Template.xml';  Cwd = (Join-Path $cfgTplDir 'PrintForm') }
+    )
+    foreach ($bare in $bareCases) {
+        $barePng = Join-Path $Work "bare-$($bare.Name).png"
+        $rBare = Invoke-Tool $MxlRender @('-TemplatePath', $bare.Name, '-OutputPath', $barePng) $bare.Cwd
+        Assert-Equal 0 $rBare.ExitCode "bare $($bare.Name) from its own directory (stderr: $($rBare.StdErr))"
+        Assert-True ($rBare.StdOut -match '=== MXL render: Order\.PrintForm ===') "bare $($bare.Name) label: $($rBare.StdOut)"
+        Assert-True (Test-Path -LiteralPath $barePng) "bare $($bare.Name) did not write PNG"
+    }
+
     $binMxl = Join-Path $FixturesDir 'repo-ops\report-history-audit.mxl'
     $binPng = Join-Path $Work 'bin.png'
     $rBin = Invoke-Tool $MxlRender @('-TemplatePath', $binMxl, '-OutputPath', $binPng) $Work
