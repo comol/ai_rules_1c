@@ -183,3 +183,32 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Desko77/claude-code-skills-1c and Desko77/cursor-1c-skills (MIT)
+
+The multiset comparison of ready BSL Language Server reports in `content/skills/1c-validate/SKILL.md` and `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md`, the traceable acceptance record (requirement ID, synthetic fixture, period, structure-before-scenario, explicit `Не проверено`) in `content/skills/1c-business-tests/SKILL.md`, and the `commit + dirty` source-identity / post-edit invalidation wording in `content/rules/verification-gates.md` and `content/rules/verification-delivery.md` adapt verification ideas from `1c-bsl-check`, `1c-fixture-prepare`, `1c-acceptance-record`, and `agent-verification-patterns` at release `v1.16.0` (no code copied; BDD/unit-testing skills and blocking hooks excluded). [Source `claude-code-skills-1c` v1.16.0](https://github.com/Desko77/claude-code-skills-1c/tree/dd98f3df55177e99fa78bf5e128edba18b0ac4c9) · [Source `cursor-1c-skills` v1.16.0](https://github.com/Desko77/cursor-1c-skills/tree/a65cc3bf588faf0a5a59e350eddab41d97e6df08)
+
+```text
+MIT License
+
+Copyright (c) 2026 Desko77
+Copyright (c) 2025-2026 Nick Shirokov (https://github.com/Nikolay-Shirokov/cc-1c-skills)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -17,19 +17,19 @@ All gates resolve `TOOL_*` directly through `content/rules/tool-policy.md`. Eval
 ## Gate execution and evidence reuse
 
 A gate is a requirement for the current artifact state, not a request to call the same tool
-again. The agent that makes the final edit to an artifact owns its applicable validator run and
-records the artifact path and content fingerprint (SHA-256 or Git blob ID), validator result,
-run count and relevant execution context in the handoff / implementation report. A commit ID
-alone does not identify uncommitted edits. Context includes the checked configuration / extension
-and platform version when they affect the result.
+again. The final editor owns its validator run and records Git `commit` + `dirty` state,
+artifact path, content fingerprint (SHA-256 or Git blob ID; outside Git, fingerprints +
+timestamps), validator result, run count and execution context (configuration/extension,
+platform version). A commit ID alone does not identify uncommitted edits.
 
-The parent closing gate MUST reuse that evidence when the current fingerprint and relevant
-context match the recorded state. Checking a fingerprint or reading the edit target is allowed;
-it is not a repeated validator run.
-It runs only missing or stale gates and MUST NOT repeat a validator against unchanged content
-(`mcp-policy.md → C.1`). Any later edit invalidates the affected validator
-evidence; the final editor becomes the new owner. The same rule applies to `verify_xml` and
-impact-analysis evidence.
+**Self-description is not evidence.** Another agent's or author's prose claim ("исправлено",
+"проверено") without attached verifiable output is never a result. The parent closing gate MUST
+reuse recorded evidence only when verifiable output matches current `commit + dirty` /
+fingerprint and context (checking fingerprints or reading targets is not a repeat run), and MUST
+NOT repeat validators on unchanged content (`mcp-policy.md → C.1`). Any later edit invalidates
+affected evidence (`Не проверено / повторить`); the final editor becomes the new owner. Same for
+`verify_xml`, impact analysis, and acceptance records
+(`content/skills/1c-business-tests/SKILL.md → Acceptance record and revision binding`).
 
 
 ## Hard gates — run on every full-cycle change
@@ -42,7 +42,7 @@ The gate descriptions below state the `full` behaviour — the strictest level. 
 
 - Run `syntaxcheck` on every touched `.bsl` module. No exceptions.
 - **Check the saved file, not pasted text.** Default is `syntaxcheck_file` by path (optionally narrowed with `lines`). Code text is a fallback only when the file tool is unexposed or the fragment has no file yet — once written, confirm by path.
-- Pass criterion: no `Blocker` / `Critical` / `Error` finding in the new code (`verification-policy.md → Validator budget`). Pre-existing findings on unchanged lines — an index-mode check of a typical module can carry them — are follow-ups: never fixed, never failing the gate. `warning` items are reviewed in Gate 3.
+- Pass criterion: no `Blocker` / `Critical` / `Error` finding in the new code (`verification-policy.md → Validator budget`). Pre-existing findings on unchanged lines — an index-mode check of a typical module can carry them — are follow-ups: never fixed, never failing the gate. For two ready BSL LS reports (`before` vs `after`), use line-shift-safe multiset diff (`content/skills/1c-validate/SKILL.md → Comparing two BSL LS reports (before vs after)`). `warning` items are reviewed in Gate 3.
 - **`provenance.index` boundary:** without `index: ready` and `cross_module_checks: ran` (including any text-mode call), the index-only checks — unresolved calls, fields and query metadata, cross-module arguments and accessibility, extension interceptors — stay off, so Gate 1 proves syntax/local rules only and cross-module resolution stays for Gate 4 / IB checks. An index-less server still passes Gate 1 with no Risk line; never wait for `building`, infer mode from container names, or restart/reconfigure containers. Detail — `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md → Validation boundary`.
 - **Silent-clean sentinel & unparsed-file guard:** zero findings proves cleanliness only when the validator actually parsed the module against a live engine. If a file fails to parse cleanly, classify it as unparsed instead of treating cascading syntax noise as logic bugs. After a transport error, restart, or suspiciously empty response on a known-broken/non-trivial file, run one sentinel probe (a known standard via `standards(...)` or a known module via `syntaxcheck_file`) once per session — never report `clean` when the engine silently failed.
 - **Extension (CFE) base-config context:** validating an extension dump in isolation without its base configuration produces false `UnresolvedMethodCall` / `UnresolvedObject` diagnostics on base common modules and metadata. Confirm whether the active index/project pairs the extension with the base configuration; on an isolated CFE dump, classify unresolved base-config symbols as *base-context unresolved* (never "fix" valid calls to base modules) and verify applicability via Gate 6 (`/CheckCanApplyConfigurationExtensions`).

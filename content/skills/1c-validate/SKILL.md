@@ -40,4 +40,11 @@ Select BSL validators from the depth table in `content/rules/verification-policy
 - Rewrites from `rewrite_1c_code` / `modify_1c_code` are drafts and re-enter this chain.
 - A missing validator is graceful degradation with a `Risk:` line, never a silent skip. Typed answers map to actions by code — `content/rules/mcp-policy.md → C. Server answers → actions`.
 
-Details: `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-check-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-metadata-mcp.md → XSD schemas & validation`.
+## Comparing two BSL LS reports (before vs after)
+
+Compare two ready BSL LS reports only when both are clean (`status=checked`, parsed, `summary.truncated=false`) with matching normalized relative `.bsl` file sets, mode, analyzer/settings, `provenance`, and source hashes.
+
+- Match multisets by `(relative_file, code, severity, message)` — **ignoring line/column** so line shifts stay `remaining`, **keeping `relative_file`** so files never cancel each other, and **counting multiplicity** so adding even one duplicate in a file (`1 → 2`) is detected as `new` (removing `2 → 1` is `resolved`, though which instance disappeared is indeterminate).
+- Flag any missing, stale-hash, errored, truncated, mismatched-scope/`provenance`, or message/file-moved diff explicitly as `сомнительный результат (Не проверено: <reason>)` — never «новых замечаний нет».
+
+Details & examples: `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md → Comparing two BSL LS reports`, `content/skills/mcp-1c-tools/docs/1c-code-check-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-metadata-mcp.md → XSD schemas & validation`. License: `content/skills/1c-platform-help/NOTICE.md`.
