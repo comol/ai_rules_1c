@@ -5,7 +5,7 @@ userOnly: true
 
 # /installmcp — install MCP servers from the vibecoding1c.ru distribution
 
-This command performs the first-time installation of 1C MCP servers. It downloads the distribution from `https://vibecoding1c.ru/mcpserver` via the (undocumented but stable) Tilda Members API — `POST /api/login/` → `POST /api/getpage/` → extract the Yandex Disk public link from the rendered HTML → fetch via the Yandex Disk Public API — all in pure PowerShell (~3 seconds, no browser). Falls back to a browser-automation MCP only if the Tilda API path fails (captcha, login_blocked, API change). The unpacked archive is then installed step by step per the bundled instructions.
+This command performs the first-time installation of 1C MCP servers. It downloads the distribution from the buyer's `https://vibecoding1c.ru/` personal cabinet via the (undocumented but stable) Tilda Members API — `POST /api/login/` → `POST /api/getpage/` on `/mcpserver`, with automatic fallback to `POST /api/getprofile/` across the buyer's accessible bundle/tariff groups on `user_not_in_group` → verify the `MCP_Distr*.zip` Yandex Disk link via the Yandex Disk Public API → download — all in pure PowerShell (no browser). Falls back to a browser-automation MCP only if the Tilda API path fails (captcha, `login_blocked`, API change), or installs directly from a local archive / already unpacked folder provided by the user. The unpacked archive is then installed step by step per the bundled instructions.
 
 The unpacked distribution layout is the canonical `MCP_Distr` layout (typical local example: `C:\Work\MCP_Distr`):
 
@@ -96,29 +96,40 @@ If the requested variant tag is missing for one server, do **not** silently subs
 
 In one question combine the deployment choice from `content/rules/mcp-deployment.md` with the installation directory; omit already confirmed fields. Use an OS-appropriate path example (`C:\Work\MCP_Distr` on Windows, `/srv/mcp/MCP_Distr` on Linux), never a Windows default before the host is known:
 
-> Установить MCP на этом компьютере (обычный вариант), на общем сервере Debian/Ubuntu с Docker или подключить уже работающие серверы? Для общего сервера укажите DNS/IP вместо 127.0.0.1 и доступ для установки. В какой каталог выбранного хоста распаковать дистрибутив? Свободные порты я проверю и подберу сам.
+> Установить MCP на этом компьютере (обычный вариант), на общем сервере Debian/Ubuntu с Docker или подключить уже работающие серверы? Для общего сервера укажите DNS/IP вместо 127.0.0.1 и доступ для установки. В какой каталог выбранного хоста распаковать дистрибутив? Если архив `MCP_Distr.zip` уже скачан вручную или распакован локально — укажите путь к нему (вход в личный кабинет не потребуется). Свободные порты я проверю и подберу сам.
 
-If the target directory already exists and already contains `INSTALL.md`, **stop** and tell the user:
+#### 1.0. Using a locally downloaded archive or unpacked folder
 
-> Папка `<TARGET>` уже содержит распакованный дистрибутив (`INSTALL.md` найден). Для обновления используйте `/updatemcp`. Если вы хотите переустановить с нуля — удалите папку или укажите другую.
+When the user supplies a local path (in the command prompt or in reply to Step 1), skip the cabinet download (`1.1.a`–`1.1.g`):
+
+- **Local `.zip` archive** (e.g. `C:\Users\<user>\Downloads\MCP_Distr.zip`): verify the file exists and is readable, then unpack it into `<TARGET>` per Step 1.1.h (if `<TARGET>` already contains `INSTALL.md`, stop with the existing-directory guard below). Leave the user's archive file untouched (do not delete it) and continue straight to Step 2.
+- **Already unpacked distribution folder**: verify it contains `INSTALL.md`, `config.env`, `servers/` and `Graph_metadata_search/` (if all four sit inside a single top-level wrapper subfolder, confirm and use that subfolder). Check whether MCP containers are already installed on the selected host (`docker ps -a` for `1c_*_mcp` / GraphMetadata) or `config.env` already holds filled user paths/tokens from a previous setup:
+  - if no existing installation is present (a fresh manual unpack for first-time setup) — use that folder as `<TARGET>`, skip Step 1.1 completely, and continue straight to Step 2;
+  - if MCP containers are already installed — tell the user this looks like an existing installation and offer `/updatemcp` (passing a fresh archive or separate unpacked folder if keys/instructions also need updating) instead of reinstalling from scratch.
+
+If the user did **not** provide a local archive or unpacked folder and `<TARGET>` already exists and contains `INSTALL.md`, **stop** and tell the user:
+
+> Папка `<TARGET>` уже содержит распакованный дистрибутив (`INSTALL.md` найден). Для обновления используйте `/updatemcp`. Если вы сами распаковали туда свежий архив для первой установки — подтвердите, и я продолжу с этой папки без скачивания; для переустановки с нуля удалите папку или укажите другую.
 
 Otherwise proceed to download.
 
 #### 1.1. Distribution download flow (canon)
 
-**This section is the canon for the download flow** — Tilda login → getpage → Yandex Disk public link → download → unpack, with the browser / manual fallback and the credentials policy. `/updatemcp` points here instead of repeating it; its two differences (a staging directory, a change check before the download) live there.
+**This section is the canon for the download flow** — Tilda login → `/mcpserver` `getpage` with `getprofile` multi-group discovery on `user_not_in_group` → Yandex Disk `MCP_Distr*.zip` verification → download → unpack, with the browser / manual fallback, local-source bypass (`1.0`), and the credentials policy. `/updatemcp` points here instead of repeating it; its update-specific steps (local source to staging, change check before download, staging unpack) live there.
 
-The download URL is **not hardcoded** — it is published on `https://vibecoding1c.ru/mcpserver` behind a "Скачать" button (Yandex Disk) and rotates between releases. The page is a Tilda **members-only area**: a plain GET returns only the ~850-byte Tilda stub HTML (`<div id="allrecords" data-tilda-project-id="..." data-tilda-page-id="...">`); the actual content is fetched by Tilda's JS via two API calls. We replicate those two calls directly from PowerShell — no browser needed.
+The download URL is **not hardcoded** — it is published in the buyer's `https://vibecoding1c.ru/` personal cabinet behind a download button (Yandex Disk) and rotates between releases. Standalone MCP buyers have access to `https://vibecoding1c.ru/mcpserver`; buyers of bundles or tariffs that include MCP (such as «VibeCoder Pro-Full Stack», the «MCP + Harness Pi и DSH для 1С» bundle, or «All inclusive») receive `user_not_in_group` on `/mcpserver` and instead access their bundle/tariff group page, which can contain several Yandex Disk links (MCP servers, DSH/Pi builds, extra materials, gateway archives). **Never hardcode, print or save private cabinet page URLs, Yandex Disk public links, or signed download `href`s** in rules, memory, project files, or chat — show only the archive file name, size, and modification date.
 
-The pipeline (all HTTP, ~3 seconds end-to-end):
+Cabinet pages are Tilda **members-only areas**: a plain GET returns only the ~1 KB Tilda stub HTML (`<div id="allrecords" data-tilda-project-id="..." data-tilda-page-id="...">`); the actual content is fetched by Tilda's JS via API calls. We replicate those calls directly from PowerShell — no browser needed.
 
-1. GET the stub HTML → extract `projectid` and `pageid`.
+The pipeline (all HTTP, pure PowerShell):
+
+1. GET stub HTML → extract `projectid` (and `/mcpserver` `pageid`).
 2. POST `https://members.tildaapi.com/api/login/` with credentials → receive a session `token`.
-3. POST `https://members.tildaapi.com/api/getpage/` with `token` + `pageid` → receive the full rendered HTML in `data.html`.
-4. Regex out the Yandex Disk public URL from the HTML.
-5. Resolve the direct download URL via the Yandex Disk Public API, save the file with `Invoke-WebRequest`.
+3. Try `POST https://members.tildaapi.com/api/getpage/` for `/mcpserver`; on `user_not_in_group` (or when no `MCP_Distr*.zip` link is found there), call `POST https://members.tildaapi.com/api/getprofile/` to list the buyer's accessible groups (`data.groups[]` → `index`, `pages[].link`, `docs[].link`), prioritize MCP / bundle / tariff groups, and fetch their rendered HTML via `/api/getpage/`.
+4. Extract **all** Yandex Disk public links (`/d/...` and `/i/...`) from `data.html`, prioritize links whose button/anchor text mentions `MCP` / `МСР` (excluding DSH/Harness/Gateway), and verify through the Yandex Disk Public API that the target resolves to `MCP_Distr*.zip` (direct file or inside a linked folder) — never blindly take the first Yandex Disk link on a page.
+5. Confirm file name + size + date with the user, resolve the direct download URL via the Yandex Disk Public API, and save the archive with `Invoke-WebRequest`.
 
-The Tilda Members API used here is the same one their own frontend uses (`tilda-members-init.min.js`, `tilda-members-sign.min.js`, `tilda-members-resources-page.min.js`). It is **not officially documented**, so treat it as best-effort — if any step fails, fall back to the browser path in step 1.1.f.
+The Tilda Members API used here is the same one their own frontend uses (`tilda-members-init.min.js`, `tilda-members-sign.min.js`, `tilda-members-resources-page.min.js`, `tilda-members-resources-pageslist.min.js`). It is **not officially documented**, so treat it as best-effort — if any step fails, fall back to the browser path in step 1.1.f.
 
 ##### Step 1.1.a — Obtain Tilda credentials
 
@@ -133,16 +144,24 @@ If the user agrees to save — write the entry to `memory.md` per the template i
 ##### Step 1.1.b — Extract `projectid` and `pageid` from the Tilda stub
 
 ```powershell
-$stub = Invoke-WebRequest -Uri 'https://vibecoding1c.ru/mcpserver' -UseBasicParsing
-$projectid = [regex]::Match($stub.Content, 'data-tilda-project-id="(\d+)"').Groups[1].Value
-$pageid    = [regex]::Match($stub.Content, 'data-tilda-page-id="(\d+)"').Groups[1].Value
-if (-not $projectid -or -not $pageid) { throw "Tilda stub HTML did not expose project-id / page-id; layout may have changed." }
+$projectid = ''
+$pageid    = ''
+try {
+    $stub = Invoke-WebRequest -Uri 'https://vibecoding1c.ru/mcpserver' -UseBasicParsing -TimeoutSec 20
+    $projectid = [regex]::Match($stub.Content, 'data-tilda-project-id="(\d+)"').Groups[1].Value
+    $pageid    = [regex]::Match($stub.Content, 'data-tilda-page-id="(\d+)"').Groups[1].Value
+} catch { }
+if (-not $projectid) {
+    $loginStub = Invoke-WebRequest -Uri 'https://vibecoding1c.ru/members/login' -UseBasicParsing -TimeoutSec 20
+    $projectid = [regex]::Match($loginStub.Content, 'data-tilda-project-id="(\d+)"').Groups[1].Value
+}
+if (-not $projectid) { throw "Tilda stub HTML did not expose project-id; layout may have changed." }
 "projectid=$projectid, pageid=$pageid"
 ```
 
 ##### Step 1.1.c — Log in to the Tilda Members API
 
-The `Origin` and `Referer` headers are **mandatory** — without them `/api/login/` returns `access_denied` even with valid credentials. The `User-Agent` is recommended (Tilda may classify "exotic" clients as bot traffic). Use the project's official root zone (`.com` mirrors are exposed by Tilda; `.ru` works equivalently).
+The `Origin` and `Referer` headers are **mandatory** — without them `/api/login/` returns `access_denied` even with valid credentials. The `User-Agent` is recommended (Tilda may classify "exotic" clients as bot traffic). Use the project's official root zone (`.com` mirrors are exposed by Tilda; `.ru` works equivalently). Send JSON as UTF-8 bytes so Windows PowerShell 5.1 preserves any non-ASCII password characters.
 
 ```powershell
 $headers = @{
@@ -159,7 +178,8 @@ $loginBody = @{
 } | ConvertTo-Json -Compress
 
 $loginResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/login/' -Method Post `
-    -Body $loginBody -ContentType 'application/json; charset=UTF-8' -Headers $headers
+    -Body ([Text.Encoding]::UTF8.GetBytes($loginBody)) `
+    -ContentType 'application/json; charset=UTF-8' -Headers $headers -TimeoutSec 20
 
 if ($loginResp.status -ne 'ok') {
     throw "Tilda login failed: status=$($loginResp.status), code=$($loginResp.code). Drop the cached credentials in memory.md and ask the user again, or fall back to step 1.1.f (browser path)."
@@ -173,52 +193,265 @@ Error codes that this branch can return (from `tilda-members-sign.min.js`):
 - `login_blocked` — too many failed attempts (`data.hours` / `data.minutes` field tells the timeout).
 - `need_captcha` — Tilda escalated to captcha; this flow cannot complete it. Fall back to the browser path (1.1.f).
 
-##### Step 1.1.d — Fetch the rendered page HTML
+##### Step 1.1.d — Fetch rendered page HTML and locate `MCP_Distr*.zip`
+
+All PowerShell regexes below are **pure ASCII** (`\u043c\u0441\u0440` = Cyrillic «мср», `\u0431\u0430\u043d\u0434\u043b` = «бандл», `\u0448\u043b\u044e\u0437` = «шлюз»), so the script remains safe in Windows PowerShell 5.1 even without a BOM.
+
+Try `/mcpserver` first (fast path for standalone MCP buyers). If `/api/getpage/` returns `unauthorized`, stop immediately and drop cached credentials. If it returns `user_not_in_group` (or another non-`unauthorized` failure, or the page has no `MCP_Distr*.zip` link), call `POST /api/getprofile/` to discover every cabinet page the buyer can open (`data.groups[]` → `index`, `pages[].link`, `docs[].link`), prioritize MCP / Full Stack / Bundle / All inclusive groups, extract **all** Yandex Disk links from each rendered page (prioritizing buttons labelled `MCP` / `МСР` and excluding DSH/Harness/Gateway labels), and verify via the Yandex Disk Public API that the target actually resolves to `MCP_Distr*.zip` (direct file or inside a linked folder, never `DSH-*.zip`, `Pi-*.zip`, `Gateway_*.zip`, or nested `MCP_1C_Distr.zip`).
 
 ```powershell
-$pageBody = @{
-    projectid = $projectid
-    token     = $token
-    tzoffset  = (Get-Date).ToUniversalTime().Subtract((Get-Date)).TotalMinutes
-    pageurl   = 'https://vibecoding1c.ru/mcpserver'
-    pageid    = $pageid
-} | ConvertTo-Json -Compress
+function Get-YandexDiskCandidates {
+    param([string]$Html)
+    $seen  = @{}
+    $items = New-Object System.Collections.Generic.List[object]
+    $urlPat     = 'https?://(?:disk\.yandex\.[a-z]{2,}(?:\.[a-z]{2,})?|yadi\.sk)/[di]/[A-Za-z0-9_\-]+'
+    $mcpPat     = '(?i)(?:mcp|\u043c\u0441\u0440)'
+    $excludePat = '(?i)(?:gateway|\u0448\u043b\u044e\u0437|dsh|harness)'
 
-$headers['Referer'] = 'https://vibecoding1c.ru/mcpserver'
-$pageResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/getpage/' -Method Post `
-    -Body $pageBody -ContentType 'application/json; charset=UTF-8' -Headers $headers
+    # 1. Anchor tags: prioritize buttons whose label or nearby context names MCP / Cyrillic MSR
+    $aPat = '(?is)<a\b[^>]*\bhref\s*=\s*["''](' + $urlPat + ')[^"'']*["''][^>]*>(.*?)</a>'
+    foreach ($m in [regex]::Matches($Html, $aPat)) {
+        $url = $m.Groups[1].Value
+        if ($seen.ContainsKey($url)) { continue }
+        $seen[$url] = $true
+        $label = ([regex]::Replace($m.Groups[2].Value, '<[^>]+>', ' ') -replace '\s+', ' ').Trim()
+        $winStart = [Math]::Max(0, $m.Index - 200)
+        $winLen   = [Math]::Min($Html.Length - $winStart, $m.Length + 400)
+        $ctx = ([regex]::Replace($Html.Substring($winStart, $winLen), '<[^>]+>', ' ') -replace '\s+', ' ').Trim()
+        $prio = if (($label -match $mcpPat) -and ($label -notmatch $excludePat)) { 0 }
+                elseif (($ctx -match $mcpPat) -and ($label -notmatch $excludePat)) { 1 }
+                else { 2 }
+        [void]$items.Add([pscustomobject]@{ Url = $url; Priority = $prio })
+    }
 
-if ($pageResp.status -ne 'ok' -or -not $pageResp.data.html) {
-    throw "Tilda getpage failed: status=$($pageResp.status), code=$($pageResp.code). If code='unauthorized' — drop the cached credentials and retry; otherwise fall back to step 1.1.f."
+    # 2. Any remaining Yandex Disk links outside <a> tags (e.g. data-href, Zero Block buttons)
+    foreach ($m in [regex]::Matches($Html, $urlPat)) {
+        $url = $m.Value
+        if ($seen.ContainsKey($url)) { continue }
+        $seen[$url] = $true
+        $winStart = [Math]::Max(0, $m.Index - 200)
+        $winLen   = [Math]::Min($Html.Length - $winStart, $m.Length + 400)
+        $ctx = ([regex]::Replace($Html.Substring($winStart, $winLen), '<[^>]+>', ' ') -replace '\s+', ' ').Trim()
+        $prio = if (($ctx -match $mcpPat) -and ($ctx -notmatch $excludePat)) { 1 } else { 2 }
+        [void]$items.Add([pscustomobject]@{ Url = $url; Priority = $prio })
+    }
+
+    return @($items | Sort-Object Priority | ForEach-Object { $_.Url })
 }
 
-$publicUrl = [regex]::Match($pageResp.data.html, 'https?://(?:disk\.yandex\.[a-z]+|yadi\.sk)/d/[A-Za-z0-9_\-]+').Value
-if (-not $publicUrl) { throw "No Yandex Disk public link found in the rendered HTML — page layout may have changed." }
-"Yandex Disk public link: $publicUrl"
+function Resolve-McpArchiveFromYandexLink {
+    param([string]$PublicUrl, [int]$MaxDepth = 2, [int]$MaxDirCalls = 12)
+    $encoded    = [Uri]::EscapeDataString($PublicUrl)
+    $archivePat = '(?i)^MCP_Distr.*\.zip$'
+    $dirHintPat = '(?i)(?:mcp|\u043c\u0441\u0440|distr)'
+    $state      = @{ Calls = 0 }
+
+    function Search-YandexDir([string]$Path, [int]$Depth) {
+        if ($state.Calls -ge $MaxDirCalls) { return @() }
+        $state.Calls++
+        $uri = "https://cloud-api.yandex.net/v1/disk/public/resources?public_key=$encoded&limit=200"
+        if ($Path) { $uri += '&path=' + [Uri]::EscapeDataString($Path) }
+        try { $res = Invoke-RestMethod -Uri $uri -TimeoutSec 20 } catch { return @() }
+        if (-not $res) { return @() }
+        if ($res.type -eq 'file') {
+            if ($res.name -match $archivePat) {
+                return @([pscustomobject]@{
+                    PublicUrl = $PublicUrl
+                    ItemPath  = $Path
+                    name      = $res.name
+                    size      = $res.size
+                    modified  = $res.modified
+                })
+            }
+            return @()
+        }
+        if ($res.type -ne 'dir' -or -not $res._embedded -or -not $res._embedded.items) { return @() }
+        $found = @()
+        foreach ($item in @($res._embedded.items)) {
+            if ($item.type -eq 'file' -and $item.name -match $archivePat) {
+                $found += [pscustomobject]@{
+                    PublicUrl = $PublicUrl
+                    ItemPath  = $item.path
+                    name      = $item.name
+                    size      = $item.size
+                    modified  = $item.modified
+                }
+            }
+        }
+        if ($found.Count -gt 0 -or $Depth -ge $MaxDepth) { return $found }
+        $subdirs = @($res._embedded.items | Where-Object { $_.type -eq 'dir' -and $_.path } |
+            Sort-Object { if ($_.name -match $dirHintPat) { 0 } else { 1 } })
+        foreach ($sub in $subdirs) {
+            if ($state.Calls -ge $MaxDirCalls) { break }
+            $found += @(Search-YandexDir -Path $sub.path -Depth ($Depth + 1))
+            if ($found.Count -gt 0) { break }
+        }
+        return $found
+    }
+
+    $found = @(Search-YandexDir -Path '' -Depth 0)
+    if ($found.Count -eq 0) { return $null }
+    return ($found | Sort-Object {
+        if ($_.modified) { [DateTimeOffset]::Parse($_.modified) } else { [DateTimeOffset]::MinValue }
+    } -Descending | Select-Object -First 1)
+}
+
+function Find-McpArchiveInHtml {
+    param([string]$Html)
+    foreach ($candUrl in (Get-YandexDiskCandidates -Html $Html)) {
+        $hit = Resolve-McpArchiveFromYandexLink -PublicUrl $candUrl
+        if ($hit) { return $hit }
+    }
+    return $null
+}
+
+$now      = Get-Date
+$tzoffset = [int][Math]::Round(($now.ToUniversalTime() - $now).TotalMinutes)
+$meta     = $null
+
+# 1. Fast path: standalone /mcpserver page
+if ($pageid) {
+    $pageBody = @{
+        projectid = $projectid
+        token     = $token
+        tzoffset  = $tzoffset
+        pageurl   = 'https://vibecoding1c.ru/mcpserver'
+        pageid    = $pageid
+    } | ConvertTo-Json -Compress
+
+    $headers['Referer'] = 'https://vibecoding1c.ru/mcpserver'
+    $pageResp = $null
+    try {
+        $pageResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/getpage/' -Method Post `
+            -Body ([Text.Encoding]::UTF8.GetBytes($pageBody)) `
+            -ContentType 'application/json; charset=UTF-8' -Headers $headers -TimeoutSec 20
+    } catch { }
+
+    if ($pageResp -and $pageResp.code -eq 'unauthorized') {
+        throw "Tilda getpage unauthorized. Drop the cached credentials in memory.md and ask the user again."
+    }
+    if ($pageResp -and $pageResp.status -eq 'ok' -and $pageResp.data.html) {
+        $meta = Find-McpArchiveInHtml -Html $pageResp.data.html
+    }
+}
+
+# 2. Fallback on user_not_in_group (or missing archive on /mcpserver): discover buyer's accessible cabinet pages via /api/getprofile/
+$checkedGroups = @()
+if (-not $meta) {
+    $profileBody = @{
+        projectid = $projectid
+        token     = $token
+        tzoffset  = $tzoffset
+    } | ConvertTo-Json -Compress
+
+    $headers['Referer'] = 'https://vibecoding1c.ru/members/'
+    $profileResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/getprofile/' -Method Post `
+        -Body ([Text.Encoding]::UTF8.GetBytes($profileBody)) `
+        -ContentType 'application/json; charset=UTF-8' -Headers $headers
+
+    if ($profileResp.code -eq 'unauthorized') {
+        throw "Tilda getprofile unauthorized. Drop the cached credentials in memory.md and ask the user again."
+    }
+    if ($profileResp.status -ne 'ok' -or -not $profileResp.data) {
+        throw "Tilda getprofile failed: status=$($profileResp.status), code=$($profileResp.code). Fall back to step 1.1.f (browser path)."
+    }
+
+    $groupHintPat = '(?i)(?:mcp|\u043c\u0441\u0440|full\s*stack|\u0431\u0430\u043d\u0434\u043b|bundle|all\s*inclusive)'
+    $seenSlugs    = @{ 'mcpserver' = $true }
+    $pageQueue    = New-Object System.Collections.Generic.List[object]
+
+    function Add-CandidateSlug([string]$RawLink, [string]$Label) {
+        if ([string]::IsNullOrWhiteSpace($RawLink)) { return }
+        $s = $RawLink.Trim()
+        if ($s -match '(?i)^https?://(?:www\.)?vibecoding1c\.ru/(.*)$') { $s = $Matches[1] }
+        if ($s -match '(?i)^[a-z][a-z0-9+.-]*:|//|[\s"'']|[<>]|%(?:2f|5c)|(?:^|/)\.\.(?:/|$)') { return }
+        $s = $s.TrimStart('/')
+        if (-not $s) { return }
+        $key = $s.ToLowerInvariant()
+        if ($seenSlugs.ContainsKey($key)) { return }
+        $seenSlugs[$key] = $true
+        $prio = if (($Label -match $groupHintPat) -or ($s -match $groupHintPat)) { 0 } else { 1 }
+        [void]$pageQueue.Add([pscustomobject]@{ Slug = $s; Priority = $prio })
+    }
+
+    foreach ($g in @($profileResp.data.groups)) {
+        if (-not $g) { continue }
+        $gName = [string]$g.name
+        if ($gName) { $checkedGroups += $gName }
+        Add-CandidateSlug -RawLink ([string]$g.index) -Label $gName
+        foreach ($p in @($g.pages)) {
+            if ($p) { Add-CandidateSlug -RawLink ([string]$p.link) -Label ("$gName $($p.title)") }
+        }
+        foreach ($d in @($g.docs)) {
+            if ($d) { Add-CandidateSlug -RawLink ([string]$d.link) -Label ("$gName $($d.title)") }
+        }
+    }
+
+    foreach ($cand in ($pageQueue | Sort-Object Priority)) {
+        $candUrl = 'https://vibecoding1c.ru/' + $cand.Slug
+        try {
+            $candStub = Invoke-WebRequest -Uri $candUrl -UseBasicParsing -TimeoutSec 20
+        } catch { continue }
+        $candPageId = [regex]::Match($candStub.Content, 'data-tilda-page-id="(\d+)"').Groups[1].Value
+        if (-not $candPageId) { continue }
+
+        $candBody = @{
+            projectid = $projectid
+            token     = $token
+            tzoffset  = $tzoffset
+            pageurl   = $candUrl
+            pageid    = $candPageId
+        } | ConvertTo-Json -Compress
+
+        $headers['Referer'] = $candUrl
+        try {
+            $candResp = Invoke-RestMethod -Uri 'https://members.tildaapi.com/api/getpage/' -Method Post `
+                -Body ([Text.Encoding]::UTF8.GetBytes($candBody)) `
+                -ContentType 'application/json; charset=UTF-8' -Headers $headers -TimeoutSec 20
+        } catch { continue }
+
+        if ($candResp.code -eq 'unauthorized') {
+            throw "Tilda getpage unauthorized. Drop the cached credentials in memory.md and ask the user again."
+        }
+        if ($candResp.status -eq 'ok' -and $candResp.data.html) {
+            $meta = Find-McpArchiveInHtml -Html $candResp.data.html
+            if ($meta) { break }
+        }
+    }
+}
+
+$token = $null
+if (-not $meta) {
+    $groupsSummary = if ($checkedGroups.Count -gt 0) { ($checkedGroups | Select-Object -Unique) -join ', ' } else { 'none' }
+    throw "MCP distribution archive (MCP_Distr*.zip) was not found on /mcpserver or accessible cabinet groups ($groupsSummary). Verify the purchase email (purchase page: https://vibecoding1c.ru/mcp_server), fall back to step 1.1.f (browser), or provide a local archive/folder path (step 1.0)."
+}
+"File: {0} ({1:N0} bytes, modified {2})" -f $meta.name, $meta.size, $meta.modified
 ```
 
-##### Step 1.1.e — Download via the Yandex Disk Public API
+##### Step 1.1.e — Confirm and download via the Yandex Disk Public API
+
+If coming from Step 1.1.f (browser fallback) or a user-pasted Yandex Disk link rather than Step 1.1.d, run `$meta = Resolve-McpArchiveFromYandexLink -PublicUrl $publicUrl` first so that a non-MCP link (such as DSH/Pi or extra materials) is caught before download and a folder link resolves to `MCP_Distr*.zip` with `$meta.ItemPath`. If `$meta` is `$null`, the link does not contain `MCP_Distr*.zip` — stop and pick the «МСР серверы» / MCP button instead.
+
+Show `$meta.name`, `$meta.size`, and `$meta.modified` to the user **before** calling `Invoke-WebRequest` and ask for explicit confirmation — the archive can be several hundred MB on some releases. **Never print `$meta.PublicUrl` or `$directUrl`.**
 
 ```powershell
-$encoded = [Uri]::EscapeDataString($publicUrl)
+$encoded = [Uri]::EscapeDataString($meta.PublicUrl)
+$dlUri   = "https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=$encoded"
+if ($meta.ItemPath) { $dlUri += '&path=' + [Uri]::EscapeDataString($meta.ItemPath) }
 
-$meta = Invoke-RestMethod -Uri "https://cloud-api.yandex.net/v1/disk/public/resources?public_key=$encoded"
-"File: {0} ({1:N0} bytes, modified {2})" -f $meta.name, $meta.size, $meta.modified
-
-$resp      = Invoke-RestMethod -Uri "https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key=$encoded"
+$resp      = Invoke-RestMethod -Uri $dlUri -TimeoutSec 20
 $directUrl = $resp.href
-if (-not $directUrl) { throw "Yandex Disk API did not return a download href for $publicUrl" }
+if (-not $directUrl) { throw "Yandex Disk API did not return a download href." }
 
 $archive = Join-Path $env:TEMP $meta.name             # e.g. $env:TEMP\MCP_Distr.zip
+$ProgressPreference = 'SilentlyContinue'
 Invoke-WebRequest -Uri $directUrl -OutFile $archive -UseBasicParsing
 "Downloaded: {0} ({1:N0} bytes)" -f $archive, (Get-Item $archive).Length
 ```
 
-Show file name + size to the user **before** the `Invoke-WebRequest` call and ask for explicit confirmation — the archive can be several hundred MB on some releases.
-
 ##### Step 1.1.f — Fallback: browser-automation MCP
 
-When the headless flow above fails (captcha, login_blocked, Tilda API change, or no PowerShell support), drive a browser instead. Look up the browser-automation MCP server exposed in the current session (Cursor → `cursor-ide-browser`; Claude Code / Codex / OpenCode → `browser-use` / `playwright`-style MCP). All expose the same primitives: open a tab, navigate, snapshot the DOM, fill a form field, click. Map the actions below to whatever tool names your environment provides.
+When the headless flow above fails (captcha, `login_blocked`, Tilda API change, or no PowerShell support), drive a browser instead. Look up the browser-automation MCP server exposed in the current session (Cursor → `cursor-ide-browser`; Claude Code / Codex / OpenCode → `browser-use` / `playwright`-style MCP). All expose the same primitives: open a tab, navigate, snapshot the DOM, fill a form field, click. Map the actions below to whatever tool names your environment provides.
 
 ```text
 <tabs>(action="new", position="side")                                            → viewId
@@ -227,16 +460,22 @@ When the headless flow above fails (captcha, login_blocked, Tilda API change, or
 <fill>(ref="<email-ref>",    value="<tilda_login>",    viewId=<viewId>)
 <fill>(ref="<password-ref>", value="<tilda_password>", viewId=<viewId>)
 <click>(ref="<login-button-ref>", viewId=<viewId>)
-<snapshot>(viewId=<viewId>)                                                       # after redirect
-<click>(ref="<download-link-ref>", viewId=<viewId>)                               # opens a YD tab; the YD tab URL is the public link
-<tabs>(action="list")                                                             # find the disk.yandex.* tab; take its URL
+<snapshot>(viewId=<viewId>)                                                       # inspect page after redirect
+# If redirected to /members/ (buyer has a bundle/tariff group instead of standalone /mcpserver):
+#   do NOT click the top "Скачать MCP" button again (it redirects bundle buyers back to /members/).
+#   Instead open the purchased bundle/tariff group card in the groups list below (or profile menu -> "Группы"),
+#   e.g. "VibeCoder Pro-Full Stack", the MCP + Harness bundle, or "All inclusive".
+# On a bundle page with multiple Yandex Disk buttons ("МСР серверы", "Скачать Pi и DSH для 1С", "Доп. материалы"):
+#   click specifically the "МСР серверы" / MCP button (never blindly take the first Yandex Disk link).
+<click>(ref="<mcp-download-button-ref>", viewId=<viewId>)                         # opens a YD tab; the YD tab URL is the public link
+<tabs>(action="list")                                                             # find the disk.yandex.* / yadi.sk tab; take its URL
 <tabs>(action="close", index=<yd-tab-index>)
-<tabs>(action="close", index=<mcpserver-tab-index>)
+<tabs>(action="close", index=<cabinet-tab-index>)
 ```
 
-**Do not** click "Скачать" inside the Yandex Disk page — depending on browser policy this triggers a system "Save As" dialog that an MCP agent cannot dismiss. We only need the URL of the YD tab; with it, jump back to step 1.1.e for the actual download.
+**Do not** click "Скачать" inside the Yandex Disk page — depending on browser policy this triggers a system "Save As" dialog that an MCP agent cannot dismiss. We only need the URL of the YD tab; with it, jump back to Step 1.1.e (which verifies `MCP_Distr*.zip` via the Yandex Disk Public API before downloading). Never print the captured Yandex Disk URL in chat or save it to files.
 
-If no browser-automation MCP is available either, ask the user to open `https://vibecoding1c.ru/mcpserver` manually (`Start-Process` it), copy the URL of the Yandex Disk tab that opens after clicking "Скачать", paste it back, then continue with step 1.1.e.
+If no browser-automation MCP is available either, ask the user to open `https://vibecoding1c.ru/members/` manually (`Start-Process` it), open `/mcpserver` (standalone) or their purchased bundle/tariff group → button «МСР серверы», and **either** download `MCP_Distr.zip` manually and pass the local file/folder path (Step 1.0) **or** paste the Yandex Disk link for this run only (continue with Step 1.1.e).
 
 ##### Step 1.1.g — Save credentials to `memory.md` (consent-only)
 
@@ -245,7 +484,7 @@ Add the credentials entry **only** if the user explicitly agreed in step 1.1.a. 
 ```markdown
 ## YYYY-MM-DD — MCP Distribution — vibecoding1c.ru credentials
 
-- **Scope:** `/installmcp`, `/updatemcp` and `/installdsh` slash commands. Used by the headless Tilda Members API flow (`POST /api/login/` → `POST /api/getpage/`) and, on fallback, by any browser-automation MCP (e.g. `cursor-ide-browser` in Cursor).
+- **Scope:** `/installmcp`, `/updatemcp` and `/installdsh` slash commands. Used by the headless Tilda Members API flow (`POST /api/login/` → `POST /api/getpage/` / `POST /api/getprofile/`) and, on fallback, by any browser-automation MCP (e.g. `cursor-ide-browser` in Cursor).
 - **Rule:** authenticate to `https://vibecoding1c.ru/` with `tilda_login=<email>` and `tilda_password=<password>`. Both flows need fresh credentials on every run (no long-lived session is cached here on purpose — the token is re-issued each time).
 - **Why:** the user explicitly authorized storing these credentials in `memory.md` on `<YYYY-MM-DD>`, noting the access scope is limited to fetching a public MCP distribution link.
 - **Source:** user during `/installmcp`.
@@ -255,13 +494,13 @@ Add the credentials entry **only** if the user explicitly agreed in step 1.1.a. 
 
 ```powershell
 $target  = '<TARGET_DIR>'                              # e.g. C:\Work\MCP_Distr
-$archive = '<PATH_TO_DOWNLOADED_ZIP>'                  # the file from step 1.1.e, e.g. $env:TEMP\MCP_Distr.zip
+$archive = '<PATH_TO_DOWNLOADED_ZIP>'                  # from step 1.1.e (e.g. $env:TEMP\MCP_Distr.zip) or a local archive from step 1.0
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Expand-Archive -LiteralPath $archive -DestinationPath $target -Force
 Get-ChildItem -LiteralPath $target -Force | Select-Object Mode, Name, Length | Format-Table -AutoSize
 ```
 
-Verify that `<TARGET>\INSTALL.md`, `<TARGET>\config.env`, `<TARGET>\servers\` and `<TARGET>\Graph_metadata_search\` exist. The unpacked tree may also contain a nested `MCP_1C_Distr.zip` artifact alongside `INSTALL.md` — leave it as is, it is part of the published bundle and `INSTALL.md` does not require unpacking it. If the required files are missing, stop and ask the user to recheck the source. Optionally remove the downloaded archive: `Remove-Item $archive`.
+Verify that `<TARGET>\INSTALL.md`, `<TARGET>\config.env`, `<TARGET>\servers\` and `<TARGET>\Graph_metadata_search\` exist. If all four sit inside a single top-level subfolder of `<TARGET>` (for example `<TARGET>\MCP_Distr\INSTALL.md`), use that subfolder as `<TARGET>` (or move its contents up). The unpacked tree may also contain a nested `MCP_1C_Distr.zip` artifact alongside `INSTALL.md` — leave it as is, it is part of the published bundle and `INSTALL.md` does not require unpacking it. If the required files are missing, stop and ask the user to recheck the source. Optionally remove the temporary archive downloaded in Step 1.1.e (`Remove-Item $archive`); never delete a local archive supplied by the user in Step 1.0.
 
 ### 2. Read the bundled instructions
 
@@ -449,7 +688,7 @@ After the client restart, run `/checkmcp`. All installed servers should reach **
 
 Short user summary:
 
-- download flow used (headless API / browser fallback / manual) and target unpack directory;
+- distribution source used (headless API / browser fallback / manual / local archive or unpacked folder) and target unpack directory;
 - archive file name + size after download;
 - `INSTALL.md` version / date (if shown in the file);
 - the image variant written to `config.env` and the effective tag of each server (SyntaxCheckServer without `light`);
@@ -462,6 +701,7 @@ Short user summary:
 
 - The command **does not invent** installation steps that are not in `<TARGET>\INSTALL.md` and `<TARGET>\servers\*.md`. If the bundled instruction lacks something, ask the user instead of filling gaps from memory.
 - The command **does not echo or persist license keys / API tokens** in chat, in the repo, or in any committed file. Keys live only in `<TARGET>\config.env` and in container environment variables.
+- The command **does not hardcode, print, or save private cabinet page URLs, Yandex Disk public links, or signed download `href`s** in rules, memory, project files, or chat — show only the archive file name, size, and modification date.
 - The command **may** store Tilda member-area credentials (`tilda_login`, `tilda_password`) in `memory.md`, but **only** after explicit user consent on the run that introduced them (canon for the credentials policy — `/updatemcp` points here). Treat the credentials as low-sensitivity per the user's own statement — scope is access to a public distribution link, not payment / billing. Credentials are re-used by every `/installmcp` / `/updatemcp` run (the Tilda session token is short-lived and obtained fresh each time, not cached).
 - The command **does not run** `docker run` / `docker compose up` / `docker pull` without explicit user confirmation; images may be several GB.
 - The command **never installs a `*-beta` tag**: those tags are no longer published.

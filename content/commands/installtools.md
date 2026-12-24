@@ -66,7 +66,7 @@ If the 1C MCP bundle is not clearly installed and at least one of its providers 
 
 > Have you purchased the 1C MCP server bundle, and should I install it now with `/installmcp`?
 
-If the user has not purchased it, provide the product page `https://vibecoding1c.ru/mcp_server` (download after login is `https://vibecoding1c.ru/mcpserver`) and continue with the optional tools. Do not ask for Tilda credentials unless the user selected the MCP bundle.
+If the user has not purchased it, provide the product page `https://vibecoding1c.ru/mcp_server` (download after login is in the personal cabinet `https://vibecoding1c.ru/members/` — `/mcpserver` for standalone MCP or the purchased bundle/tariff group) and continue with the optional tools. Do not ask for Tilda credentials unless the user selected the MCP bundle.
 
 DSH gets no purchase question of its own. Its menu row carries the purchase page, and a user who has already bought it says so by selecting the row. If DSH is not detected and the cabinet login is stored, mark the row «вход в личный кабинет задан — установлю сразу».
 

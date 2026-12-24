@@ -5,7 +5,7 @@ userOnly: true
 
 # /updatemcp — update MCP servers from a fresh vibecoding1c.ru distribution
 
-This command updates already installed 1C MCP servers. It re-downloads the latest distribution from `https://vibecoding1c.ru/mcpserver` (download flow — `/installmcp` → *1.1. Distribution download flow*), unpacks the new archive into a **staging** directory, merges new license keys into the existing `config.env`, pulls fresh Docker images, and recreates the running containers. Reindexing is preserved by reusing existing volumes whenever possible.
+This command updates already installed 1C MCP servers. It re-downloads the latest distribution from the buyer's `https://vibecoding1c.ru/` personal cabinet (`/mcpserver` or any purchased bundle/tariff group containing `MCP_Distr.zip`, per `/installmcp` → *1.1. Distribution download flow*) — or uses a local archive/unpacked folder provided by the user — unpacks the new archive into a **staging** directory, merges new license keys into the existing `config.env`, pulls fresh Docker images, and recreates the running containers. Reindexing is preserved by reusing existing volumes whenever possible.
 
 Use `/installmcp` for the very first installation (no existing containers, fresh `config.env`). Use `/checkmcp` to inspect the current state at any point.
 
@@ -31,7 +31,15 @@ Read `<EXISTING>\config.env` into memory (parsed key=value); these are the **cur
 
 ### 2. Download the fresh distribution
 
-Download and unpack — `/installmcp` → *1.1. Distribution download flow* (`content/commands/installmcp.md`): Tilda credentials from `memory.md` or asked once (storage only with consent — the policy is owned there), stub → `POST /api/login/` → `POST /api/getpage/` → Yandex Disk public link → Yandex Disk Public API → `Invoke-WebRequest`, with the browser-automation / manual fallback. Run it with two update-specific differences:
+Download and unpack — `/installmcp` → *1.1. Distribution download flow* (`content/commands/installmcp.md`): Tilda credentials from `memory.md` or asked once (storage only with consent — the policy is owned there), stub → `POST /api/login/` → `POST /api/getpage/` on `/mcpserver` with `POST /api/getprofile/` multi-group discovery on `user_not_in_group` → Yandex Disk `MCP_Distr*.zip` verification → download, with the browser-automation / manual fallback. Run it with these update-specific rules:
+
+#### 2.0. Local archive or unpacked folder provided by the user
+
+When the user supplies a path to a manually downloaded archive or an already unpacked new distribution folder, skip Tilda login and download (`1.1.a`–`1.1.g`) and the Yandex Disk metadata check (`2.1`):
+
+- **Local `.zip` archive:** verify the file exists and is readable (optionally compare its modification date with `<EXISTING>\INSTALL.md`), unpack it into `$staging` per Step 2.2 (never over `<EXISTING>\config.env`), leave the user's archive untouched, and continue with Step 3.
+- **Already unpacked new distribution folder (distinct from `<EXISTING>`):** verify it contains `INSTALL.md`, `config.env`, `servers/` and `Graph_metadata_search/` (if all four sit inside a single top-level subfolder, confirm and use that subfolder). Skip Step 2.2 unpack and use that folder directly as `$staging` in read-only mode — never overwrite `<EXISTING>\config.env` directly and never delete the user-supplied folder after Step 3. Continue with Step 3.
+- **Path points to `<EXISTING>` itself:** tell the user that `<EXISTING>` is already the installed directory; a fresh `.zip` or a separate unpacked folder is needed to refresh `LICENSE_KEY_*` and instructions (or proceed directly to Steps 4–6 if the user only wants `docker pull` under existing keys).
 
 #### 2.1. Change check before the download
 
@@ -52,7 +60,7 @@ Expand-Archive -LiteralPath $archive -DestinationPath $staging -Force
 Get-ChildItem -LiteralPath $staging -Force | Select-Object Mode, Name, Length | Format-Table -AutoSize
 ```
 
-Verify that `$staging\INSTALL.md`, `$staging\config.env`, `$staging\servers\` and `$staging\Graph_metadata_search\` exist. If not — the archive layout changed; stop and ask the user to recheck the source.
+Verify that `$staging\INSTALL.md`, `$staging\config.env`, `$staging\servers\` and `$staging\Graph_metadata_search\` exist (if all four sit inside a single top-level subfolder of `$staging`, point `$staging` at that subfolder). If not — the archive layout changed; stop and ask the user to recheck the source.
 
 ### 3. Merge `config.env` (keys-only update, do not lose user data)
 
@@ -77,7 +85,7 @@ Before replacing supporting files, save the current Compose file and its deploym
 
 Reapply supported deployment settings/overrides to the refreshed Compose configuration and inspect its effective publications before recreation. Do not accidentally keep both default and custom port publications or copy staging's localhost/default ports over the existing mapping.
 
-After all files are in place, the staging directory can be deleted (or kept as a backup for one cycle, user choice).
+After all files are in place, a temporary staging directory created in Step 2.2 can be deleted (or kept as a backup for one cycle, user choice); never delete a local folder or archive supplied by the user in Step 2.0.
 
 ### 4. Capture pre-update state
 
@@ -205,7 +213,7 @@ If the update broke the working state:
 
 Short user summary:
 
-- download flow used (headless API / browser fallback / manual), staging directory, and final unpack directory;
+- distribution source used (headless API / browser fallback / manual / local archive or unpacked folder), staging directory, and final unpack directory;
 - archive file name + size after download;
 - new `INSTALL.md` version / date (if shown in the file);
 - which `LICENSE_KEY_*` changed (by name only, never the value);
