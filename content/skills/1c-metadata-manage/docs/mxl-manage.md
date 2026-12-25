@@ -229,7 +229,7 @@ Additional flags:
 ... -Offset 150            # pagination: skip first 150 lines
 ```
 
-The header line also prints the support state of the layout's owner.
+The header line also prints the support state of the layout's owner for Designer exports; for EDT `Template.mxlx` it prints `Поддержка: не определена (EDT)` because EDT stores support data in `src/Configuration/ParentConfigurations.bin` rather than `Ext/ParentConfigurations.bin`.
 
 ### Reading the Output
 

@@ -65,8 +65,8 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
   $json = $response.Content | ConvertFrom-Json
   $json | ConvertTo-Json -Depth 3
   ```
-- **JSON arrays in PS 5.1 vs PS 7:** PS 7 unrolls a JSON array element-by-element into the pipeline while PS 5.1 emits the array as one object. In PS 7 (or cross-version code after checking `(Get-Command ConvertFrom-Json).Parameters.ContainsKey('NoEnumerate')`), pass `-NoEnumerate` to keep arrays intact before counting or iterating.
-- **`.Count` and single-item results:** in PS 5.1, `([PSCustomObject]@{}).Count` is `$null` (and throws under `Set-StrictMode`). Wrap command results in `@(...)` before reading `.Count` or indexing.
+- **JSON arrays in PS 5.1 vs PS 7:** PS 7 unrolls a JSON array element-by-element into the pipeline while PS 5.1 emits the array as one object. Assign `ConvertFrom-Json` output to a variable first (`$items = $raw | ConvertFrom-Json`; in PS 7 pass `-NoEnumerate` on assignment — or check `(Get-Command ConvertFrom-Json).Parameters.ContainsKey('NoEnumerate')`), then check `$null -ne $items` and use `@($items).Count` or `foreach ($x in @($items))`. Never wrap the pipeline directly (`@($raw | ConvertFrom-Json).Count` returns `1` for both `[]` and `[1,2,3]` in PS 5.1, and in PS 7 with `-NoEnumerate`), and do not pipe `-NoEnumerate` directly into `ForEach-Object` (it passes the whole array as one item).
+- **`.Count` on single objects:** in PS 5.1, `([PSCustomObject]@{}).Count` is `$null` (and throws under `Set-StrictMode`). After assigning a cmdlet/JSON result to a variable (and checking `$null -ne $var`), wrap the variable in `@($var)` before reading `.Count` or indexing.
 - **Put `$null` on the left (`$null -eq $value`, `$null -ne $value`):** when `$value` is a collection, `$value -eq $null` acts as an array filter (returning null elements instead of `[bool]`), silently breaking `if` guards.
 
 ### 8. Process Checking
@@ -117,7 +117,7 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
 |-------|-------|-----|
 | `&& is not recognized` / `??` / `Join-Path` extra arg / `-AsHashtable` | PowerShell 7 syntax on Windows PowerShell 5.1 | Check `$PSVersionTable.PSVersion`; use `;` + `$LASTEXITCODE`, two-arg `Join-Path`, PS 5.1 cmdlets |
 | `if ($value -eq $null)` takes wrong branch on array | `-eq` filters collections when `$null` is on the right | Always put `$null` on the left: `$null -eq $value` |
-| `.Count` is `$null` / strict-mode error or JSON array flattens | PS 5.1 `[PSCustomObject]` has no `.Count`; PS 7 `ConvertFrom-Json` unrolls arrays | Wrap in `@(...)` before `.Count`; pass `-NoEnumerate` on PS 7 |
+| `.Count` is `$null`, `1` for multi-item JSON array, or strict-mode error | PS 5.1 `[PSCustomObject]` has no `.Count` and `ConvertFrom-Json` emits arrays as one object (`@(... \| ConvertFrom-Json).Count` is `1`); PS 7 unrolls arrays | Assign `$items = $raw \| ConvertFrom-Json` (with `-NoEnumerate` on PS 7), check `$null -ne $items`, then use `@($items).Count` / `foreach` |
 | Function returns unexpected integers/objects alongside result | Uncaptured return values (`ArrayList.Add`, `New-Item`) pollute success stream | Discard with `$null = ...` |
 | `try { Cmdlet } catch {}` never catches error | Cmdlet emits non-terminating error under default `Continue` | Pass `-ErrorAction Stop` (or set `$ErrorActionPreference = 'Stop'`) and read `$_` in `catch` |
 | `Write-Warning "a {0}" -f $x` parameter binding error | `-f` parsed as cmdlet parameter | Wrap formatted expression in parentheses: `Write-Warning ("a {0}" -f $x)` |

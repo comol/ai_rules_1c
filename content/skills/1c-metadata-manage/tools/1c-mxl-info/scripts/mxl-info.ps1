@@ -508,8 +508,12 @@ function Get-SupportStatusForPath([string]$targetPath) {
 $lines = @()
 
 $lines += "=== $templateName ==="
-$support = Get-SupportStatusForPath $TemplatePath
-if ($null -ne $support) { $lines += "Поддержка: $support" }
+if ([System.IO.Path]::GetExtension($resolvedPath) -ieq ".mxlx") {
+	$lines += "Поддержка: не определена (EDT)"
+} else {
+	$support = Get-SupportStatusForPath $TemplatePath
+	if ($null -ne $support) { $lines += "Поддержка: $support" }
+}
 $lines += "  Rows: $docHeight, Columns: $defaultColCount"
 
 if ($columnSets.Count -eq 0) {

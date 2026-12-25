@@ -805,6 +805,7 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 `mxl-info.ps1` (v1.9):
 - Resolves a template directory passed to `-TemplatePath` (`Ext/Template.xml`, else `Template.mxlx`) and falls back to `Template.mxlx` for `-ProcessorName`/`-TemplateName`; uses `-LiteralPath`.
 - Derives the template name from the parent of `Ext` for Designer `Ext/Template.xml`, and from the direct parent directory for EDT `Template.mxlx` (previously printed `Templates` on EDT paths).
+- Prints `Поддержка: не определена (EDT)` for `.mxlx` at the call site instead of calling `Get-SupportStatusForPath` (which inspects only Designer `Ext/ParentConfigurations.bin` and misreported EDT templates as unsupported).
 - Adds optional `-Area` (alias `-AreaName`) to filter `Named areas`, `Parameters by area`, `Text content`, and JSON `areas[]` to a single named area or named drawing (exit `1` listing available names when missing; forwarded in paging commands without modifying `Format-PagingCommand`).
 
 ### Upstream sync 2026-12-24 (5688a4f)

@@ -3752,6 +3752,8 @@ Register-Case 'mxl-info: EDT Template.mxlx name, directory resolution, and -Area
     $rFile = Invoke-Tool $mxlInfo @('-TemplatePath', $mxlx) $Work
     Assert-Equal 0 $rFile.ExitCode "mxl-info on .mxlx failed: $($rFile.StdOut) $($rFile.StdErr)"
     Assert-True ($rFile.StdOut.Contains('=== PrintForm ===')) "expected EDT template name PrintForm: $($rFile.StdOut)"
+    Assert-True ($rFile.StdOut.Contains('Поддержка: не определена (EDT)')) "expected EDT support status: $($rFile.StdOut)"
+    Assert-True (-not $rFile.StdOut.Contains('не на поддержке')) "EDT template must not report Designer support status: $($rFile.StdOut)"
 
     $rDir = Invoke-Tool $mxlInfo @('-TemplatePath', $tplDir, '-Area', 'Line', '-Format', 'json') $Work
     Assert-Equal 0 $rDir.ExitCode "mxl-info on EDT dir with -Area failed: $($rDir.StdOut) $($rDir.StdErr)"
