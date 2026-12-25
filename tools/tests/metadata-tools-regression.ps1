@@ -3724,6 +3724,83 @@ Register-Case 'meta-rename: updates CommonModule handlers/calls, Configuration.x
     Assert-True (Test-Path -LiteralPath (Join-Path $supDump 'Catalogs\Locked.xml')) 'refused rename moved locked file'
 }
 
+Register-Case 'mxl-info: EDT Template.mxlx name, directory resolution, and -Area filter' {
+    param($Work)
+    $mxlInfo = Join-Path $ToolsDir '1c-mxl-info\scripts\mxl-info.ps1'
+    $tplDir = Join-Path $Work 'src\Catalogs\Orders\Templates\PrintForm'
+    New-Item -ItemType Directory -Path $tplDir -Force | Out-Null
+    $mxlx = Join-Path $tplDir 'Template.mxlx'
+    $xml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<columns><size>2</size></columns>
+	<rowsItem><index>0</index><row><c><c><parameter>TitleParam</parameter></c></c></row></rowsItem>
+	<rowsItem><index>1</index><row><c><c><parameter>RowParam</parameter></c></c></row></rowsItem>
+	<height>2</height>
+	<namedItem xsi:type="NamedItemCells">
+		<name>Header</name>
+		<area><type>Rows</type><beginRow>0</beginRow><endRow>0</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area>
+	</namedItem>
+	<namedItem xsi:type="NamedItemCells">
+		<name>Line</name>
+		<area><type>Rows</type><beginRow>1</beginRow><endRow>1</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area>
+	</namedItem>
+</document>
+'@
+    [System.IO.File]::WriteAllText($mxlx, $xml, (New-Object System.Text.UTF8Encoding($false)))
+
+    $rFile = Invoke-Tool $mxlInfo @('-TemplatePath', $mxlx) $Work
+    Assert-Equal 0 $rFile.ExitCode "mxl-info on .mxlx failed: $($rFile.StdOut) $($rFile.StdErr)"
+    Assert-True ($rFile.StdOut.Contains('=== PrintForm ===')) "expected EDT template name PrintForm: $($rFile.StdOut)"
+
+    $rDir = Invoke-Tool $mxlInfo @('-TemplatePath', $tplDir, '-Area', 'Line', '-Format', 'json') $Work
+    Assert-Equal 0 $rDir.ExitCode "mxl-info on EDT dir with -Area failed: $($rDir.StdOut) $($rDir.StdErr)"
+    $parsed = $rDir.StdOut | ConvertFrom-Json
+    Assert-Equal 'PrintForm' $parsed.name 'JSON name from EDT dir'
+    Assert-Equal 1 @($parsed.areas).Count 'filtered JSON area count'
+    Assert-Equal 'Line' @($parsed.areas)[0].name 'filtered JSON area name'
+    Assert-Equal 'RowParam' @($parsed.areas)[0].params[0] 'filtered JSON area param'
+
+    $rMiss = Invoke-Tool $mxlInfo @('-TemplatePath', $mxlx, '-Area', 'MissingArea') $Work
+    Assert-Equal 1 $rMiss.ExitCode 'missing -Area must exit 1'
+    Assert-True (($rMiss.StdErr + $rMiss.StdOut) -match 'MissingArea' -and ($rMiss.StdErr + $rMiss.StdOut) -match 'Header') "missing area error should list available areas: $($rMiss.StdErr)"
+}
+
+Register-Case 'cfe-patch-method: refuses unborrowed object/form without writing orphan bsl, succeeds when borrowed' {
+    param($Work)
+    $cfePatch = Join-Path $ToolsDir '1c-cfe-manage\scripts\cfe-patch-method.ps1'
+    $cfgDir = Join-Path $Work 'cf'
+    $extDir = Join-Path $Work 'cfe'
+    New-Item -ItemType Directory -Path (Join-Path $cfgDir 'CommonModules\DemoMod\Ext') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $cfgDir 'Catalogs\Goods\Forms\ItemForm\Ext\Form') -Force | Out-Null
+    New-Item -ItemType Directory -Path $extDir -Force | Out-Null
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    [System.IO.File]::WriteAllText((Join-Path $cfgDir 'Configuration.xml'), '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"><Configuration><Properties><Name>BaseCfg</Name></Properties></Configuration></MetaDataObject>', $utf8Bom)
+    [System.IO.File]::WriteAllText((Join-Path $extDir 'Configuration.xml'), '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"><Configuration><Properties><Name>Ext1</Name><NamePrefix>Ext1_</NamePrefix></Properties></Configuration></MetaDataObject>', $utf8Bom)
+    $srcMod = "&НаСервере`r`nПроцедура ТестПроцедура() Экспорт`r`n`tСообщить(""ok"");`r`nКонецПроцедуры`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $cfgDir 'CommonModules\DemoMod\Ext\Module.bsl'), $srcMod, $utf8Bom)
+    [System.IO.File]::WriteAllText((Join-Path $cfgDir 'Catalogs\Goods\Forms\ItemForm\Ext\Form\Module.bsl'), $srcMod, $utf8Bom)
+
+    # Unborrowed common module -> must exit 1 and create no orphan Module.bsl
+    $rUnb = Invoke-Tool $cfePatch @('-ExtensionPath', $extDir, '-ConfigPath', $cfgDir, '-ModulePath', 'CommonModule.DemoMod', '-MethodName', 'ТестПроцедура', '-InterceptorType', 'After') $Work
+    Assert-Equal 1 $rUnb.ExitCode "unborrowed object must fail: $($rUnb.StdOut) $($rUnb.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $extDir 'CommonModules\DemoMod\Ext\Module.bsl'))) 'orphan Module.bsl created for unborrowed object'
+
+    # Borrowed catalog without borrowed form -> must exit 1 and create no orphan form Module.bsl
+    New-Item -ItemType Directory -Path (Join-Path $extDir 'Catalogs') -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $extDir 'Catalogs\Goods.xml'), '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"><Catalog><Properties><Name>Goods</Name></Properties></Catalog></MetaDataObject>', $utf8Bom)
+    $rUnbForm = Invoke-Tool $cfePatch @('-ExtensionPath', $extDir, '-ConfigPath', $cfgDir, '-ModulePath', 'Catalog.Goods.Form.ItemForm', '-MethodName', 'ТестПроцедура', '-InterceptorType', 'After') $Work
+    Assert-Equal 1 $rUnbForm.ExitCode "unborrowed form must fail: $($rUnbForm.StdOut) $($rUnbForm.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $extDir 'Catalogs\Goods\Forms\ItemForm\Ext\Form\Module.bsl'))) 'orphan form Module.bsl created for unborrowed form'
+
+    # Borrowed common module -> must succeed
+    New-Item -ItemType Directory -Path (Join-Path $extDir 'CommonModules') -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $extDir 'CommonModules\DemoMod.xml'), '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses"><CommonModule><Properties><Name>DemoMod</Name></Properties></CommonModule></MetaDataObject>', $utf8Bom)
+    $rOk = Invoke-Tool $cfePatch @('-ExtensionPath', $extDir, '-ConfigPath', $cfgDir, '-ModulePath', 'CommonModule.DemoMod', '-MethodName', 'ТестПроцедура', '-InterceptorType', 'After') $Work
+    Assert-Equal 0 $rOk.ExitCode "borrowed object patch failed: $($rOk.StdOut) $($rOk.StdErr)"
+    Assert-True (Test-Path -LiteralPath (Join-Path $extDir 'CommonModules\DemoMod\Ext\Module.bsl')) 'expected generated Module.bsl'
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-regr-" + [guid]::NewGuid().ToString('N').Substring(0, 8))

@@ -96,6 +96,11 @@ The PowerShell scripts under `tools/1c-cf-manage/scripts/` were refreshed from [
 
 ## cfe-manage.md
 
+### Local fix `2026-12-25` — guard against orphan interceptor modules and document base-config audit chain
+
+- `cfe-patch-method.ps1` (v2.17): before creating or editing a module in generation mode, checks that the target object descriptor (`<TypeDir>/<Name>.xml`) and, for form modules, the form descriptor (`Forms/<Form>.xml`) exist in the extension; refuses with exit `1` and a `cfe-borrow.ps1` hint instead of writing an orphan `.bsl`.
+- `docs/cfe-manage.md` §3: documented the read-only audit combination against a base configuration (`cfe-diff` + `cfe-borrow -Check -ConfigPath` + `cfe-patch-method -Check -ConfigPath` + `cfe-validate -ConfigPath`).
+
 ### Upstream sync 2026-12-16 (5d65818)
 
 [`84ea5e1...5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/84ea5e14e9dc...5d658188f1e9): `cfe-borrow` v1.69 → **v1.70**, `cfe-validate` v1.41 → **v1.43** (merge bases `168f10a` and `8b65398`; upstream did not touch either file in between).
@@ -794,6 +799,13 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 - Returns exit code 1 when the object is not found (was silently 0).
 
 ## mxl-manage.md
+
+### Local fix `2026-12-25` — EDT `Template.mxlx`, template directory resolution, and `-Area` filter in `mxl-info`
+
+`mxl-info.ps1` (v1.9):
+- Resolves a template directory passed to `-TemplatePath` (`Ext/Template.xml`, else `Template.mxlx`) and falls back to `Template.mxlx` for `-ProcessorName`/`-TemplateName`; uses `-LiteralPath`.
+- Derives the template name from the parent of `Ext` for Designer `Ext/Template.xml`, and from the direct parent directory for EDT `Template.mxlx` (previously printed `Templates` on EDT paths).
+- Adds optional `-Area` (alias `-AreaName`) to filter `Named areas`, `Parameters by area`, `Text content`, and JSON `areas[]` to a single named area or named drawing (exit `1` listing available names when missing; forwarded in paging commands without modifying `Format-PagingCommand`).
 
 ### Upstream sync 2026-12-24 (5688a4f)
 

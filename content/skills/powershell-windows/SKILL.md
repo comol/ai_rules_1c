@@ -9,7 +9,9 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
 
 ### 1. Command Separation and Version Differences (PS 5.1 vs PS 7)
 - Check `$PSVersionTable.PSVersion` before relying on PowerShell 7 syntax: `powershell.exe` is Windows PowerShell 5.1, `pwsh` is PowerShell 7+.
-- PowerShell 7-only features that fail in Windows PowerShell 5.1: `&&`, `||`, `??`, `?:`, `-Encoding utf8NoBOM`, `ConvertFrom-Json -AsHashtable`, and 3+ argument `Join-Path "a" "b" "c"` (nest two-argument `Join-Path` calls in PS 5.1).
+- PowerShell 7-only features that fail in Windows PowerShell 5.1: `&&`, `||`, `??`, `??=`, `?.`, `?:`, `-Encoding utf8NoBOM`, `ConvertFrom-Json -AsHashtable`, `Test-Json`, `Get-Content -AsByteStream` (use `-Encoding Byte` in 5.1), `ForEach-Object -Parallel`, `$IsWindows`/`$IsLinux`/`$IsMacOS` (absent in 5.1 — `if ($IsWindows)` evaluates false there), and 3+ argument `Join-Path "a" "b" "c"` (nest two-argument `Join-Path` calls in PS 5.1).
+- Windows PowerShell 5.1-only commands removed in PowerShell 7: use `Get-CimInstance` instead of `Get-WmiObject`, and `Get-WinEvent` instead of `Get-EventLog`.
+- Cross-version behavior differences that raise no parse error: `Group-Object` sorts groups by name in PS 7 but keeps first-seen order in PS 5.1 (sort explicitly); `[IO.Compression.ZipFile]::CreateFromDirectory()` writes `\` entry separators in PS 5.1 vs `/` in PS 7 (breaks Linux/macOS extraction — add entries with `/` when cross-platform); check version-gated cmdlet parameters via `(Get-Command <Name>).Parameters.ContainsKey('<Param>')`.
 - For independent commands use `;`: `Set-Location -LiteralPath "path"; Get-ChildItem`.
 - For dependent native commands preserve short-circuit semantics explicitly:
   ```powershell
@@ -19,6 +21,7 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
 
 ### 2. Paths, Quoting, Brackets and `-LiteralPath`
 - **Always quote paths** containing spaces, Cyrillic, or parentheses (`( )`).
+- **Build script-relative paths from `$PSScriptRoot`**, not the current working directory (`Set-Location` does not update .NET's process directory, so relative paths break `[IO.File]::*` and scripts launched from another folder).
 - **Always use `-LiteralPath`** (`Test-Path`, `Get-ChildItem`, `Get-Content`, `Set-Content`, `Push-Location`, `Set-Location`, `Copy-Item`, `Remove-Item`) whenever an exact local path may contain square brackets `[ ]`. Under `-Path`, PowerShell treats `[ ]` as a wildcard character class and silently misses the file (`Test-Path` returns `False`, `Get-ChildItem` returns 0 items, `Push-Location` fails, and `Get-Content -Encoding UTF8` can fail to bind dynamic `-Encoding`):
   ```powershell
   Set-Location -LiteralPath "D:\Проекты 1С\Проект (тест) [архив]"
@@ -45,6 +48,8 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
   ```powershell
   Invoke-WebRequest -Uri "http://localhost:9090/status" -UseBasicParsing
   ```
+- **Reading 4xx/5xx replies across PS 5.1 and PS 7:** PS 5.1 lacks `-SkipHttpErrorCheck` and throws `[Net.WebException]` on 4xx/5xx; read `[int]$_.Exception.Response.StatusCode` (compare status codes as `[int]`, because `[Net.HttpStatusCode]` in PS 5.1 has no `429`), and rewind the response stream (`if ($stream.CanSeek) { $stream.Position = 0 }`) before reading the error body.
+- **TLS on PS 5.1:** when `[Net.ServicePointManager]::SecurityProtocol` is `SystemDefault`, leave it unchanged — doing `-bor [Net.SecurityProtocolType]::Tls12` on `SystemDefault` disables OS-negotiated TLS 1.3 and pins the session to TLS 1.2 only.
 
 ### 6. Waiting/Delays
 - **Wrong**: `timeout 10`
@@ -53,13 +58,16 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
   Start-Sleep -Seconds 10
   ```
 
-### 7. JSON Handling
+### 7. JSON Handling and Collections
 - JSON parsing:
   ```powershell
   $response = Invoke-WebRequest -Uri "http://localhost:9090/status" -UseBasicParsing
   $json = $response.Content | ConvertFrom-Json
   $json | ConvertTo-Json -Depth 3
   ```
+- **JSON arrays in PS 5.1 vs PS 7:** PS 7 unrolls a JSON array element-by-element into the pipeline while PS 5.1 emits the array as one object. In PS 7 (or cross-version code after checking `(Get-Command ConvertFrom-Json).Parameters.ContainsKey('NoEnumerate')`), pass `-NoEnumerate` to keep arrays intact before counting or iterating.
+- **`.Count` and single-item results:** in PS 5.1, `([PSCustomObject]@{}).Count` is `$null` (and throws under `Set-StrictMode`). Wrap command results in `@(...)` before reading `.Count` or indexing.
+- **Put `$null` on the left (`$null -eq $value`, `$null -ne $value`):** when `$value` is a collection, `$value -eq $null` acts as an array filter (returning null elements instead of `[bool]`), silently breaking `if` guards.
 
 ### 8. Process Checking
 - Process search:
@@ -77,8 +85,13 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
   docker-compose -f "path\to\file.yml" build --no-cache
   ```
 
-### 10. Error Handling and Automatic Variables
-- PowerShell errors are non-terminating by default (`$ErrorActionPreference = 'Continue'`). Set `$ErrorActionPreference = 'Stop'` at the top of multi-step scripts where a failed statement must halt subsequent steps, or add `-ErrorAction Stop` on critical cmdlets. `Stop` ignores native exit codes (check `$LASTEXITCODE`), and in PS 5.1 it turns any native stderr line redirected with `2>&1` into a terminating error.
+### 10. Error Handling, Streams, Format Operator and Automatic Variables
+- PowerShell errors are non-terminating by default (`$ErrorActionPreference = 'Continue'`). Set `$ErrorActionPreference = 'Stop'` at the top of multi-step scripts where a failed statement must halt subsequent steps, or add `-ErrorAction Stop` on critical cmdlets — **inside `try`, a cmdlet without `-ErrorAction Stop` will not enter `catch`** when `$ErrorActionPreference` is `Continue`. `Stop` ignores native exit codes (check `$LASTEXITCODE`), and in PS 5.1 it turns any native stderr line redirected with `2>&1` into a terminating error.
+- **In `catch`, read the current error from `$_`**, never `$Error[0]` (which can point to an earlier or re-ordered record).
+- **Avoid success-stream pollution:** uncaptured return values (e.g. `[Collections.ArrayList]::Add()`, `[IO.Directory]::CreateDirectory()`, `New-Item`) leak into a function's output and corrupt returned objects/arrays; discard explicitly with `$null = ...`.
+- **Wrap `-f` in parentheses in command arguments:** `Write-Warning "x {0}" -f $v` passes `-f` as a cmdlet parameter instead of formatting the string; write `Write-Warning ("x {0}" -f $v)`.
+- **`return` inside `begin`:** in an advanced function (`begin`/`process`/`end`), `return` in `begin` exits only `begin` — `process` and `end` still run.
+- **Never reuse a typed parameter name as a local variable (case-insensitively):** assigning another type (e.g. an `XmlNode` or hashtable) to a variable sharing a `[string]` parameter's name silently coerces the object to `[string]` and breaks subsequent method calls.
 - **Never assign to automatic variables** (names are case-insensitive). `$home`, `$pid`, `$host` are read-only: under `Continue`, `$home = 'C:\Temp\...'` raises an error, the script goes on and `$home` still points at the real user profile. `$pwd`, `$profile`, `$args`, `$input` accept the value silently and stop returning the automatic one.
 - Ignore expected missing-process errors explicitly:
   ```powershell
@@ -103,6 +116,12 @@ description: "Use when running Windows PowerShell 5.1 shell commands, .ps1 scrip
 | Error | Cause | Fix |
 |-------|-------|-----|
 | `&& is not recognized` / `??` / `Join-Path` extra arg / `-AsHashtable` | PowerShell 7 syntax on Windows PowerShell 5.1 | Check `$PSVersionTable.PSVersion`; use `;` + `$LASTEXITCODE`, two-arg `Join-Path`, PS 5.1 cmdlets |
+| `if ($value -eq $null)` takes wrong branch on array | `-eq` filters collections when `$null` is on the right | Always put `$null` on the left: `$null -eq $value` |
+| `.Count` is `$null` / strict-mode error or JSON array flattens | PS 5.1 `[PSCustomObject]` has no `.Count`; PS 7 `ConvertFrom-Json` unrolls arrays | Wrap in `@(...)` before `.Count`; pass `-NoEnumerate` on PS 7 |
+| Function returns unexpected integers/objects alongside result | Uncaptured return values (`ArrayList.Add`, `New-Item`) pollute success stream | Discard with `$null = ...` |
+| `try { Cmdlet } catch {}` never catches error | Cmdlet emits non-terminating error under default `Continue` | Pass `-ErrorAction Stop` (or set `$ErrorActionPreference = 'Stop'`) and read `$_` in `catch` |
+| `Write-Warning "a {0}" -f $x` parameter binding error | `-f` parsed as cmdlet parameter | Wrap formatted expression in parentheses: `Write-Warning ("a {0}" -f $x)` |
+| `if ($IsWindows)` is false on Windows PowerShell 5.1 | `$IsWindows` exists only in PowerShell 6+ | Check `$PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows` |
 | `Test-Path` returns `False` or `Cannot find path` on `[ ]` path | `-Path` treats `[ ]` as wildcards | Use `-LiteralPath` on file/location cmdlets |
 | `Unexpected UTF-8 BOM` / `Unexpected token '\uFEFF'` / `0xff` decode error | PS 5.1 `Set-Content -Encoding UTF8` adds BOM; `Out-File`/`>` writes UTF-16LE | Write with `[IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))` |
 | Native `stdin` receives `????` instead of Cyrillic | PS 5.1 `$OutputEncoding` defaults to `us-ascii` | Set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` or pass via BOM-less UTF-8 file |

@@ -212,3 +212,49 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## fadwen/ai-powershell-standards (MIT)
+
+The PowerShell 5.1/7 error-prevention rules in `content/skills/powershell-windows/SKILL.md` (left-side `$null` comparisons, `ConvertFrom-Json` array unrolling and `-NoEnumerate`, `@(...)` before `.Count` on `[PSCustomObject]`, success-stream suppression, `-f` parentheses in command arguments, `-ErrorAction Stop` inside `try`, `$_` vs `$Error[0]`, `return` in `begin`, HTTP 4xx/5xx `WebException` stream rewind and TLS `SystemDefault`, PS 5.1/7 cmdlet/variable divergences, `Group-Object`/`ZipFile`/`$PSScriptRoot`) adapt rule concepts from `v2.1.0` (no code copied). [Source revision](https://github.com/fadwen/ai-powershell-standards/tree/681c6b0e36317471e424cdc849ed56642c05bd6b)
+
+```text
+MIT License
+
+Copyright (c) 2025 Jeffrey Stuhr
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## PathGuided/modulator (Apache-2.0)
+
+The review and completion rule wordings in `content/rules/verification-delivery.md` (`Soft gate C`) and `content/agents/code-reviewer.md` (end-to-end changed-file reads and caller seams outside the diff, concrete failing-input findings, tracing test/check flaws back to production code, and refusing to demote confirmed defects into risks/limitations) adapt review principles from `v0.1.0` (`skills/modulator-review/SKILL.md` and `src/review-gates.mjs`); no runtime engine, hooks, blocks, or confirmation prompts were ported. [Source revision](https://github.com/PathGuided/modulator/tree/34e7e00dc30710b5975bdea2bec529727b34d237)
+
+```text
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```

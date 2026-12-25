@@ -181,7 +181,7 @@ Checked on 2026-11-01 with a throwaway file infobase: a layout compiled by `mxl-
 ---
 ## 3. Info — Analyze Structure
 
-Reads `Template.xml` of a spreadsheet document and outputs a compact summary: named areas, parameters, column sets. Replaces the need to read thousands of XML lines.
+Reads `Template.xml` (Designer export) or `Template.mxlx` (1C:EDT) of a spreadsheet document and outputs a compact summary: named areas, parameters, column sets. Replaces the need to read thousands of XML lines.
 
 ### Usage
 
@@ -192,22 +192,28 @@ Reads `Template.xml` of a spreadsheet document and outputs a compact summary: na
 
 | Parameter | Required | Default | Description |
 |-----------|:--------:|---------|-------------|
-| TemplatePath | no | — | Path to `Template.xml` (alias `-Path`) |
+| TemplatePath | no | — | Path to `Template.xml`, EDT `Template.mxlx`, or template directory (`Templates/<Name>`, resolves `Ext/Template.xml` then `Template.mxlx`) (alias `-Path`) |
 | ProcessorName | no | — | Processor name (alternative to path) |
 | TemplateName | no | — | Template name (alternative to path) |
 | SrcDir | no | `src` | Source directory |
 | Format | no | `text` | Output format: `text` or `json` |
 | WithText | no | false | Include static text and templates |
+| Area | no | — | Filter output to a single named area or named drawing (case-insensitive; alias `-AreaName`) |
 | MaxParams | no | 10 | Max parameters per area in listing |
 | Limit | no | 150 | Max output lines (`0` = unlimited) |
 | Offset | no | 0 | Skip N lines (for pagination) |
 
-Specify either `-TemplatePath` (the file itself — unlike `mxl-validate`, a template directory is not resolved), or both `-ProcessorName` and `-TemplateName`. A malformed XML file gives a location block (line, position, excerpt) and exit 1.
+Specify either `-TemplatePath` (a `Template.xml` / `Template.mxlx` file or its `Templates/<Name>` directory), or both `-ProcessorName` and `-TemplateName`. A malformed XML file gives a location block (line, position, excerpt) and exit 1.
 
 ### Command
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-mxl-info/scripts/mxl-info.ps1 -TemplatePath "<path>/Ext/Template.xml"
+```
+
+Or on an EDT `Template.mxlx` / template directory, optionally filtered to one area:
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manage/tools/1c-mxl-info/scripts/mxl-info.ps1 -TemplatePath "<edt-src>/Catalogs/X/Templates/PrintForm/Template.mxlx" -Area "Header"
 ```
 
 Or by processor/template name:
