@@ -21,6 +21,7 @@ and travels with every copy of this skill, including installed ones
 - PowerShell `cfe-borrow`, `cfe-validate`, `meta-edit` and `db-create`, plus Python `meta-edit`, only: [`5d65818`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/5d658188f1e9eada2328d5a92f62cc0f18f19bbc) (2026-12-16). Use this revision as the next merge base for these five files. `db-create` still omits the deferred `secret://` resolver (see `docs/CHANGELOG.md` → `db-manage.md`, `cfe-manage.md`, `meta-manage.md`).
 - Upstream review at [`69a6715`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/69a6715f99f09f06aa7d29c17f184c806a408d79) (2026-12-20): only `web-test` changed. All merge bases stay unchanged (see `docs/CHANGELOG.md` → `web-manage.md` → "Upstream review 2026-12-20").
 - PowerShell `cf-info`, `form-info`, `meta-info`, `mxl-info`, `role-info`, `skd-info`, `subsystem-info` and `xdto-info` only: [`5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/5688a4fdbd710f58b92a5848b78fec40cebc0a86) (2026-12-23). Use this revision as the next merge base for these eight files (see `docs/CHANGELOG.md` → `meta-manage.md` and the other seven `*-manage.md` sections).
+- PowerShell `form-compile`, `form-edit` and `form-decompile`, plus Python `form-compile`, only: [`371a888`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/371a888d30839cae443e2d758500a91263dca23c) (2026-12-24). Use this revision as the next merge base for these four files (see `docs/CHANGELOG.md` → `form-manage.md`).
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
@@ -45,7 +46,7 @@ carries its downstream deltas in its own file header:
   names; cleaning foreign references is the separate `-CleanReferences` switch
   inside the same transaction, where upstream's `-Force` does it implicitly.
 - `tools/1c-form-compile/scripts/form-compile.py` — Python runtime of
-  `form-compile`, synced at `4fc37e1` (v1.244). Downstream deltas: one event
+  `form-compile`, synced at `371a888` (v1.248). Downstream deltas: one event
   normalizer for all three DSL spellings (`events`, `on` + `handlers`, standalone
   `handlers`), an explicit non-zero refusal when two spellings are given at once
   or when a `handlers` key is absent from `on`. An event the element does not
@@ -121,7 +122,7 @@ Other tool commands remain PowerShell-only. The upstream pin above is not to be 
   fail-closed `ParentConfigurations.bin`, downstream `1c-*` sibling validator paths and
   cross-platform `pwsh`), `tools/1c-meta-decompile/scripts/meta-decompile.ps1`
   (`meta-decompile` v0.71) and `tools/1c-form-decompile/scripts/form-decompile.ps1`
-  (`form-decompile` v0.160), and the tools first vendored at `2e75b0f`:
+  (`form-decompile` v0.162, synced at `371a888`), and the tools first vendored at `2e75b0f`:
   `tools/1c-role-edit/` (`role-edit`), `tools/1c-db-ops/scripts/db-cfe-admin.ps1`
   (`db-cfe-admin`) and `tools/1c-v8-xsd-fetch/` (`v8-xsd-fetch`). Copies of
   shared functions across these scripts are held together by

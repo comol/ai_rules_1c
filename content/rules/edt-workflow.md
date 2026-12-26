@@ -34,7 +34,7 @@ EDT and Designer store the same configuration in **two different on-disk formats
 Hard rules for the EDT format:
 
 - **Never hand-edit `*.mdo`, `*.form`, or anything under `DT-INF/`.** They are a generated projection of EDT's model; a hand edit is the same class of defect as hand-editing metadata XML (`AGENTS.md → Skills and Subagents`), with none of the recovery tooling.
-- **Never point the mutating `1c-metadata-manage` XML tools at `src/`.** They expect Designer XML; feeding MDO to them produces a broken tree, not an error message you can trust. Only the read-only `1c-mxl-render` preview reads saved EDT `Template.mxlx` directly (same spreadsheet XML schema, writes only a PNG outside `src/`).
+- **Never point the `1c-metadata-manage` XML write/mutation tools at `src/`.** They expect Designer XML; feeding MDO to them produces a broken tree, not an error message you can trust. Read-only `mxl-info` and `1c-mxl-render` are explicit exceptions for spreadsheet templates: EDT `Template.mxlx` uses the same `<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet">` schema, so both read it directly without modifying `src/` (the renderer writes only a PNG outside it).
 - BSL modules are ordinary `.bsl` files in **both** formats. Reading and editing BSL is unchanged — subject to *Model vs disk* below.
 
 ## Mutating metadata in an EDT-format tree

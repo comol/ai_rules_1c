@@ -1,5 +1,6 @@
 ﻿# cfe-patch-method v2.17 — Source-aware method interceptor for 1C extension (CFE)
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
+# Local: fails before writing when the target object or form is not yet borrowed in the extension.
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[Parameter(Mandatory)]
@@ -1231,6 +1232,22 @@ if ($isFilePath) {
 }
 
 if (-not (Test-Path $srcBsl)) { Write-Error "Модуль-источник не найден: $srcBsl`n(проверьте ModulePath и ConfigPath)"; exit 1 }
+
+# --- Local guard: target object (and form, if applicable) must already exist in the extension ---
+if ($relParts.Count -ge 2 -and $relParts[0] -ine "Ext") {
+	$ownerXml = Join-Path (Join-Path $ExtensionPath $relParts[0]) "$($relParts[1]).xml"
+	if (-not (Test-Path -LiteralPath $ownerXml -PathType Leaf)) {
+		Write-Error "Объект '$($relParts[0]).$($relParts[1])' не найден в расширении ($ownerXml). Сначала заимствуйте его через cfe-borrow.ps1."
+		exit 1
+	}
+	if ($relParts.Count -ge 4 -and $relParts[2] -ieq "Forms") {
+		$formXml = Join-Path (Join-Path (Join-Path (Join-Path $ExtensionPath $relParts[0]) $relParts[1]) "Forms") "$($relParts[3]).xml"
+		if (-not (Test-Path -LiteralPath $formXml -PathType Leaf)) {
+			Write-Error "Форма '$($relParts[0]).$($relParts[1]).Form.$($relParts[3])' не найдена в расширении ($formXml). Сначала заимствуйте её через cfe-borrow.ps1."
+			exit 1
+		}
+	}
+}
 
 # --- Extract original method ---
 $srcLines = [System.IO.File]::ReadAllLines($srcBsl, [System.Text.Encoding]::UTF8)

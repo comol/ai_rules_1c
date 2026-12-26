@@ -1,5 +1,6 @@
 ﻿# mxl-info v1.9 — Analyze 1C spreadsheet structure
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
+# Local: supports EDT Template.mxlx paths, template directories, and -Area (-AreaName) filtering.
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[Parameter(Position=0)]
@@ -11,6 +12,8 @@ param(
 	[ValidateSet("text", "json")]
 	[string]$Format = "text",
 	[switch]$WithText,
+	[Alias('Area')]
+	[string]$AreaName,
 	[int]$MaxParams = 10,
 	[int]$Limit = 150,
 	[int]$Offset = 0
@@ -28,10 +31,30 @@ if (-not $TemplatePath) {
 		Write-Error "Specify -TemplatePath or both -ProcessorName and -TemplateName"
 		exit 1
 	}
-	$TemplatePath = Join-Path (Join-Path (Join-Path (Join-Path (Join-Path $SrcDir $ProcessorName) "Templates") $TemplateName) "Ext") "Template.xml"
+	$tplDir = Join-Path (Join-Path (Join-Path $SrcDir $ProcessorName) "Templates") $TemplateName
+	$designerPath = Join-Path (Join-Path $tplDir "Ext") "Template.xml"
+	$edtPath = Join-Path $tplDir "Template.mxlx"
+	$TemplatePath = if ((Test-Path -LiteralPath $designerPath -PathType Leaf) -or -not (Test-Path -LiteralPath $edtPath -PathType Leaf)) {
+		$designerPath
+	} else {
+		$edtPath
+	}
 }
 
-if (-not (Test-Path $TemplatePath)) {
+if (Test-Path -LiteralPath $TemplatePath -PathType Container) {
+	$designerCand = Join-Path (Join-Path $TemplatePath "Ext") "Template.xml"
+	$edtCand = Join-Path $TemplatePath "Template.mxlx"
+	if (Test-Path -LiteralPath $designerCand -PathType Leaf) {
+		$TemplatePath = $designerCand
+	} elseif (Test-Path -LiteralPath $edtCand -PathType Leaf) {
+		$TemplatePath = $edtCand
+	} else {
+		Write-Error "File not found: neither Ext/Template.xml nor Template.mxlx in $TemplatePath"
+		exit 1
+	}
+}
+
+if (-not (Test-Path -LiteralPath $TemplatePath -PathType Leaf)) {
 	Write-Error "File not found: $TemplatePath"
 	exit 1
 }
@@ -89,7 +112,7 @@ function Format-XmlParseError {
 
 $xmlDoc = New-Object System.Xml.XmlDocument
 $xmlDoc.PreserveWhitespace = $false
-$resolvedPath = (Resolve-Path $TemplatePath).ProviderPath
+$resolvedPath = (Resolve-Path -LiteralPath $TemplatePath).ProviderPath
 try {
 	$xmlDoc.Load($resolvedPath)
 } catch {
@@ -330,8 +353,30 @@ function Truncate-List {
 	return "$shown, ... (+$remaining)"
 }
 
-# Determine template name from path
-$templateName = [System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName([System.IO.Path]::GetDirectoryName($TemplatePath)))
+# Determine template name from path (Designer: Templates/<Name>/Ext/Template.xml; EDT: Templates/<Name>/Template.mxlx)
+$parentDir = [System.IO.Path]::GetDirectoryName($resolvedPath)
+$parentName = [System.IO.Path]::GetFileName($parentDir)
+$templateName = if ($parentName -ieq "Ext") {
+	[System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($parentDir))
+} else {
+	$parentName
+}
+
+if ($AreaName) {
+	$matchedAreas = @($areaData | Where-Object { $_.Area.Name -ieq $AreaName })
+	$matchedDrawings = @($namedDrawings | Where-Object { $_.Name -ieq $AreaName })
+	if ($matchedAreas.Count -eq 0 -and $matchedDrawings.Count -eq 0) {
+		$avail = @($areaData | ForEach-Object { $_.Area.Name }) + @($namedDrawings | ForEach-Object { $_.Name })
+		$availText = if ($avail.Count -gt 0) { $avail -join ", " } else { "(none)" }
+		Write-Error "Area '$AreaName' not found in template '$templateName'. Available: $availText"
+		exit 1
+	}
+	$areaData = $matchedAreas
+	$namedDrawings = $matchedDrawings
+	$outsideParams = @()
+	$outsideTexts = @()
+	$outsideTemplates = @()
+}
 
 if ($Format -eq "json") {
 	$jsonIgnored = @()
@@ -463,8 +508,12 @@ function Get-SupportStatusForPath([string]$targetPath) {
 $lines = @()
 
 $lines += "=== $templateName ==="
-$support = Get-SupportStatusForPath $TemplatePath
-if ($null -ne $support) { $lines += "Поддержка: $support" }
+if ([System.IO.Path]::GetExtension($resolvedPath) -ieq ".mxlx") {
+	$lines += "Поддержка: не определена (EDT)"
+} else {
+	$support = Get-SupportStatusForPath $TemplatePath
+	if ($null -ne $support) { $lines += "Поддержка: $support" }
+}
 $lines += "  Rows: $docHeight, Columns: $defaultColCount"
 
 if ($columnSets.Count -eq 0) {
@@ -645,6 +694,7 @@ if ($Limit -gt 0 -and $lines.Count -gt $Limit) {
 	if ($rawTemplatePath) { $pairs += @('-TemplatePath', $rawTemplatePath) }
 	else { $pairs += @('-ProcessorName', $ProcessorName, '-TemplateName', $TemplateName, '-SrcDir', $SrcDir) }
 	if ($Format -ne 'text') { $pairs += @('-Format', $Format) }
+	if ($AreaName) { $pairs += @('-Area', $AreaName) }
 	$pairs += @('-WithText', [bool]$WithText, '-MaxParams', $(if ($MaxParams -ne 10) { $MaxParams } else { '' }), '-Limit', $Limit, '-Offset', $end)
 	$pagingCmd = '/mxl-info ' + (Format-PagingCommand $pairs)
 	foreach ($fl in (Get-PagingFooter $totalLines $Offset $end $pagingCmd)) { Write-Host $fl }

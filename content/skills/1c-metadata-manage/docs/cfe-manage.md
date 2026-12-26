@@ -156,6 +156,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 The summary prints at the end; when a report is large, request details for specific objects with `-Name`. To inspect a borrowed form whole (with extension edits applied), use `form-info`. To check whether edits were transferred to the main configuration (formerly `Mode B`), use **`cfe-transfer`** (section 5 below).
 
+**Full read-only audit against the base configuration:** `cfe-diff` inspects only the extension tree (`-ConfigPath` is ignored). To also check whether borrowed objects still exist in the base configuration, whether their properties/UUIDs drifted (`sourceFound` / updatable), and whether `&ИзменениеИКонтроль` interceptors drifted, pair `cfe-diff` with `cfe-borrow -Check -ConfigPath <cf>`, `cfe-patch-method -Check -ConfigPath <cf>`, and `cfe-validate -ConfigPath <cf>`.
+
 Covers every borrowable kind, including `HTTPService`, `WebService`, `XDTOPackage`, `Style`, `WSReference`, `Bot`, subsystems, common forms, and English BSL keywords.
 
 ---
@@ -330,7 +332,7 @@ Existing extension, controlled against the old typical version:
 
 Do not infer either answer from syntax or a clean `-Actualize`. After the decision, edit the interceptor, rerun `-Check` and the applicable validation and platform checks, and link the recorded business decision to the verified candidate. Technique source: [the 1C Extension Auditor author's analysis](https://habr.com/ru/articles/1115240/); the example above is original.
 
-**Prerequisite**: Object must be borrowed first (`cfe-borrow`); the source configuration must be reachable via `-ConfigPath`.
+**Prerequisite**: Object (and form, for form modules) must be borrowed first (`cfe-borrow`); the source configuration must be reachable via `-ConfigPath`. In generation mode, `cfe-patch-method` refuses to write an orphan `.bsl` when the owner or form descriptor XML is missing from the extension and exits `1` with a hint to run `cfe-borrow`.
 
 ---
 

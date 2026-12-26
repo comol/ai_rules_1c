@@ -68,3 +68,17 @@ Answers are capped (`RESPONSE_MAX_CHARS`, 32768 bytes by default). `summary.trun
 ## Notes on the limit
 
 Budget, blocking severities and the confirmation rule are owned by `content/rules/verification-policy.md → Validator budget`. Tool-specific: a warning fixed by editing BSL changes the saved state and needs fresh clean syntax evidence; a re-run without an actual code edit is forbidden.
+
+## Comparing two BSL LS reports
+
+When separating pre-existing findings from regressions across two ready BSL LS reports (`before` vs `after`), follow `content/skills/1c-validate/SKILL.md → Comparing two BSL LS reports (before vs after)`. The caller records the call arguments `lines` and `min_severity` and the full source SHA-256 alongside each report, because the answer does not show them: `filters` holds only yes/no flags, so reports over different `lines` or `min_severity` can look identical there; `syntaxcheck_file` returns no hash, and `syntaxcheck` returns only the first 16 characters of the sent code's SHA-256 in `request_rewrite`. The tool is in `provenance.tool`. `syntaxcheck` puts a new temporary path in `file` on every call — replace it with the module's relative path. Compare multisets keyed by `(relative_file, code, severity, message)` (ignoring line/column coordinates) only after confirming both reports are complete (parsed without tool/parse error, `summary.truncated=false`), ran without `lines` and with the same `min_severity`, share normalized relative file sets, `filters` and `provenance`, and match their respective source versions (`before` SHA-256 against the baseline file, `after` SHA-256 against the current saved file; hashes normally differ on edited files).
+
+| Scenario | Before → After | Classification | Note |
+|---|---|---|---|
+| Line shift | `A.bsl:10` `EmptyCodeBlock` → `A.bsl:25` same key | `1 remaining` | Line shift is not a resolved + new pair |
+| Added duplicate in one file | `A.bsl` `UnusedLocalVariable` (same msg): count `1 → 2` | `1 remaining`, `1 new` | Multiset count detects adding a single repeat; set diff would miss it |
+| Removed duplicate in one file | `A.bsl` `UnusedLocalVariable` (same msg): count `2 → 1` | `1 remaining`, `1 resolved` | Which specific instance disappeared is not identified mechanically |
+| Identical finding across files | `A.bsl` count `1 → 0`, `B.bsl` count `0 → 1` | `1 resolved (A.bsl)`, `1 new (B.bsl)` | Relative file path stays in the key; files never cancel each other |
+| Incompatible / partial report | `summary.truncated=true`, tool/parse error, missing/mismatched `before` or `after` SHA-256, a call with `lines`, different or unrecorded `min_severity`, different `filters`/`provenance` or file list | `сомнительный результат (Не проверено: <reason>)` | Never report «новых замечаний нет» on doubtful comparison |
+
+Source attribution and license: `content/skills/1c-platform-help/NOTICE.md`.
