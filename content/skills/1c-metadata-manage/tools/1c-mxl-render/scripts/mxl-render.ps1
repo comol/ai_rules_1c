@@ -757,23 +757,29 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	$colHeaderH = [math]::Ceiling($labelFont.GetHeight() + 6)
 	$top = $colLaneEnd.Count * $laneW + $colHeaderH
 
+	function Get-MxrCanvasHeight([double]$bottom) { return [int][math]::Ceiling($bottom + 8) }
+
+	# A picture of the margins alone is not a preview: at least the first visible row must fit.
+	# Hidden rows before it take no height, so they do not count.
+	$firstVisible = $r0
+	while ($firstVisible -le $r1 -and $rowHeight[$firstVisible] -le 0) { $firstVisible++ }
+	if ($firstVisible -gt $r1) { Stop-MxrRun "Every row to draw is hidden (rows $($r0 + 1)-$($r1 + 1)). Nothing was written." }
+	$need = Get-MxrCanvasHeight ($top + $rowHeight[$firstVisible])
+	if ($need -gt $MaxHeight) {
+		Stop-MxrRun "Nothing fits into -MaxHeight $MaxHeight px: the headers and row $($firstVisible + 1) take $need px. Raise -MaxHeight to at least $need, or lower -Zoom. Nothing was written."
+	}
+
 	$yTop = @{}
 	$y = [double]$top
 	$lastDrawn = $r0 - 1
 	foreach ($r in $r0..$r1) {
-		if ($y + $rowHeight[$r] -gt $MaxHeight - 8) { break }
+		if ((Get-MxrCanvasHeight ($y + $rowHeight[$r])) -gt $MaxHeight) { break }
 		$yTop[$r] = $y
 		$y += $rowHeight[$r]
 		$lastDrawn = $r
 	}
 	$yTop[$lastDrawn + 1] = $y
 	$truncated = ($lastDrawn -lt $r1)
-	if ($truncated -and $y -le $top) {
-		# No visible row fits under the headers: a picture of the margins alone is not a preview.
-		$first = $lastDrawn + 1
-		$need = [math]::Ceiling($y + $rowHeight[$first] + 8)
-		Stop-MxrRun "Nothing fits into -MaxHeight $MaxHeight px: the headers and row $($first + 1) take $need px. Raise -MaxHeight to at least $need, or lower -Zoom. Nothing was written."
-	}
 
 	# Top of any row in picture coordinates, rows outside the drawn slice included: a merge or a
 	# drawing cut by the slice keeps its own extent and is clipped, not refitted to what is left.
@@ -796,7 +802,7 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 		if ($b.Valid -and $b.W -gt $contentW) { $contentW = $b.W }
 	}
 	$canvasW = $fit.CanvasW
-	$canvasH = [int][math]::Ceiling($y + 8)
+	$canvasH = Get-MxrCanvasHeight $y
 	if ($canvasH -lt 32) { $canvasH = 32 }
 
 	$bmp = New-Object System.Drawing.Bitmap($canvasW, $canvasH)

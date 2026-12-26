@@ -86,4 +86,4 @@ A column-width unit is drawn as 7/8 of a pixel at zoom 1 (0.2315 mm at 96 dpi, a
 
 ### Exit codes
 
-`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a layout too wide for `-MaxWidth` at the smallest scale, no visible row within `-MaxHeight`, a bad parameter.
+`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a layout too wide for `-MaxWidth` at the smallest scale, no visible row within `-MaxHeight`, only hidden rows to draw, a bad parameter.
