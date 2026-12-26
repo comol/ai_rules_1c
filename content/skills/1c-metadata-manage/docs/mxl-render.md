@@ -21,7 +21,7 @@ Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a
 | Area | no | — | Crop to a named cell area: `Rows` (row slice), `Columns` (column slice), `Rectangle` (rows + columns), or a `Rows\|Columns` intersection (e.g. `Строка\|КолонкиДенег`). Case-insensitive; an unknown name or named drawing lists existing cell areas and exits `1` |
 | Zoom | no | `1.0` | Scale of the picture (0–4]. Zoomed out automatically if canvas width exceeds `-MaxWidth` |
 | MaxWidth | no | `15000` | Picture width limit in pixels (at least `200`); a wider canvas (gutters included) is drawn at the largest scale that fits and prints a `Scale:` line. If it does not fit even at `0.02`, the run exits `1` without a PNG: raise the limit or use `-Area` |
-| MaxHeight | no | `16000` | Picture height limit in pixels (at least `200`); rows below it are left out and the run says `TRUNCATED` |
+| MaxHeight | no | `16000` | Picture height limit in pixels (at least `200`); rows below it are left out and the run says `TRUNCATED`. If the headers and the first visible row do not fit, the run exits `1` without a PNG and names the height it needs |
 
 **Existing template names (`ПФ_MXL_` / `PF_MXL_`).** Standard 1C / БСП configurations typically name print layouts `ПФ_MXL_<Имя>` (as in the example below), while some external processors and projects use `PF_MXL_<ShortName>`. Always pass the exact existing template name or path found in the owner's `Templates/` and print-code references — never assume one prefix or create a second layout under the other prefix (see [template-manage.md](template-manage.md)).
 
@@ -86,4 +86,4 @@ A column-width unit is drawn as 7/8 of a pixel at zoom 1 (0.2315 mm at 96 dpi, a
 
 ### Exit codes
 
-`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a layout too wide for `-MaxWidth` at the smallest scale, a bad parameter.
+`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a layout too wide for `-MaxWidth` at the smallest scale, no visible row within `-MaxHeight`, a bad parameter.

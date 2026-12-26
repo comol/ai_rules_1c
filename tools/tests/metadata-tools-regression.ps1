@@ -2962,6 +2962,44 @@ Register-Case 'mxl-render: -MaxWidth holds for the real canvas width, an impossi
     }
 } -SkipReason $MxlRenderSkipReason
 
+Register-Case 'mxl-render: a -MaxHeight that fits no visible row is refused without PNG' {
+    param($Work)
+    $layouts = @(
+        # The row alone is too high; the same behind a hidden first row; the column-area lanes are too high.
+        @{ Name = 'row'; Row = 1; More = @('-Area', 'A')
+           Json = '{ "columns": 2, "areas": [ { "name": "A", "rows": [ { "height": 528, "cells": ["XXX", "YYY"] } ] } ] }' },
+        @{ Name = 'hidden'; Row = 2; More = @()
+           Json = '{ "columns": 2, "areas": [ { "name": "A", "rows": [ { "hidden": true, "cells": ["h", "h"] }, { "height": 900, "cells": ["XXX", "YYY"] } ] } ] }' },
+        @{ Name = 'lanes'; Row = 1; More = @('-Area', 'A', '-Zoom', '4')
+           Json = '{ "columns": 4, "areas": [ { "name": "A", "rows": [ ["XXX", "Y", "Z", "W"] ] } ], "namedAreas": [ { "name": "C2", "cols": "1-2" }, { "name": "C3", "cols": "1-3" }, { "name": "C4", "cols": "1-4" } ] }' })
+    foreach ($l in $layouts) {
+        Write-MxlJson (Join-Path $Work "$($l.Name).json") $l.Json
+        $tpl = Join-Path $Work "$($l.Name)\Ext\Template.xml"
+        Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', "$($l.Name).json", '-OutputPath', $tpl) $Work).ExitCode "compile $($l.Name)"
+
+        $png = Join-Path $Work "$($l.Name)-200.png"
+        $r = Invoke-Tool $MxlRender (@('-TemplatePath', $tpl, '-MaxHeight', '200', '-OutputPath', $png) + $l.More) $Work
+        Assert-Equal 1 $r.ExitCode "$($l.Name): nothing fits, the run must exit 1 (stdout: $($r.StdOut))"
+        Assert-True (-not (Test-Path -LiteralPath $png)) "$($l.Name): the refused run wrote a PNG"
+        Assert-True ($r.StdErr -match "row $($l.Row) take (\d+) px") "$($l.Name) stderr: $($r.StdErr)"
+        $need = [int]$Matches[1]
+
+        # The height it names is the exact boundary: enough for the row, and one pixel less is not.
+        $r = Invoke-Tool $MxlRender (@('-TemplatePath', $tpl, '-MaxHeight', "$need", '-OutputPath', $png) + $l.More) $Work
+        Assert-Equal 0 $r.ExitCode "$($l.Name) at $need px (stderr: $($r.StdErr))"
+        $sz = Get-PngSize $png
+        Assert-Equal $need $sz.Height "$($l.Name): picture height"
+        $black = [System.Drawing.Color]::Black.ToArgb()
+        $ink = @((Get-PngRegion $png 0 0 $sz.Width $sz.Height) | Where-Object { $_ -eq $black }).Count
+        Assert-True ($ink -gt 5) "$($l.Name): the row is not in the picture ($ink black px)"
+        if ($need -gt 201) {
+            $png = Join-Path $Work "$($l.Name)-less.png"
+            $r = Invoke-Tool $MxlRender (@('-TemplatePath', $tpl, '-MaxHeight', "$($need - 1)", '-OutputPath', $png) + $l.More) $Work
+            Assert-True ($r.ExitCode -eq 1 -and -not (Test-Path -LiteralPath $png)) "$($l.Name): $($need - 1) px must be refused too"
+        }
+    }
+} -SkipReason $MxlRenderSkipReason
+
 Register-Case 'mxl-render: merged text and drawings cut by an area or by -MaxHeight keep their place' {
     param($Work)
     # Five rows of 60 px, six columns of 70 px: whole pixels, so a slice must repeat its strip of

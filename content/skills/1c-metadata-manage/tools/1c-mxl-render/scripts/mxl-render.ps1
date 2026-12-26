@@ -768,6 +768,12 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	}
 	$yTop[$lastDrawn + 1] = $y
 	$truncated = ($lastDrawn -lt $r1)
+	if ($truncated -and $y -le $top) {
+		# No visible row fits under the headers: a picture of the margins alone is not a preview.
+		$first = $lastDrawn + 1
+		$need = [math]::Ceiling($y + $rowHeight[$first] + 8)
+		Stop-MxrRun "Nothing fits into -MaxHeight $MaxHeight px: the headers and row $($first + 1) take $need px. Raise -MaxHeight to at least $need, or lower -Zoom. Nothing was written."
+	}
 
 	# Top of any row in picture coordinates, rows outside the drawn slice included: a merge or a
 	# drawing cut by the slice keeps its own extent and is clipped, not refitted to what is left.
