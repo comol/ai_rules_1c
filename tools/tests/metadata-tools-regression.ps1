@@ -2693,6 +2693,27 @@ function Get-PngSize([string]$Path) {
     try { return [pscustomobject]@{ Width = $img.Width; Height = $img.Height } } finally { $img.Dispose() }
 }
 
+# ARGB values of a picture region, row by row.
+function Get-PngRegion([string]$Path, [int]$X, [int]$Y, [int]$W, [int]$H) {
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object System.Drawing.Bitmap($Path)
+    try {
+        $data = $bmp.LockBits((New-Object System.Drawing.Rectangle($X, $Y, $W, $H)), 'ReadOnly', 'Format32bppArgb')
+        $px = New-Object int[] ($W * $H)
+        for ($row = 0; $row -lt $H; $row++) {
+            [System.Runtime.InteropServices.Marshal]::Copy([IntPtr]($data.Scan0.ToInt64() + $row * $data.Stride), $px, $row * $W, $W)
+        }
+        $bmp.UnlockBits($data)
+        return ,$px
+    } finally { $bmp.Dispose() }
+}
+
+function Get-PixelDiffCount([int[]]$A, [int[]]$B) {
+    $n = 0
+    for ($i = 0; $i -lt $A.Length; $i++) { if ($A[$i] -ne $B[$i]) { $n++ } }
+    return $n
+}
+
 function Write-MxlJson([string]$Path, [string]$Json) {
     New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
     [System.IO.File]::WriteAllText($Path, $Json, (New-Object System.Text.UTF8Encoding($false)))
@@ -2919,12 +2940,94 @@ Register-Case 'mxl-render: whole layout, named areas (Rows, Columns, Rectangle, 
     Assert-True ($szMaxW.Width -le 400) "MaxWidth 400 exceeded: $($szMaxW.Width) px"
 } -SkipReason $MxlRenderSkipReason
 
+Register-Case 'mxl-render: -MaxWidth holds for the real canvas width, an impossible limit is refused without PNG' {
+    param($Work)
+    $cells = (1..200 | ForEach-Object { "`"c$_`"" }) -join ','
+    Write-MxlJson (Join-Path $Work 'wide.json') "{ `"columns`": 200, `"defaultWidth`": 72, `"areas`": [ { `"name`": `"W`", `"rows`": [ [$cells], [$cells], [$cells] ] } ] }"
+    $tpl = Join-Path $Work 'wide\Ext\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'wide.json', '-OutputPath', $tpl) $Work).ExitCode 'compile wide'
+
+    $png = Join-Path $Work 'w200.png'
+    $r = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-MaxWidth', '200', '-OutputPath', $png) $Work
+    Assert-Equal 1 $r.ExitCode "a limit the smallest scale cannot meet must exit 1 (stdout: $($r.StdOut))"
+    Assert-True ($r.StdErr -match 'too wide for -MaxWidth 200 px') "stderr: $($r.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $png)) 'the refused run wrote a PNG'
+
+    foreach ($limit in 300, 777) {
+        $png = Join-Path $Work "w$limit.png"
+        $r = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-MaxWidth', "$limit", '-OutputPath', $png) $Work
+        Assert-Equal 0 $r.ExitCode "-MaxWidth $limit (stderr: $($r.StdErr))"
+        $width = (Get-PngSize $png).Width
+        Assert-True ($width -le $limit -and $width -ge $limit * 0.95) "-MaxWidth ${limit}: the picture is $width px wide"
+    }
+} -SkipReason $MxlRenderSkipReason
+
+Register-Case 'mxl-render: merged text and drawings cut by an area or by -MaxHeight keep their place' {
+    param($Work)
+    # Five rows of 60 px, six columns of 70 px: whole pixels, so a slice must repeat its strip of
+    # the whole picture. Frame runs from row 2 to row 4; Edge ends past the last column.
+    Write-MxlJson (Join-Path $Work 'cut.json') @'
+{ "columns": 6, "defaultWidth": 80,
+  "styles": { "t": { "verticalAlignment": "Top", "border": "Solid" }, "c": { "verticalAlignment": "Center", "border": "Solid" }, "b": { "verticalAlignment": "Bottom", "border": "Solid" } },
+  "areas": [
+    { "name": "R1", "rows": [ { "height": 180, "cells": [ { "rowspan": 5, "style": "t", "text": "TTT" }, { "rowspan": 5, "style": "c", "text": "CCC" }, { "rowspan": 5, "style": "b", "text": "BBB" } ] } ] },
+    { "name": "R2", "rows": [ { "height": 180, "cells": [] } ] },
+    { "name": "R3", "rows": [ { "height": 180, "cells": [] } ] },
+    { "name": "R4", "rows": [ { "height": 180, "cells": [] } ] },
+    { "name": "R5", "rows": [ { "height": 180, "cells": [] } ] } ],
+  "drawings": [
+    { "type": "Rectangle", "name": "Frame", "begin": { "row": 2, "col": 4, "dy": 60 }, "end": { "row": 4, "col": 6, "dy": 60, "dx": 40 } },
+    { "type": "Rectangle", "name": "Edge", "begin": { "row": 1, "col": 5 }, "end": { "row": 3, "col": 7 } } ] }
+'@
+    $tpl = Join-Path $Work 'cut\Ext\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'cut.json', '-OutputPath', $tpl) $Work).ExitCode 'compile cut'
+
+    $whole = Join-Path $Work 'whole.png'
+    $r = Invoke-Tool $MxlRender @('-TemplatePath', $tpl, '-OutputPath', $whole) $Work
+    Assert-Equal 0 $r.ExitCode "whole (stderr: $($r.StdErr))"
+    Assert-True ($r.StdOut -match '\(2 in view\)') "whole drawings: $($r.StdOut)"
+    $size = Get-PngSize $whole
+    $left = $size.Width - 8 - 420; $top = $size.Height - 8 - 300
+
+    # First row (0-based), rows, drawings in view.
+    $slices = @(
+        @{ Name = 'R2'; Row = 1; Rows = 1; View = 2; More = @('-Area', 'R2') },
+        @{ Name = 'R3'; Row = 2; Rows = 1; View = 1; More = @('-Area', 'R3') },
+        @{ Name = 'R4'; Row = 3; Rows = 1; View = 1; More = @('-Area', 'R4') },
+        @{ Name = 'R5'; Row = 4; Rows = 1; View = 0; More = @('-Area', 'R5') },
+        @{ Name = 'MaxHeight'; Row = 0; Rows = 2; View = 2; More = @('-MaxHeight', '203') })
+    foreach ($s in $slices) {
+        $png = Join-Path $Work "$($s.Name).png"
+        $r = Invoke-Tool $MxlRender (@('-TemplatePath', $tpl, '-OutputPath', $png) + $s.More) $Work
+        Assert-Equal 0 $r.ExitCode "$($s.Name) (stderr: $($r.StdErr))"
+        Assert-True ($r.StdOut -match "\($($s.View) in view\)") "$($s.Name): expected $($s.View) drawing(s) in view: $($r.StdOut)"
+        $sz = Get-PngSize $png
+        $h = 60 * $s.Rows
+        $sx = $sz.Width - 8 - 420; $sy = $sz.Height - 8 - $h
+        # Columns 1-3 hold the merges, the last 50 px the right edges of both drawings. The labels
+        # in between are left out: they move to the visible corner. A few pixels are GDI+ noise.
+        foreach ($strip in @(@{ X = 0; W = 209 }, @{ X = 370; W = 51 })) {
+            $want = Get-PngRegion $whole ($left + $strip.X) ($top + 60 * $s.Row + 1) $strip.W ($h - 1)
+            $got = Get-PngRegion $png ($sx + $strip.X) ($sy + 1) $strip.W ($h - 1)
+            $diff = Get-PixelDiffCount $want $got
+            Assert-True ($diff -le 8) "$($s.Name): $diff pixels differ from the whole picture at x $($strip.X)"
+        }
+        if ($s.Name -eq 'MaxHeight') { Assert-True ($sz.Height -le 203) "-MaxHeight 203: the picture is $($sz.Height) px high" }
+        if ($s.Name -in 'R2', 'R3') {
+            $white = [System.Drawing.Color]::White.ToArgb()
+            $ink = @((Get-PngRegion $png ($sx + 75) ($sy + 5) 60 50) | Where-Object { $_ -ne $white }).Count
+            if ($s.Name -eq 'R3') { Assert-True ($ink -gt 20) "centred text is missing from the middle row ($ink px)" }
+            else { Assert-Equal 0 $ink 'centred text was moved into a row it does not reach' }
+        }
+    }
+} -SkipReason $MxlRenderSkipReason
+
 Register-Case 'mxl-render: missing area, empty named areas and NamedItemDrawing fail cleanly without writing PNG' {
     param($Work)
     Write-MxlJson (Join-Path $Work 'with-drawing.json') @'
 { "columns": 2,
   "areas": [ { "name": "Head", "rows": [ ["A", "B"] ] } ],
-  "drawings": [ { "type": "Rectangle", "name": "StampBox", "from": "1,1", "to": "1,2" } ] }
+  "drawings": [ { "type": "Rectangle", "name": "StampBox", "begin": { "row": 1, "col": 1 }, "end": { "row": 1, "col": 2, "dy": 40 } } ] }
 '@
     $tpl1 = Join-Path $Work 't1\Ext\Template.xml'
     Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'with-drawing.json', '-OutputPath', $tpl1) $Work).ExitCode 'compile t1'
@@ -2970,9 +3073,15 @@ Register-Case 'mxl-render: EDT Template.mxlx paths (.mxlx, folder, .mdo, label) 
     $edtCtMxlx = Join-Path $edtCtDir 'Template.mxlx'
     Copy-Item -LiteralPath $rawXml -Destination $edtCtMxlx -Force
 
-    $defOut1 = Join-Path (Join-Path ([System.IO.Path]::GetTempPath()) 'mxl-render') 'Order.PrintForm.png'
-    $defOut2 = Join-Path (Join-Path ([System.IO.Path]::GetTempPath()) 'mxl-render') 'SharedTpl.png'
+    # The default output is %TEMP%\mxl-render\<label>.png, shared by every run on the machine:
+    # the child gets a temp directory of its own, so nobody's previews are overwritten or removed.
+    $childTemp = Join-Path $Work 'tmp'
+    New-Item -ItemType Directory -Path $childTemp -Force | Out-Null
+    $defOut1 = Join-Path $childTemp 'mxl-render\Order.PrintForm.png'
+    $defOut2 = Join-Path $childTemp 'mxl-render\SharedTpl.png'
+    $savedTemp = $env:TEMP; $savedTmp = $env:TMP
     try {
+        $env:TEMP = $childTemp; $env:TMP = $childTemp
         $rDirect = Invoke-Tool $MxlRender @('-TemplatePath', $edtMxlx) $Work
         Assert-Equal 0 $rDirect.ExitCode "EDT direct .mxlx (stderr: $($rDirect.StdErr))"
         Assert-True ($rDirect.StdOut -match '=== MXL render: Order\.PrintForm ===') "EDT owner label: $($rDirect.StdOut)"
@@ -2983,7 +3092,7 @@ Register-Case 'mxl-render: EDT Template.mxlx paths (.mxlx, folder, .mdo, label) 
         Assert-True ($rCommon.StdOut -match '=== MXL render: SharedTpl ===') "EDT CommonTemplate label: $($rCommon.StdOut)"
         Assert-True (Test-Path -LiteralPath $defOut2) "default PNG not at SharedTpl.png: $($rCommon.StdOut)"
     } finally {
-        Remove-Item -LiteralPath $defOut1, $defOut2 -Force -ErrorAction SilentlyContinue
+        $env:TEMP = $savedTemp; $env:TMP = $savedTmp
     }
 
     $dirPng = Join-Path $Work 'edt-dir.png'

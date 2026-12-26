@@ -20,7 +20,7 @@ Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a
 | OutputPath | no | `%TEMP%\mxl-render\<Owner>.<Template>[.<Area>].png` | Where the PNG goes. Keep it outside the source tree: a file next to `Template.xml` / `Template.mxlx` would end up in the dump |
 | Area | no | — | Crop to a named cell area: `Rows` (row slice), `Columns` (column slice), `Rectangle` (rows + columns), or a `Rows\|Columns` intersection (e.g. `Строка\|КолонкиДенег`). Case-insensitive; an unknown name or named drawing lists existing cell areas and exits `1` |
 | Zoom | no | `1.0` | Scale of the picture (0–4]. Zoomed out automatically if canvas width exceeds `-MaxWidth` |
-| MaxWidth | no | `15000` | Picture width limit in pixels (at least `200`); wider canvases are scaled down proportionally and print a `Scale:` line |
+| MaxWidth | no | `15000` | Picture width limit in pixels (at least `200`); a wider canvas (gutters included) is drawn at the largest scale that fits and prints a `Scale:` line. If it does not fit even at `0.02`, the run exits `1` without a PNG: raise the limit or use `-Area` |
 | MaxHeight | no | `16000` | Picture height limit in pixels (at least `200`); rows below it are left out and the run says `TRUNCATED` |
 
 **Existing template names (`ПФ_MXL_` / `PF_MXL_`).** Standard 1C / БСП configurations typically name print layouts `ПФ_MXL_<Имя>` (as in the example below), while some external processors and projects use `PF_MXL_<ShortName>`. Always pass the exact existing template name or path found in the owner's `Templates/` and print-code references — never assume one prefix or create a second layout under the other prefix (see [template-manage.md](template-manage.md)).
@@ -69,6 +69,7 @@ A `Not drawn:` line lists what the picture leaves out for this layout (drawings,
 - Column widths of every column set, row heights (explicit, or fitted to the text of the row), merges, fills, borders with their line style, fonts (face, size, bold, italic, underline), horizontal / vertical alignment, wrap, and `Auto` text spilling into empty neighbour cells.
 - Cell content as the designer shows it: static text, a parameter as `<Name>`, a template text with its `[Name]` substitutions. Texts in the layout's current language.
 - Row numbers and column numbers (default column set) in the margins; `Rows` areas as labelled bands on the left, `Columns` areas on top, `Rectangle` areas as dashed outlines; drawings as dashed outlines with their type and name; a red corner on cells with a note.
+- A merge or a drawing cut by `-Area` or `-MaxHeight` keeps its place in the layout and is clipped: centred text of a five-row merge shows in the middle row only, a cut frame has no edge on the cut side. The type and name of a drawing move to its visible corner.
 - Not drawn: picture contents, charts, rotated text (drawn horizontally), colours given by style elements (drawn neutral), header / footer, print area, row / column groups, conditional appearance.
 
 ### Width
@@ -85,4 +86,4 @@ A column-width unit is drawn as 7/8 of a pixel at zoom 1 (0.2315 mm at 96 dpi, a
 
 ### Exit codes
 
-`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a bad parameter.
+`0` — the PNG is written. `1` — nothing written: not Windows, file not found, binary `.mxl` (`MOXCEL`), not a spreadsheet layout (for example a DCS template), unknown `-Area` (or a named drawing instead of a cell area), a layout too wide for `-MaxWidth` at the smallest scale, a bad parameter.

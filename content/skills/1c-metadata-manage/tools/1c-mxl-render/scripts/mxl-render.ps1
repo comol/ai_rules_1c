@@ -561,31 +561,38 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	$measure.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
 
 	# Scale: a width unit is drawn as 7/8 of a pixel at 96 dpi (0.2315 mm) and a height unit as a
-	# quarter of a point (see the header). Zoom out automatically if canvas width exceeds -MaxWidth.
-	$zoomEff = $Zoom
-	$zoomedForMaxWidth = $false
-	$labelFont = $null
-	$rowNumW = 0
-	$laneW = 0
-	$left = 0
-	for ($pass = 0; $pass -lt 2; $pass++) {
-		$pxW = $zoomEff * 7.0 / 8.0
-		$pxPt = (96.0 / 72.0) * $zoomEff
-		if ($labelFont) { $labelFont.Dispose() }
-		$labelFont = New-Object System.Drawing.Font('Arial', [single]([math]::Max(7.0, 7.5 * $pxPt)), [System.Drawing.GraphicsUnit]::Pixel)
-		$rowNumW = [math]::Ceiling($measure.MeasureString([string]($r1 + 1), $labelFont).Width + 6)
-		$laneW = [math]::Ceiling($labelFont.GetHeight() + 6)
-		$left = $laneEnd.Count * $laneW + $rowNumW
-		$estCanvasW = [math]::Ceiling($left + $maxUnits * $pxW + 8)
-		if ($estCanvasW -le $MaxWidth -or $maxUnits -le 0) { break }
-		$availPx = [math]::Max(16.0, $MaxWidth - $left - 8)
-		$newZoom = $availPx / ($maxUnits * 7.0 / 8.0)
-		if ($newZoom -lt 0.02) { $newZoom = 0.02 }
-		if ($newZoom -lt $zoomEff) {
-			$zoomEff = $newZoom
-			$zoomedForMaxWidth = $true
-		} else { break }
+	# quarter of a point (see the header). The canvas width includes the gutters, whose labels
+	# have a minimum size, so it is not proportional to the zoom.
+	function Get-MxrScale([double]$z) {
+		$font = New-Object System.Drawing.Font('Arial', [single]([math]::Max(7.0, 7.5 * $z * 96.0 / 72.0)), [System.Drawing.GraphicsUnit]::Pixel)
+		$numW = [math]::Ceiling($measure.MeasureString([string]($r1 + 1), $font).Width + 6)
+		$lane = [math]::Ceiling($font.GetHeight() + 6)
+		$gutter = $laneEnd.Count * $lane + $numW
+		$width = [int][math]::Max(64, [math]::Ceiling($gutter + $maxUnits * $z * 7.0 / 8.0 + 8))
+		return @{ Zoom = $z; Font = $font; RowNumW = $numW; LaneW = $lane; Left = $gutter; CanvasW = $width }
 	}
+
+	# A canvas wider than -MaxWidth is drawn at the largest scale that fits. Below the minimum
+	# scale nothing can be made out, so the run is refused instead of exceeding the limit.
+	$fit = Get-MxrScale $Zoom
+	$zoomedForMaxWidth = ($fit.CanvasW -gt $MaxWidth)
+	if ($zoomedForMaxWidth) {
+		$lo = [math]::Min(0.02, $Zoom); $hi = $Zoom
+		$fit = Get-MxrScale $lo
+		if ($fit.CanvasW -gt $MaxWidth) {
+			Stop-MxrRun "The layout is too wide for -MaxWidth $MaxWidth px: at the smallest scale ($($lo.ToString('0.####', $inv))x) it takes $($fit.CanvasW) px. Raise -MaxWidth or draw a narrower part with -Area. Nothing was written."
+		}
+		for ($i = 0; $i -lt 20; $i++) {
+			$mid = ($lo + $hi) / 2.0
+			$try = Get-MxrScale $mid
+			if ($try.CanvasW -le $MaxWidth) { $lo = $mid; $fit = $try } else { $hi = $mid }
+		}
+	}
+	$zoomEff = $fit.Zoom
+	$labelFont = $fit.Font
+	$rowNumW = $fit.RowNumW
+	$laneW = $fit.LaneW
+	$left = $fit.Left
 	$pxW = $zoomEff * 7.0 / 8.0
 	$pxPt = (96.0 / 72.0) * $zoomEff
 
@@ -702,18 +709,18 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 
 	# --- Row heights: an explicit row height is points x 4; otherwise the row fits its text ---
 
-	$hiddenRows = 0
 	$rowHeight = @{}
 	$minPx = (New-Object System.Drawing.Font('Arial', [single](10 * $pxPt), [System.Drawing.GraphicsUnit]::Pixel)).GetHeight() + 3 * $pad
-	foreach ($r in $r0..$r1) {
+	function Get-MxrRowHeight([int]$r) {
+		if ($rowHeight.ContainsKey($r)) { return $rowHeight[$r] }
 		$row = $rows[$r]
 		$set = Get-MxrSet $(if ($row) { $row.Set } else { '' })
 		$rf = $null
 		if ($row -and $row.Fmt -gt 0) { $rf = Get-MxrFormat $row.Fmt }
-		if ($rf -and $rf['hidden'] -eq 'true') { $rowHeight[$r] = 0.0; $hiddenRows++; continue }
+		if ($rf -and $rf['hidden'] -eq 'true') { $rowHeight[$r] = 0.0; return 0.0 }
 		$hPt = 0.0
 		if ($rf -and $rf.ContainsKey('height')) { $hPt = ConvertTo-MxrNumber $rf['height'] 0 }
-		if ($hPt -gt 0) { $rowHeight[$r] = $hPt / 4.0 * $pxPt; continue }
+		if ($hPt -gt 0) { $rowHeight[$r] = $hPt / 4.0 * $pxPt; return $rowHeight[$r] }
 		$h = $minPx
 		if ($row) {
 			foreach ($col in $row.Cells.Keys) {
@@ -740,7 +747,10 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 			}
 		}
 		$rowHeight[$r] = $h
+		return $h
 	}
+	$hiddenRows = 0
+	foreach ($r in $r0..$r1) { if ((Get-MxrRowHeight $r) -le 0) { $hiddenRows++ } }
 
 	# --- Canvas geometry ---
 
@@ -751,7 +761,7 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	$y = [double]$top
 	$lastDrawn = $r0 - 1
 	foreach ($r in $r0..$r1) {
-		if ($y + $rowHeight[$r] -gt $MaxHeight - 4) { break }
+		if ($y + $rowHeight[$r] -gt $MaxHeight - 8) { break }
 		$yTop[$r] = $y
 		$y += $rowHeight[$r]
 		$lastDrawn = $r
@@ -759,15 +769,28 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	$yTop[$lastDrawn + 1] = $y
 	$truncated = ($lastDrawn -lt $r1)
 
+	# Top of any row in picture coordinates, rows outside the drawn slice included: a merge or a
+	# drawing cut by the slice keeps its own extent and is clipped, not refitted to what is left.
+	function Get-MxrRowTop([int]$r) {
+		if ($yTop.ContainsKey($r)) { return $yTop[$r] }
+		if ($r -lt $r0) {
+			$t = $yTop[$r0]
+			for ($i = $r0 - 1; $i -ge $r; $i--) { $t -= (Get-MxrRowHeight $i) }
+		} else {
+			$t = $yTop[$lastDrawn + 1]
+			for ($i = $lastDrawn + 1; $i -lt $r; $i++) { $t += (Get-MxrRowHeight $i) }
+		}
+		return $t
+	}
+
 	$contentW = 0.0
 	foreach ($sid in $drawnSetIds.Keys) {
 		$set = Get-MxrSet $sid
 		$b = Get-MxrColBounds $set
 		if ($b.Valid -and $b.W -gt $contentW) { $contentW = $b.W }
 	}
-	$canvasW = [int][math]::Ceiling($left + $contentW + 8)
+	$canvasW = $fit.CanvasW
 	$canvasH = [int][math]::Ceiling($y + 8)
-	if ($canvasW -lt 64) { $canvasW = 64 }
 	if ($canvasH -lt 32) { $canvasH = 32 }
 
 	$bmp = New-Object System.Drawing.Bitmap($canvasW, $canvasH)
@@ -810,12 +833,15 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 			if ($rw -le 0 -or $rh -le 0) { continue }
 			$fmt = Get-MxrCellFormat $mrow $mset $mc
 			$cell = $(if ($mrow) { $mrow.Cells[$mc] } else { $null })
+			$fullY = Get-MxrRowTop $mr
+			$fullH = (Get-MxrRowTop ([math]::Min($rowCount - 1, $mr + $m.H) + 1)) - $fullY
 			$records.Add(@{
 				R = $r0; C = $visC1; C2 = $visC2; Merged = $true; Set = $mset; Bounds = $b
 				ClipLeft = ($mc -lt $b.C0); ClipRight = ($mc2 -gt $b.C1)
 				ClipTop = $true; ClipBottom = ($mr + $m.H -gt $lastDrawn)
 				X = $rx; Y = $ry; W = $rw; H = $rh
 				FullX = ($left + $mset.X[$mc] - $b.X0); FullW = ($mset.X[$mc2 + 1] - $mset.X[$mc])
+				FullY = $fullY; FullH = $fullH
 				Fmt = $fmt; Cell = $cell; Content = (Get-MxrContent $cell $fmt)
 			})
 		}
@@ -847,12 +873,16 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 			$fmt = Get-MxrCellFormat $row $set $c
 			$cell = $null
 			if ($row) { $cell = $row.Cells[$c] }
+			$clipBottom = ($m -and ($r + $m.H -gt $lastDrawn))
+			$fullH = $rh
+			if ($clipBottom) { $fullH = (Get-MxrRowTop ([math]::Min($rowCount - 1, $r + $m.H) + 1)) - $ry }
 			$rec = @{
 				R = $r; C = $visC1; C2 = $visC2; Merged = [bool]$m; Set = $set; Bounds = $b
 				ClipLeft = ($c -lt $b.C0); ClipRight = ($c2 -gt $b.C1)
-				ClipTop = $false; ClipBottom = ($m -and ($r + $m.H -gt $lastDrawn))
+				ClipTop = $false; ClipBottom = $clipBottom
 				X = $rx; Y = $ry; W = $rw; H = $rh
 				FullX = ($left + $set.X[$c] - $b.X0); FullW = ($set.X[$c2 + 1] - $set.X[$c])
+				FullY = $ry; FullH = $fullH
 				Fmt = $fmt; Cell = $cell; Content = (Get-MxrContent $cell $fmt)
 			}
 			$records.Add($rec)
@@ -917,7 +947,7 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 		$clip = New-Object System.Drawing.RectangleF([single]$x1, [single]$rec.Y, [single]($x2 - $x1), [single]$rec.H)
 		$bx = $(if ($rec.ClipLeft -or $rec.ClipRight) { $rec.FullX } else { $x1 })
 		$bw = $(if ($rec.ClipLeft -or $rec.ClipRight) { $rec.FullW } else { $x2 - $x1 })
-		$box = New-Object System.Drawing.RectangleF([single]($bx + $pad), [single]($rec.Y + $pad / 2), [single]([math]::Max(1, $bw - 2 * $pad)), [single]([math]::Max(1, $rec.H - $pad)))
+		$box = New-Object System.Drawing.RectangleF([single]($bx + $pad), [single]($rec.FullY + $pad / 2), [single]([math]::Max(1, $bw - 2 * $pad)), [single]([math]::Max(1, $rec.FullH - $pad)))
 		$g.SetClip($clip)
 		$g.DrawString($rec.Content, $font, $brush, $box, $sf)
 		$g.ResetClip()
@@ -986,24 +1016,34 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 	$dashPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(90, 90, 160), 1)
 	$dashPen.DashStyle = [System.Drawing.Drawing2D.DashStyle]::Dash
 	$drawnDrawings = 0
-	$contentClip = New-Object System.Drawing.RectangleF([single]$left, [single]$top, [single]([math]::Max(1.0, $contentW)), [single]([math]::Max(1.0, $y - $top)))
+	# One pixel past the right and bottom edges: an outline that ends exactly there is still seen.
+	$contentClip = New-Object System.Drawing.RectangleF([single]$left, [single]$top, [single]($contentW + 1), [single]($y - $top + 1))
 	$defBounds = Get-MxrColBounds $sets['']
+	# Columns past the end of the set have the default width; a drawing may end in one of them.
+	function Get-MxrDrawingX([int]$col, [double]$offset) {
+		$set = $sets['']
+		$n = $set.Widths.Length
+		if ($col -lt $n) { $x = $set.X[$col]; $w = $set.Widths[$col] }
+		else { $x = $set.X[$n] + ($col - $n) * $defaultWidth * $pxW; $w = $defaultWidth }
+		return $left + ($x - $defBounds.X0) + [math]::Min($offset, $w) * $pxW
+	}
+	function Get-MxrDrawingY([int]$r, [double]$offset) {
+		return (Get-MxrRowTop $r) + [math]::Min($offset / 4.0 * $pxPt, (Get-MxrRowHeight $r))
+	}
 	foreach ($d in $drawings) {
 		if (-not $defBounds.Valid) { continue }
-		if (-not $yTop.ContainsKey($d.R1) -or -not $yTop.ContainsKey($d.R2)) { continue }
-		$set = $sets['']
-		if ($d.C1 -ge $set.Widths.Length -or $d.C2 -ge $set.Widths.Length) { continue }
-		if ($d.C2 -lt $defBounds.C0 -or $d.C1 -gt $defBounds.C1) { continue }
-		$dx1 = $left + ($set.X[$d.C1] - $defBounds.X0) + [math]::Min($d.C1o, $set.Widths[$d.C1]) * $pxW
-		$dx2 = $left + ($set.X[$d.C2] - $defBounds.X0) + [math]::Min($d.C2o, $set.Widths[$d.C2]) * $pxW
-		$dy1 = $yTop[$d.R1] + [math]::Min($d.R1o / 4.0 * $pxPt, $rowHeight[$d.R1])
-		$dy2 = $yTop[$d.R2] + [math]::Min($d.R2o / 4.0 * $pxPt, $rowHeight[$d.R2])
+		if ($d.R1 -lt 0 -or $d.C1 -lt 0 -or $d.R2 -lt $r0 -or $d.R1 -gt $lastDrawn) { continue }
+		$dx1 = Get-MxrDrawingX $d.C1 $d.C1o
+		$dx2 = Get-MxrDrawingX $d.C2 $d.C2o
+		$dy1 = Get-MxrDrawingY $d.R1 $d.R1o
+		$dy2 = Get-MxrDrawingY $d.R2 $d.R2o
 		if ($dx2 -le $dx1 -or $dy2 -le $dy1) { continue }
+		if ($dx2 -le $left -or $dx1 -ge $left + $contentW -or $dy2 -le $top -or $dy1 -ge $y) { continue }
 		$g.SetClip($contentClip)
 		$g.DrawRectangle($dashPen, [single]$dx1, [single]$dy1, [single]($dx2 - $dx1), [single]($dy2 - $dy1))
 		$label = $d.Type
 		if ($d.Name) { $label = "$($d.Type) $($d.Name)" }
-		$g.DrawString($label, $labelFont, [System.Drawing.Brushes]::DarkSlateBlue, [single]($dx1 + 2), [single]($dy1 + 1))
+		$g.DrawString($label, $labelFont, [System.Drawing.Brushes]::DarkSlateBlue, [single]([math]::Max($dx1, $left) + 2), [single]([math]::Max($dy1, $top) + 1))
 		$g.ResetClip()
 		$drawnDrawings++
 	}
