@@ -393,12 +393,14 @@ foreach ($file in $commandFiles) {
 # Match the installer's direct children. A recursive SKILL.md glob alone
 # misses a directory whose entry point is absent or misnamed.
 $skillRoot = Join-Path $Root 'content/skills'
-foreach ($dir in (Get-ChildItem -LiteralPath $skillRoot -Directory)) {
-    if ($excludedDirs -contains $dir.Name) { continue }
-    $entry = Get-ChildItem -LiteralPath $dir.FullName -File -Filter 'SKILL.md' |
-        Where-Object { $_.Name -ceq 'SKILL.md' }
-    if (-not $entry) {
-        Add-Problem -Level error -File $dir.FullName -Message 'skill directory needs a top-level SKILL.md (exact case)'
+if (Test-Path -LiteralPath $skillRoot -PathType Container) {
+    foreach ($dir in (Get-ChildItem -LiteralPath $skillRoot -Directory)) {
+        if ($excludedDirs -contains $dir.Name) { continue }
+        $entry = Get-ChildItem -LiteralPath $dir.FullName -File -Filter 'SKILL.md' |
+            Where-Object { $_.Name -ceq 'SKILL.md' }
+        if (-not $entry) {
+            Add-Problem -Level error -File $dir.FullName -Message 'skill directory needs a top-level SKILL.md (exact case)'
+        }
     }
 }
 $skillFiles = @(Get-RulesetFiles -Subpath 'content/skills' -Filter 'SKILL.md')
@@ -1144,7 +1146,9 @@ if ($quickBytes -gt $QuickFixMaxBytes) {
 # Locating a procedure adds the source-discovery rule and the code-search skill.
 $searchBytes = $quickBytes
 foreach ($rel in @('content/rules/mcp-first-search.md', 'content/skills/1c-code-search/SKILL.md')) {
-    $searchBytes += Get-BudgetBytes (Join-Path $Root $rel)
+    # Missing search inputs are already reported by the full-cycle check.
+    $path = Join-Path $Root $rel
+    if (Test-Path -LiteralPath $path -PathType Leaf) { $searchBytes += Get-BudgetBytes $path }
 }
 Write-Host ('Quick-fix (with code search): {0:N0} bytes (~{1:N0} tokens), ceiling {2:N0}' -f $searchBytes, [math]::Round($searchBytes / 3.7), $QuickFixSearchMaxBytes)
 if ($searchBytes -gt $QuickFixSearchMaxBytes) {
