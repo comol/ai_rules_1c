@@ -50,7 +50,8 @@ if (-not (Test-Path $ConfigDir -PathType Container)) {
 
 # Длинная форма пути: Resolve-Path/параметр могут нести короткое имя 8.3 (NSHIRO~1), а
 # перечисление файлов отдаёт длинное (nshirokov) — сравнение путей молча не совпадало.
-$ConfigDir = (Get-Item -LiteralPath $ConfigDir -Force).FullName
+# Завершающий разделитель сохраняется в FullName и сдвинул бы относительные пути на символ.
+$ConfigDir = (Get-Item -LiteralPath $ConfigDir -Force).FullName.TrimEnd('\', '/')
 
 $configXml = Join-Path $ConfigDir "Configuration.xml"
 if (-not (Test-Path $configXml)) {

@@ -2643,6 +2643,16 @@ def assert_remove_form_foreign_references(script, runner, work, label):
                                               f"(stdout: {blocked['stdout'][-300:]})")
         assert_true("Other.xml" in blocked["stdout"], f"{label}: reference missed for the name in another case")
         assert_tree_identical(before, snapshot_tree(directory), f"{label}: refused removal, name in another case")
+        # Metadata without a name: the argument stays as typed and still finds the registration.
+        form_meta = os.path.join(directory, "Catalogs", "TestCatalog", "Forms", "ListForm.xml")
+        with open(form_meta, "rb") as handle:
+            original = handle.read()
+        edit_text(form_meta, "<Name>ListForm</Name>", "")
+        nameless = runner(script, lower + ["-DryRun"], directory)
+        assert_equal(0, nameless["exit_code"], f"{label}: another case, form metadata without a name "
+                                               f"(stderr: {nameless['stderr'][-300:]})")
+        with open(form_meta, "wb") as handle:
+            handle.write(original)
     blocked = runner(script, args + ["-Force"], directory)
     assert_equal(2, blocked["exit_code"], f"{label}: -Force without -CleanReferences (stderr: {blocked['stderr'][-300:]})")
     assert_tree_identical(before, snapshot_tree(directory), f"{label}: refused removal")

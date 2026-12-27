@@ -383,7 +383,7 @@ function Resolve-1CMetaTarget {
 			if (-not [System.IO.Path]::IsPathRooted($ConfigDir)) {
 				$ConfigDir = Join-Path (Get-Location).ProviderPath $ConfigDir
 			}
-			$cfgRoot = (Get-Item -LiteralPath $ConfigDir -Force).FullName
+			$cfgRoot = (Get-Item -LiteralPath $ConfigDir -Force).FullName.TrimEnd('\', '/')
 		}
 		$cfgXml = Join-Path $cfgRoot "Configuration.xml"
 		if (-not (Test-Path -LiteralPath $cfgXml -PathType Leaf)) {
@@ -411,7 +411,7 @@ function Resolve-1CMetaTarget {
 	if (-not (Test-Path -LiteralPath $ConfigDir -PathType Container)) {
 		throw "Config directory not found: $ConfigDir"
 	}
-	$cfgRoot = (Get-Item -LiteralPath $ConfigDir -Force).FullName
+	$cfgRoot = (Get-Item -LiteralPath $ConfigDir -Force).FullName.TrimEnd('\', '/')
 	$cfgXml = Join-Path $cfgRoot "Configuration.xml"
 	if (-not (Test-Path -LiteralPath $cfgXml -PathType Leaf)) {
 		throw "Configuration.xml not found in: $cfgRoot"

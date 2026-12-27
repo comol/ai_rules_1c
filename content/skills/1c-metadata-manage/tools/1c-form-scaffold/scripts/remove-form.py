@@ -587,7 +587,7 @@ def canonical_form_name(form_meta_path, form_name):
     names = root.xpath("/*[local-name()='MetaDataObject']/*[local-name()='Form']"
                        "/*[local-name()='Properties']/*[local-name()='Name']")
     actual = (names[0].text or "").strip() if names else ""
-    return actual if actual.lower() == form_name.lower() else form_name
+    return actual if actual.casefold() == form_name.casefold() else form_name
 
 
 def list_files(directory):
@@ -673,7 +673,7 @@ def main():
     # Remove <Form>FormName</Form> from ChildObjects
     form_node_found = False
     for node in root.findall(".//md:ChildObjects/md:Form", NSMAP):
-        if node.text and node.text.strip() == form_name_actual:
+        if node.text and node.text.strip().casefold() == form_name_actual.casefold():
             form_node_found = True
             drop_element_keeping_indent(node)
             break

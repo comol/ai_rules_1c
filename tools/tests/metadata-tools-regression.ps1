@@ -3609,6 +3609,35 @@ Register-Case 'meta-remove: the plan names every file, subsystem and reference; 
     Assert-True ([System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml')).Contains('<DefaultSearchForm/>')) 'the form slot was not cleared'
 }
 
+Register-Case 'meta tools: a trailing separator in -ConfigDir does not change the plan or the reference scan' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    New-MetaRemoveDump $dump '' @('<Catalog>Goods</Catalog>', '<CommonModule>Caller</CommonModule>')
+    $ns = 'xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Goods.xml') "<MetaDataObject $ns><Catalog uuid='33333333-3333-4333-8333-333333333333'><Properties><Name>Goods</Name></Properties></Catalog></MetaDataObject>"
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Goods\Ext\ObjectModule.bsl') '// own'
+    Write-RemoveTestFile (Join-Path $dump 'CommonModules\Caller\Ext\Module.bsl') 'A = 1;'
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\Top.xml') "<MetaDataObject $ns><Subsystem><Properties><Name>Top</Name><Content><xr:Item>Catalog.Goods</xr:Item></Content></Properties><ChildObjects/></Subsystem></MetaDataObject>"
+    Write-RemoveTestFile (Join-Path $dump 'ConfigDumpInfo.xml') '<ConfigDumpInfo><Metadata name="Catalog.Goods" id="1"/></ConfigDumpInfo>'
+    foreach ($tool in @(
+        @{ Path = $MetaRemove; Extra = @('-Object', 'Catalog.Goods', '-DryRun') }
+        @{ Path = $MetaRename; Extra = @('-Object', 'Catalog.Goods', '-NewName', 'Items', '-DryRun') }
+    )) {
+        $name = Split-Path $tool.Path -Leaf
+        $plain = Invoke-Tool $tool.Path (@('-ConfigDir', $dump) + $tool.Extra) $Work
+        Assert-Equal 0 $plain.ExitCode "${name}: $($plain.StdOut) $($plain.StdErr)"
+        Assert-True ($plain.StdOut.Contains('Subsystems\Top.xml') -or $plain.StdOut.Contains('Subsystems/Top.xml')) "$name does not name the subsystem: $($plain.StdOut)"
+        # A relative path: a quoted absolute one with a trailing backslash would escape its closing quote.
+        foreach ($tail in 'cfg\', 'cfg/') {
+            $run = Invoke-Tool $tool.Path (@('-ConfigDir', $tail) + $tool.Extra) $Work
+            Assert-Equal 0 $run.ExitCode "$name '$tail': $($run.StdOut) $($run.StdErr)"
+            Assert-Equal $plain.StdOut $run.StdOut "$name '$tail': the plan differs"
+        }
+    }
+    $run = Invoke-Tool $MetaRemove @('-ConfigDir', 'cfg\', '-Object', 'Catalog.Goods') $Work
+    Assert-Equal 0 $run.ExitCode "subsystem membership blocked the removal: $($run.StdOut)"
+}
+
 # ---------------------------------------------------------------- meta-copy & meta-rename
 
 Register-Case 'meta-copy: clones Document with managed form, ordinary Form.bin, templates and tabular section with fresh UUIDs' {
