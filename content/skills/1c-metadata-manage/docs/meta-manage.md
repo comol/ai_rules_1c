@@ -436,11 +436,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 |-----------|:--------:|-------------|
 | ConfigDir | yes | Root directory of the export (where Configuration.xml is) |
 | Object | yes | Type and name: `Catalog.Товары`, `Document.Заказ`, etc. An external-source table takes four parts: `ExternalDataSource.PG.Table.products` |
-| DryRun | no | Only show what would be deleted, no changes |
+| DryRun | no | Print the plan and all references, no changes. Exit 0 even when the references would block the removal |
 | KeepFiles | no | Don't delete files, only unregister |
-| Force | no | Allow references only for kinds outside the protected list below. Clear affected form slots on removal. |
+| Force | no | Remove despite references, for kinds outside the protected list below. Form slots are cleared, the other references stay broken. Only after the user agrees |
 
 **Protected kinds** — `CommonAttribute`, `CommonCommand`, `CommonPicture`, `FunctionalOption`, `FunctionalOptionsParameter`, `Style`, `StyleItem`, `PaletteColor`, `XDTOPackage` and `Subsystem`. Resolve incoming references first, including subsystem membership, role rights, command interfaces and code. Even with `-Force` or `-KeepFiles`, any match stops removal before the first write.
+
+**Confirming a removal.** Run without `-Force`: the script prints the plan (files, registration, subsystems, form slots) and the references. Without references it removes the object at once; with them it changes nothing and exits **1**. Then show the user the plan and the whole reference list and ask before adding `-Force`, unless they already approved it in this task. `[clearable]` references are form slots that `-Force` empties; `[unresolved]` ones (types, BSL, other) stay broken, and the run lists them again at the end: pass that list to the user.
 
 ## What It Does
 

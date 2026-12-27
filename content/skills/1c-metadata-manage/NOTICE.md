@@ -22,6 +22,7 @@ and travels with every copy of this skill, including installed ones
 - Upstream review at [`69a6715`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/69a6715f99f09f06aa7d29c17f184c806a408d79) (2026-12-20): only `web-test` changed. All merge bases stay unchanged (see `docs/CHANGELOG.md` → `web-manage.md` → "Upstream review 2026-12-20").
 - PowerShell `cf-info`, `form-info`, `meta-info`, `mxl-info`, `role-info`, `skd-info`, `subsystem-info` and `xdto-info` only: [`5688a4f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/5688a4fdbd710f58b92a5848b78fec40cebc0a86) (2026-12-23). Use this revision as the next merge base for these eight files (see `docs/CHANGELOG.md` → `meta-manage.md` and the other seven `*-manage.md` sections).
 - PowerShell `form-compile`, `form-edit` and `form-decompile`, plus Python `form-compile`, only: [`371a888`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/371a888d30839cae443e2d758500a91263dca23c) (2026-12-24). Use this revision as the next merge base for these four files (see `docs/CHANGELOG.md` → `form-manage.md`).
+- PowerShell `meta-remove`, `remove-form` and `remove-template`, plus Python `remove-form`, only: [`e4589dd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/commit/e4589dd8eefc8fff2407535cf06c47d8b3c3e870) (2026-12-27). Use this revision as the next merge base for these four files (see `docs/CHANGELOG.md` → `meta-manage.md`, `form-manage.md`, `template-manage.md`).
 - Licence: MIT
 
 Vendored under `tools/`, with local modifications documented in each file's
@@ -38,9 +39,10 @@ carries its downstream deltas in its own file header:
   any component of the chain is refused before the first mutation), a
   transactional mutation path whose quarantine is discarded only after every
   payload is verifiably back or the transaction has committed, and
-  byte-preserving `ChildObjects` editing. Upstream did not change this file between
-  `2e75b0f` and `4fc37e1` (v1.11). From upstream only the reference check of
-  93d9511a is taken — full-reference matching
+  byte-preserving `ChildObjects` editing. Synced at `e4589dd` (v1.12): canonical
+  form name, full file list and reference summary in the plan. Of the earlier
+  upstream versions only the reference check of
+  93d9511a was taken — full-reference matching
   (the old `Form.<Name>` tail match blanked other objects' and `CommonForm` slots)
   and a scan of the rest of the configuration — plus case-insensitive parameter
   names; cleaning foreign references is the separate `-CleanReferences` switch

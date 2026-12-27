@@ -2628,7 +2628,21 @@ def assert_remove_form_foreign_references(script, runner, work, label):
     assert_true("Other.xml" in dry["stdout"] and "DefaultChoiceForm" in dry["stdout"],
                 f"{label}: the plan does not name the foreign reference:\n{dry['stdout']}")
 
+    assert_true(os.path.join("Ext", "Form.xml") in dry["stdout"] and "file(s))" in dry["stdout"],
+                f"{label}: the plan does not list the form's files:\n{dry['stdout']}")
+    assert_true("only after the user confirms this plan" in dry["stdout"],
+                f"{label}: the plan does not ask for the user's consent:\n{dry['stdout']}")
+
     before = snapshot_tree(directory)
+    if os.path.exists(os.path.join(directory, "Catalogs", "testcatalog.XML")):
+        # A case-insensitive filesystem finds the form by any case; the reference scan
+        # must then use the form's own name, or the foreign reference goes unnoticed.
+        lower = [a if a != "ListForm" else "listform" for a in args]
+        blocked = runner(script, lower + ["-Force"], directory)
+        assert_equal(2, blocked["exit_code"], f"{label}: -Force with the name in another case "
+                                              f"(stdout: {blocked['stdout'][-300:]})")
+        assert_true("Other.xml" in blocked["stdout"], f"{label}: reference missed for the name in another case")
+        assert_tree_identical(before, snapshot_tree(directory), f"{label}: refused removal, name in another case")
     blocked = runner(script, args + ["-Force"], directory)
     assert_equal(2, blocked["exit_code"], f"{label}: -Force without -CleanReferences (stderr: {blocked['stderr'][-300:]})")
     assert_tree_identical(before, snapshot_tree(directory), f"{label}: refused removal")

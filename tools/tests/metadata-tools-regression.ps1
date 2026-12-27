@@ -2087,6 +2087,40 @@ Register-Case 'template-remove: -DryRun and a missing -Force change nothing, -Fo
     Assert-CompactXml $owner
 }
 
+Register-Case 'template-remove: references from other files block -Force; -AllowBrokenReferences leaves them as they are' {
+    param($work)
+    $dump = Join-Path $work 'cfg'
+    New-MetaRemoveDump $dump '' @('<Report>Sales</Report>', '<Report>Other</Report>')
+    $ns = 'xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"'
+    $owner = Join-Path $dump 'Reports\Sales.xml'
+    $other = Join-Path $dump 'Reports\Other.xml'
+    Write-RemoveTestFile $owner "<MetaDataObject $ns><Report><Properties><Name>Sales</Name><MainDataCompositionSchema>Report.Sales.Template.Main</MainDataCompositionSchema></Properties><ChildObjects><Template>Main</Template><Template>MainExtra</Template></ChildObjects></Report></MetaDataObject>"
+    Write-RemoveTestFile (Join-Path $dump 'Reports\Sales\Templates\Main.xml') "<MetaDataObject $ns><Template><Properties><Name>Main</Name></Properties></Template></MetaDataObject>"
+    Write-RemoveTestFile (Join-Path $dump 'Reports\Sales\Templates\Main\Ext\Template.xml') '<DataCompositionSchema/>'
+    Write-RemoveTestFile $other "<MetaDataObject $ns><Report><Properties><Name>Other</Name><MainDataCompositionSchema>Report.Sales.Template.Main</MainDataCompositionSchema><VariantsStorage>Report.Sales.Template.MainExtra</VariantsStorage></Properties><ChildObjects/></Report></MetaDataObject>"
+    $removeTemplate = Join-Path $ToolsDir '1c-template-manage\scripts\remove-template.ps1'
+    # The argument differs from the metadata in case only: Windows finds the file, the scan must still see the reference.
+    $common = @('-ObjectName', 'Sales', '-TemplateName', 'main', '-SrcDir', (Join-Path $dump 'Reports'))
+    $before = Get-TreeSnapshot $dump
+    $otherText = (Get-FileFacts $other).Text
+
+    $run = Invoke-Tool $removeTemplate ($common + @('-DryRun')) $work
+    Assert-Equal 0 $run.ExitCode "dry run (stderr: $($run.StdErr))"
+    foreach ($expect in 'Found 1 reference(s) to Report.Sales.Template.Main from other files', '[unresolved] Reports\Other.xml <MainDataCompositionSchema>', 'Ext\Template.xml', 'clear MainDataCompositionSchema', 'user confirms this plan') {
+        Assert-True ($run.StdOut.Contains($expect)) "the plan lacks '$expect': $($run.StdOut)"
+    }
+    $run = Invoke-Tool $removeTemplate ($common + @('-Force')) $work
+    Assert-Equal 2 $run.ExitCode "-Force must stop on a foreign reference: $($run.StdOut) $($run.StdErr)"
+    Assert-TreeIdentical $before (Get-TreeSnapshot $dump) 'blocked removal'
+
+    $run = Invoke-Tool $removeTemplate ($common + @('-Force', '-AllowBrokenReferences')) $work
+    Assert-Equal 0 $run.ExitCode "-AllowBrokenReferences (stderr: $($run.StdErr))"
+    Assert-Equal $otherText (Get-FileFacts $other).Text 'the referencing file was modified'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Reports\Sales\Templates\Main.xml'))) 'template descriptor survived'
+    $text = (Get-FileFacts $owner).Text
+    Assert-True ($text.Contains('<MainDataCompositionSchema/>') -and $text.Contains('<Template>MainExtra</Template>') -and -not $text.Contains('<Template>Main</Template>')) "owner after removal: $text"
+}
+
 Register-Case 'help-add: EPF format version from the owner, trailing slash, existing page kept' {
     param($work)
     Copy-Fixture 'epf-with-form' $work
@@ -3529,6 +3563,50 @@ Register-Case 'meta-remove: existing scenarios stay intact (subsystem clean, -Dr
     $cfgAfter = [System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml'))
     Assert-True ($cfgAfter.Contains('<DefaultReportForm/>')) "DefaultReportForm was not cleared to self-closing tag: $cfgAfter"
     Assert-True (-not $cfgAfter.Contains('<CommonForm>SharedForm</CommonForm>')) 'SharedForm still in ChildObjects'
+}
+
+Register-Case 'meta-remove: the plan names every file, subsystem and reference; -DryRun reports a blocked removal without failing' {
+    param($Work)
+    $dump = Join-Path $Work 'cfg'
+    New-MetaRemoveDump $dump '<DefaultSearchForm>Catalog.Goods.Form.Pick</DefaultSearchForm>' @('<Catalog>Goods</Catalog>', '<Style>Used</Style>')
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Goods.xml') '<MetaDataObject><Catalog><Properties><Name>Goods</Name></Properties></Catalog></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Catalogs\Goods\Ext\ObjectModule.bsl') '// own'
+    Write-RemoveTestFile (Join-Path $dump 'Styles\Used.xml') '<MetaDataObject><Style><Properties><Name>Used</Name></Properties></Style></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'CommonForms\Holder\Ext\Form.xml') '<Form><Style>Style.Used</Style></Form>'
+    $sub = '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"><Subsystem><Properties><Name>{0}</Name><Content><xr:Item>Catalog.Goods</xr:Item><xr:Item>Catalog.GoodsExtra</xr:Item></Content></Properties><ChildObjects/></Subsystem></MetaDataObject>'
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\Top.xml') ($sub -f 'Top')
+    Write-RemoveTestFile (Join-Path $dump 'Subsystems\Top\Subsystems\Nested.xml') ($sub -f 'Nested')
+    # More than the 20 lines the old output was cut at.
+    foreach ($i in 1..25) {
+        Write-RemoveTestFile (Join-Path $dump ('CommonModules\M{0:00}\Ext\Module.bsl' -f $i)) 'A = Catalogs.Goods.EmptyRef();'
+    }
+    $before = Get-TreeSnapshot $dump
+    $common = @('-ConfigDir', $dump, '-Object', 'Catalog.Goods')
+
+    $dry = Invoke-Tool $MetaRemove ($common + @('-DryRun')) $Work
+    Assert-Equal 0 $dry.ExitCode "-DryRun with references is a report, not a failure: $($dry.StdOut) $($dry.StdErr)"
+    foreach ($expect in 'Catalogs\Goods\Ext\ObjectModule.bsl', "Subsystems\Top.xml: remove from subsystem 'Top'", "Subsystems\Top\Subsystems\Nested.xml: remove from subsystem 'Nested'",
+        'Found 26 reference(s)', '[clearable] Configuration.xml', '[unresolved] CommonModules\M25\Ext\Module.bsl', 'would be blocked by 26 reference(s)', 'Would remove <Catalog>Goods</Catalog>') {
+        Assert-True ($dry.StdOut.Contains($expect)) "the dry run lacks '$expect': $($dry.StdOut)"
+    }
+    Assert-True (-not $dry.StdOut.Contains('[OK]    Removed')) "a dry run reported a removal as done: $($dry.StdOut)"
+
+    $blocked = Invoke-Tool $MetaRemove $common $Work
+    Assert-Equal 1 $blocked.ExitCode "references must block without -Force: $($blocked.StdOut)"
+    Assert-True ($blocked.StdOut.Contains('-Force would clear 1 form slot') -and $blocked.StdOut.Contains('-Force would NOT fix 25 reference(s)') -and $blocked.StdOut.Contains('user confirms this plan')) "blocked message: $($blocked.StdOut)"
+    $protected = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Style.Used', '-DryRun', '-Force') $Work
+    Assert-Equal 0 $protected.ExitCode "protected dry run: $($protected.StdOut) $($protected.StdErr)"
+    Assert-True ($protected.StdOut.Contains('would be blocked') -and $protected.StdOut.Contains('-Force cannot override')) "protected dry run message: $($protected.StdOut)"
+    Assert-TreeIdentical $before (Get-TreeSnapshot $dump) 'dry runs and the refusal'
+
+    $run = Invoke-Tool $MetaRemove ($common + @('-Force')) $Work
+    Assert-Equal 0 $run.ExitCode "-Force: $($run.StdOut) $($run.StdErr)"
+    Assert-True ($run.StdOut -match 'were NOT modified and remain broken:(\r?\n\s+CommonModules\\M\d\d\\\S+ — pattern: \S+){25}') "the references left broken are not listed: $($run.StdOut)"
+    foreach ($file in 'Subsystems\Top.xml', 'Subsystems\Top\Subsystems\Nested.xml') {
+        $text = [System.IO.File]::ReadAllText((Join-Path $dump $file))
+        Assert-True (-not $text.Contains('>Catalog.Goods<') -and $text.Contains('>Catalog.GoodsExtra<')) "$file after removal: $text"
+    }
+    Assert-True ([System.IO.File]::ReadAllText((Join-Path $dump 'Configuration.xml')).Contains('<DefaultSearchForm/>')) 'the form slot was not cleared'
 }
 
 # ---------------------------------------------------------------- meta-copy & meta-rename

@@ -1,6 +1,6 @@
-﻿# form-remove v1.11 — Remove form from 1C object
+﻿# form-remove v1.12 — Remove form from 1C object
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills, synced at
-#         2e75b0f483eb020e9f09562d1a7be1982bc5ac6e.
+#         e4589dd8eefc (v1.12).
 # Licence: MIT, Copyright (c) 2025-2026 Nick Shirokov. Full notice and permission
 #          text: ../../../NOTICE.md (installed as skills/1c-metadata-manage/NOTICE.md).
 # Local: hardening on top of upstream, kept in step with remove-form.py —
@@ -11,7 +11,9 @@
 #        "Form.<Name>" tail, scan of the rest of the configuration) and ProviderPath
 #        (d7a66b63). Upstream's -Force means "also clean foreign references"; here
 #        -Force stays the deletion gate and the cleaning is the separate
-#        -CleanReferences switch, inside the same transaction.
+#        -CleanReferences switch, inside the same transaction. From 1.12: the form's
+#        name in its canonical case, the full file list and the reference summary in
+#        the plan, English messages for the checks shared with upstream.
 param(
 	[Parameter(Mandatory)]
 	[Alias("ProcessorName")]
@@ -172,7 +174,7 @@ Assert-Identifier $FormName "формы (-FormName)"
 
 $rootXmlPath = Join-Path $SrcDir "$ObjectName.xml"
 if (-not (Test-Path $rootXmlPath)) {
-	Deny "Корневой файл обработки не найден: $rootXmlPath" 1
+	Deny "Root object XML not found: $rootXmlPath" 1
 }
 
 $processorDir = Join-Path $SrcDir $ObjectName
@@ -196,8 +198,19 @@ foreach ($pair in @(
 }
 
 if (-not (Test-Path $formMetaPath)) {
-	Deny "Метаданные формы не найдены: $formMetaPath" 1
+	Deny "Form metadata not found: $formMetaPath" 1
 }
+
+# The form's name in its canonical case, from its own metadata: on Windows the argument
+# may differ in case and still find the file, while the scan below compares references
+# case-sensitively and would report none.
+$formNameActual = $FormName
+try {
+	$formMetaDoc = New-Object System.Xml.XmlDocument
+	$formMetaDoc.Load((Resolve-Path -LiteralPath $formMetaPath).ProviderPath)
+	$formMetaName = $formMetaDoc.SelectSingleNode("/*[local-name()='MetaDataObject']/*[local-name()='Form']/*[local-name()='Properties']/*[local-name()='Name']")
+	if ($formMetaName -and $formMetaName.InnerText.Trim() -eq $FormName) { $formNameActual = $formMetaName.InnerText.Trim() }
+} catch { }
 
 # --- Preflight: parse and modify XML in memory before deleting anything ---
 
@@ -215,18 +228,18 @@ foreach ($c in $xmlDoc.DocumentElement.ChildNodes) {
 	if ($c.NodeType -eq [System.Xml.XmlNodeType]::Element) { $typeNode = $c; break }
 }
 if (-not $typeNode) {
-	Deny "Не удалось определить вид объекта в $rootXmlPath" 1
+	Deny "Cannot determine object kind in $rootXmlPath" 1
 }
 $mdType = $typeNode.LocalName
 $nameNode = $typeNode.SelectSingleNode("md:Properties/md:Name", $nsMgr)
 $objMetaName = if ($nameNode -and $nameNode.InnerText.Trim()) { $nameNode.InnerText.Trim() } else { $ObjectName }
-$formRef = "$mdType.$objMetaName.Form.$FormName"
+$formRef = "$mdType.$objMetaName.Form.$formNameActual"
 
 # Удалить <Form>FormName</Form> из ChildObjects
 $formNodes = $xmlDoc.SelectNodes("//md:ChildObjects/md:Form", $nsMgr)
 $formNodeFound = $false
 foreach ($node in $formNodes) {
-	if ($node.InnerText -eq $FormName) {
+	if ($node.InnerText -eq $formNameActual) {
 		$formNodeFound = $true
 		Remove-NodeWithIndent $node
 		break
@@ -296,12 +309,17 @@ if ($CleanReferences) {
 # --- Safety gate ---
 
 Write-Host "Planned changes:"
-Write-Host "  modify: $rootXmlPath (remove ChildObjects/Form '$FormName')"
+Write-Host "  modify: $rootXmlPath (remove ChildObjects/Form '$formNameActual')"
 foreach ($step in $ownTouched) {
 	Write-Host "  modify: $rootXmlPath ($step)"
 }
 Write-Host "  delete: $formMetaPath"
-if (Test-Path $formDir) { Write-Host "  delete: $formDir (recursive)" }
+if (Test-Path $formDir) {
+	$formFiles = [string[]]@(Get-ChildItem -LiteralPath $formDir -Recurse -File -Force | ForEach-Object { $_.FullName.Substring((Resolve-Full $formDir).Length + 1) })
+	[System.Array]::Sort($formFiles, [System.StringComparer]::Ordinal)
+	Write-Host "  delete: $formDir (recursive, $($formFiles.Count) file(s))"
+	foreach ($formFile in $formFiles) { Write-Host "    $formFile" }
+}
 if ($foreign.Count -gt 0) {
 	Write-Host "References to $formRef from other files: $($foreign.Count)"
 	foreach ($ref in $foreign) {
@@ -316,8 +334,12 @@ if ($foreign.Count -gt 0) {
 	}
 	if (-not $CleanReferences) {
 		Write-Host "  These references block the removal: clear them by hand, or add -CleanReferences to clear them in the same transaction."
+		Write-Host "  Add -CleanReferences only after the user confirms this plan, or if the user already approved it in this task."
 	}
+} elseif ($configFound) {
+	Write-Host "[OK] No references from other files."
 }
+Write-Host "[INFO] XML references only; BSL calls (e.g. ОткрытьФорму) are not scanned."
 if (-not $configFound) {
 	Write-Host "[WARN] Configuration.xml not found within three levels above -SrcDir: only $scanRoot was checked for references."
 }
@@ -490,7 +512,7 @@ if ($formDirExisted) {
 	Write-Host "[OK] Removed directory: $formDir"
 }
 Write-Host "[OK] Removed file: $formMetaPath"
-Write-Host "[OK] Form $FormName removed from $rootXmlPath"
+Write-Host "[OK] Form $formNameActual removed from $rootXmlPath"
 foreach ($ref in $foreign) {
 	if ($ref.Doc) { Write-Host "[OK] Cleared reference in $($ref.Rel): $(($ref.Touched | Sort-Object -Unique) -join ', ')" }
 }

@@ -2,6 +2,8 @@
 
 ## Не выпущено
 
+- Удаление форм, макетов и объектов в `1c-metadata-manage` (`remove-form` v1.12, `remove-template` v1.10, `meta-remove` v1.19; перенос из cc-1c-skills `e4589dd`, COM-17442): до любых изменений скрипты печатают полный план, то есть все удаляемые файлы, подсистемы и ссылки. `meta-remove` показывает весь список ссылок, а не первые 20, отделяет слоты форм, которые очистит `-Force`, от ссылок, которые останутся битыми, а `-DryRun` при найденных ссылках завершается с кодом 0. `remove-template` теперь ищет ссылки на макет в других XML-файлах и без нового ключа `-AllowBrokenReferences` не удаляет такой макет. `remove-form` находит чужие ссылки, даже если имя формы указано в другом регистре. Перед удалением с найденными ссылками агент показывает план пользователю и спрашивает согласие.
+
 - Расширения, макеты EDT, правила PowerShell 5.1/7 и приёмка по ТЗ (`mxl-info.ps1`, `cfe-patch-method.ps1`, `content/skills/1c-metadata-manage/docs/mxl-manage.md`, `cfe-manage.md`, `content/rules/edt-workflow.md`, `content/skills/powershell-windows/SKILL.md`, `content/rules/verification-delivery.md`, `content/agents/code-reviewer.md`; коммиты `3ea64f2`, `b58b21b`, COM-15976):
   - `mxl-info.ps1`: read-only чтение макетов EDT `Template.mxlx` (корректное имя макета и статус `Поддержка: не определена (EDT)`), разрешение каталога макета (`Ext/Template.xml` → `Template.mxlx`) и фильтр по одной области `-AreaName` / `-Area`;
   - `cfe-patch-method.ps1`: отказ до записи при незаимствованном объекте или форме (с подсказкой `cfe-borrow.ps1`) и сводная связка read-only аудита расширения относительно базовой конфигурации (`cfe-diff` + `cfe-borrow -Check` + `cfe-patch-method -Check` + `cfe-validate -ConfigPath`);

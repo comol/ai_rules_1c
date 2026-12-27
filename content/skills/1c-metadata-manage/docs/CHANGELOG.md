@@ -448,6 +448,16 @@ The PowerShell script `tools/1c-epf-validate/scripts/epf-validate.ps1` was refre
 
 ## form-manage.md
 
+### Upstream sync 2026-12-27 (e4589dd)
+
+[`371a888...e4589dd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/371a888d3083...e4589dd8eefc): `form-remove` v1.11 → **v1.12**, both runtimes (`remove-form.ps1`, `remove-form.py`). Combined note for the three removal tools; `meta-remove` and `remove-template` have their own sections below.
+
+- **Form name in its canonical case**: on Windows `-FormName listform` found `ListForm.xml`, but the reference scan is case-sensitive and reported no foreign references, so the removal went on and left them broken. The name is now read from the form's own metadata (accepted only when it differs in case).
+- **The plan lists every file** of the form directory, says when no other file references the form, reminds that BSL calls are not scanned, and asks for the user's consent before `-CleanReferences`.
+- Messages shared with upstream are in English.
+
+Kept local: `-DryRun` / `-Force` gate with exit 2, `-CleanReferences` as a separate switch (upstream's `-Force` cleans implicitly), name validation, link refusal and the quarantine transaction. Not needed here: upstream's directory-prefix fix (the local scan already compared with a trailing separator) and the "unresolved" warning (a reference that cannot be cleared stops the run before the first write).
+
 ### Upstream sync 2026-12-24 (371a888)
 
 [`5688a4f...371a888`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/5688a4fdbd71...371a888d3083): `form-compile` v1.244 → **v1.248** (PowerShell and Python), `form-edit` v1.60 → **v1.64**, `form-decompile` v0.160 → **v0.162** (merge base `29a3a9e`; the four files did not change upstream between `4fc37e1` and `5688a4f`). All local deltas of these files are kept.
@@ -638,6 +648,17 @@ The PowerShell scripts under `tools/1c-interface-manage/scripts/` were refreshed
 - **`interface-validate`** — universal validator improvements (one-liner output by default, `-Detailed`, folder path auto-resolution) — see `role-manage.md` → "Recent Additions".
 
 ## meta-manage.md
+
+### Upstream sync 2026-12-27 (e4589dd)
+
+[`371a888...e4589dd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/371a888d3083...e4589dd8eefc): `meta-remove` local v1.18 → **v1.19** (upstream v1.15 → v1.16).
+
+- **Plan before any change**: every file of the object, the registration, the subsystems (file and name, nested ones included) and the form slots.
+- **The whole reference list**, not the first 20, each marked `[clearable]` (form slot, `-Force` empties it) or `[unresolved]` (type, BSL, other; stays broken). After `-Force` the references left broken are listed again.
+- **`-DryRun` with references** prints the plan and what `-Force` would do and exits **0**; it used to stop with exit 1 before showing the rest. The dry run no longer prints `[OK] Removed …` for things it did not do.
+- Subsystems are collected once for the plan and cleaned from that list through the shared `Save-XmlPreservingStyle` (the inlined copy of it is gone).
+
+Kept local: the shared reference engine `MetadataReferences.ps1`, protected kinds that `-Force` cannot override (with `-DryRun` they are reported as blocked, exit 0), the four-part reference of an external-source table in subsystems, `WindowsFs.ps1`, support guard. Not taken: `disable-model-invocation` (one shared skill here), Python `meta-remove` (only the PowerShell runtime is shipped).
 
 ### Upstream sync 2026-12-24 (5688a4f) — unified `*-info` paging footer and limits
 
@@ -1103,6 +1124,17 @@ Local: `.dev.env` `SUPPORT_GUARD` wins in every copy, fail-closed on an unreadab
 Local fix (same sync): the fail-closed branch also caught a `ParentConfigurations.bin` of 32 bytes or less — the empty container a configuration keeps once vendor support was removed completely (upstream spec: ~16 bytes; the `*-info` tools already reported it as "removed") — and refused every edit of such a configuration. All 19 PowerShell copies of `Assert-EditAllowed`, the three Python copies and the Claude Code hook now treat it as "nothing on support"; an unparseable larger file stays fail-closed. Pinned by `metadata-tools-regression.ps1` (meta-edit on both shapes) and the hook parity test.
 
 ## template-manage.md
+
+### Upstream sync 2026-12-27 (e4589dd)
+
+[`371a888...e4589dd`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/371a888d3083...e4589dd8eefc): `template-remove` (`remove-template.ps1`) v1.9 → **v1.10**.
+
+- **References from other files** (`Report.X.Template.Y` as an element value) are searched under the configuration root and listed as `[unresolved]`. Upstream proceeds with them on `-Force`; here `-Force` is the ordinary deletion gate, so the consent is a separate switch: `-Force` alone exits 2, `-Force -AllowBrokenReferences` removes the template and leaves the references as they are.
+- The template name is taken from its metadata when the argument differs in case; the plan lists every file and the cleared `MainDataCompositionSchema`.
+- Without `Configuration.xml` above `-SrcDir` the object's own directory is scanned (local, as in `remove-form`; upstream scans nothing).
+- **Local fix**: a cleared `MainDataCompositionSchema` is written as `<MainDataCompositionSchema/>`, not as an open and close pair.
+
+Not taken: Python `template-remove` (only the PowerShell runtime is shipped).
 
 ### Upstream sync 2026-12-06 (8b65398)
 

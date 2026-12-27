@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# remove-form v1.11 — Remove form from 1C object
+# remove-form v1.12 — Remove form from 1C object
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills, synced at
-#         2e75b0f483eb020e9f09562d1a7be1982bc5ac6e — the same upstream state the
+#         e4589dd8eefc (v1.12) — the same upstream state the
 #         vendored remove-form.ps1 was synced from.
 # Licence: MIT, Copyright (c) 2025-2026 Nick Shirokov. Full notice and permission
 #          text: ../../../NOTICE.md (installed as
@@ -21,7 +21,9 @@
 #        tail, a scan of the rest of the configuration) and the case-insensitive
 #        parameter names (d325a3d5). Upstream's -Force also cleans foreign
 #        references; here -Force stays the deletion gate and the cleaning is the
-#        separate -CleanReferences switch, inside the same transaction.
+#        separate -CleanReferences switch, inside the same transaction. From 1.12:
+#        the form's name in its canonical case, the full file list and the reference
+#        summary in the plan, English messages for the checks shared with upstream.
 
 import argparse
 import os
@@ -574,6 +576,26 @@ def find_foreign_references(scan_root, skip_files, skip_dirs, form_ref):
     return found
 
 
+def canonical_form_name(form_meta_path, form_name):
+    """The form's name in its canonical case, from its own metadata: on Windows the
+    argument may differ in case and still find the file, while the reference scan is
+    case-sensitive and would report none. Same as in remove-form.ps1."""
+    try:
+        root = etree.parse(form_meta_path).getroot()
+    except (OSError, etree.XMLSyntaxError):
+        return form_name
+    names = root.xpath("/*[local-name()='MetaDataObject']/*[local-name()='Form']"
+                       "/*[local-name()='Properties']/*[local-name()='Name']")
+    actual = (names[0].text or "").strip() if names else ""
+    return actual if actual.lower() == form_name.lower() else form_name
+
+
+def list_files(directory):
+    """Files under *directory*, relative, in ordinal order - the plan names every one."""
+    return sorted(os.path.relpath(os.path.join(dirpath, fn), directory)
+                  for dirpath, _dirnames, filenames in os.walk(directory) for fn in filenames)
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -604,7 +626,7 @@ def main():
 
     root_xml_path = os.path.join(src_dir, f"{object_name}.xml")
     if not os.path.exists(root_xml_path):
-        die(f"Корневой файл обработки не найден: {root_xml_path}", 1)
+        die(f"Root object XML not found: {root_xml_path}", 1)
 
     processor_dir = os.path.join(src_dir, object_name)
     forms_dir = os.path.join(processor_dir, "Forms")
@@ -626,7 +648,9 @@ def main():
         require_chain(src_dir, target, label)
 
     if not os.path.exists(form_meta_path):
-        die(f"Метаданные формы не найдены: {form_meta_path}", 1)
+        die(f"Form metadata not found: {form_meta_path}", 1)
+
+    form_name_actual = canonical_form_name(form_meta_path, form_name)
 
     # --- Preflight: parse and modify XML in memory before deleting anything ---
 
@@ -638,18 +662,18 @@ def main():
     # Kind and name of the object: the full form reference is built from them.
     type_node = next((c for c in root if isinstance(c.tag, str)), None)
     if type_node is None:
-        die(f"Не удалось определить вид объекта в {root_xml_path}", 1)
+        die(f"Cannot determine object kind in {root_xml_path}", 1)
     md_type = etree.QName(type_node).localname
     name_node = type_node.find("md:Properties/md:Name", NSMAP)
     obj_meta_name = (name_node.text or "").strip() if name_node is not None else ""
     if not obj_meta_name:
         obj_meta_name = object_name
-    form_ref = f"{md_type}.{obj_meta_name}.Form.{form_name}"
+    form_ref = f"{md_type}.{obj_meta_name}.Form.{form_name_actual}"
 
     # Remove <Form>FormName</Form> from ChildObjects
     form_node_found = False
     for node in root.findall(".//md:ChildObjects/md:Form", NSMAP):
-        if node.text and node.text.strip() == form_name:
+        if node.text and node.text.strip() == form_name_actual:
             form_node_found = True
             drop_element_keeping_indent(node)
             break
@@ -708,12 +732,15 @@ def main():
     # --- Safety gate ---
 
     print("Planned changes:")
-    print(f"  modify: {root_xml_path} (remove ChildObjects/Form '{form_name}')")
+    print(f"  modify: {root_xml_path} (remove ChildObjects/Form '{form_name_actual}')")
     for step in own_touched:
         print(f"  modify: {root_xml_path} ({step})")
     print(f"  delete: {form_meta_path}")
     if os.path.isdir(form_dir):
-        print(f"  delete: {form_dir} (recursive)")
+        form_files = list_files(form_dir)
+        print(f"  delete: {form_dir} (recursive, {len(form_files)} file(s))")
+        for form_file in form_files:
+            print(f"    {form_file}")
     if foreign:
         print(f"References to {form_ref} from other files: {len(foreign)}")
         for ref in foreign:
@@ -726,6 +753,11 @@ def main():
         if not args.CleanReferences:
             print("  These references block the removal: clear them by hand, or add "
                   "-CleanReferences to clear them in the same transaction.")
+            print("  Add -CleanReferences only after the user confirms this plan, or if the "
+                  "user already approved it in this task.")
+    elif config_found:
+        print("[OK] No references from other files.")
+    print("[INFO] XML references only; BSL calls (e.g. ОткрытьФорму) are not scanned.")
     if not config_found:
         print(f"[WARN] Configuration.xml not found within three levels above -SrcDir: "
               f"only {scan_root} was checked for references.")
@@ -792,7 +824,7 @@ def main():
     if form_dir_existed:
         print(f"[OK] Removed directory: {form_dir}")
     print(f"[OK] Removed file: {form_meta_path}")
-    print(f"[OK] Form {form_name} removed from {root_xml_path}")
+    print(f"[OK] Form {form_name_actual} removed from {root_xml_path}")
     for ref in foreign:
         if ref["payload"] is not None:
             print(f"[OK] Cleared reference in {ref['rel']}: "
