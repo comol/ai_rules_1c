@@ -86,6 +86,8 @@ Routing rules:
 
 Before dispatch, confirm that the active client's reviewer definition or supported invocation override selects that model. A setting that has not been rendered into the installed agent is insufficient; never silently substitute inheritance or another model. This is a launch condition, not a change to installer tier resolution for other agents.
 
+For a requested cross-vendor review, check that the selected reviewer is from a different vendor before dispatch. Confirm the actual author and reviewer runs where the client exposes them. A new chat, a role name or a different model label alone cannot establish that condition. If the selected model does not qualify, skip dispatch. If either vendor is unknown, report the uncertainty. A parent review cannot satisfy an outstanding cross-vendor request. For a regular review, bind findings to the supplied revision or diff and return the evidence and outstanding checks. Keep the cold reader's input limited to the diff and paths.
+
 When the gate is not satisfied, skip the review subagent. If the user requested a review, the parent performs it directly and states that no separate reviewer ran; do not replace it with another subagent. No pipeline stage launches a reviewer on its own, and an explicitly selected model does not itself trigger a review: the catalog's request conditions still apply.
 
 This gate does **not** disable `review_1c_code`, other MCP validators, the parent's spec-compliance check, or full-cycle review by the parent (`verification-delivery.md → Soft gate C`).

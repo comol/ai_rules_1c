@@ -10,6 +10,8 @@ Adapted from [`mattpocock/skills`](https://github.com/mattpocock/skills) (`skill
 
 **When to use:** the user says 'handoff', 'compact session', 'save context for continuation', 'brief the next session', 'сделай handoff', 'передай контекст', 'сохрани контекст для продолжения', or invokes `/handoff` — so a fresh agent (new chat, another machine, another AI client) continues without re-discovering the context.
 
+For a requested transfer before a session or subscription limit, use the client's reported remaining capacity if available. Save at the last verified step before starting work that may outlast the session. If the limit is unknown, avoid estimating it. For example, after submitting a long check, record its task ID, target revision, pending status and how to retrieve the result so the next session can resume without submitting it twice. An authorized handoff needs only the current task and its artifacts, even when a client can browse other chats.
+
 ## Argument
 
 - If the argument looks like a path (ends with `.md` or points to an existing directory) → **target path**.

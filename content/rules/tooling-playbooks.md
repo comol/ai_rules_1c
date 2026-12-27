@@ -88,6 +88,8 @@ Method — `standards(name="systematic-debugging")` (`DEBUG_FAST_PATH` for direc
 4. `search_code` → `codesearch` — every related code pattern; after the refactor `search_code` (`detail_level="L3"`, high `top_k`) → `codesearch` — no old references remain.
 5. The closing gate from `verification-gates.md` once, reusing fresh Stage 3 evidence. A refactor large enough for the subagent pipeline — `subagent-pipeline.md → Stage 3` (`1c-refactoring`).
 
+For an export moving between common modules, use the move plan in `content/skills/1c-impact/SKILL.md` before editing. Reconcile the final diff with its call sites.
+
 ## Generating / Modifying Metadata XML
 
 Step 0 is the execution decision: load the **`1c-metadata-manage`** skill (`SKILL.md` → domain doc) **before** writing or modifying any XML — the mutation is driven by the skill's tools (hard gate, `AGENTS.md → Skills and Subagents`; exceptions in `SKILL.md → Hard rule`); MCP calls gather evidence around the run, they do not replace it.

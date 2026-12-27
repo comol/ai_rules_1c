@@ -72,6 +72,8 @@ EDT-MCP is the better source when the question is about the **live workspace** r
 
 `search_in_code` is literal / regex and **not** ru/en dialect aware — a query written in one BSL language variant will miss the other. It ranks with `rg`: use it for text questions when the live workspace is ahead of the disk, never as a replacement for indexed analysis.
 
+Keep wrapper examples separate from native CLI instructions. In `edt-bridge` v0.80.0, check the wrapper's help for `change-platform-version`, `clean-refs` and `fix-form-ids`. Before suggesting a command for `1cedtcli`, verify the operation and flags in that installed CLI's help. Wrapper support alone establishes neither a native spelling nor release compatibility.
+
 ## Validation
 
 BSL validation is **format-agnostic**: Gates 1–3 (`syntaxcheck` → `check_1c_code` → `review_1c_code`) run unchanged on every touched `.bsl`, in EDT projects too (`content/rules/verification-gates.md`).

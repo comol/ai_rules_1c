@@ -390,11 +390,40 @@ foreach ($file in $commandFiles) {
 }
 
 # --- skills --------------------------------------------------------------
+# Match the installer's direct children. A recursive SKILL.md glob alone
+# misses a directory whose entry point is absent or misnamed.
+$skillRoot = Join-Path $Root 'content/skills'
+foreach ($dir in (Get-ChildItem -LiteralPath $skillRoot -Directory)) {
+    if ($excludedDirs -contains $dir.Name) { continue }
+    $entry = Get-ChildItem -LiteralPath $dir.FullName -File -Filter 'SKILL.md' |
+        Where-Object { $_.Name -ceq 'SKILL.md' }
+    if (-not $entry) {
+        Add-Problem -Level error -File $dir.FullName -Message 'skill directory needs a top-level SKILL.md (exact case)'
+    }
+}
 $skillFiles = @(Get-RulesetFiles -Subpath 'content/skills' -Filter 'SKILL.md')
 foreach ($file in $skillFiles) {
     Test-Frontmatter -Path $file.FullName `
         -Required @('name', 'description') `
         -Optional @('license', 'allowed-tools', 'argument-hint', 'metadata')
+
+    $fm = Get-Frontmatter -Path $file.FullName
+    if (-not $fm) { continue }
+    $skillName = [string]$fm.Keys['name']
+    if ($skillName -cmatch '^("|'')(.+)\1$') { $skillName = $Matches[2] }
+    if ($skillName -cne $file.Directory.Name -or $skillName.Length -gt 64 -or $skillName -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') {
+        Add-Problem -Level error -File $file.FullName -Message 'skill name must match its directory (1-64 lowercase letters or digits with single hyphens)'
+    }
+    $lines = [IO.File]::ReadAllLines($file.FullName, [Text.Encoding]::UTF8)
+    foreach ($key in @('name', 'description')) {
+        $entries = @($lines[0..($fm.EndLine - 1)] -match ('^' + $key + ':'))
+        if ($entries.Count -ne 1 -or $entries[0] -cnotmatch ('^' + $key + ':')) {
+            Add-Problem -Level error -File $file.FullName -Message ("skill frontmatter needs exactly one '" + $key + "' key")
+        }
+    }
+    if ($lines.Length -le $fm.EndLine -or -not ($lines[$fm.EndLine..($lines.Length - 1)] -match '\S')) {
+        Add-Problem -Level error -File $file.FullName -Message 'empty skill body after frontmatter'
+    }
 }
 
 # --------------------------------------------------------------------------
@@ -1171,8 +1200,12 @@ $descriptionBudgets = @(
 foreach ($budget in $descriptionBudgets) {
     $total = 0
     foreach ($file in @($budget.Files)) {
-        $bytes = [System.Text.Encoding]::UTF8.GetByteCount((Get-DescriptionText -Path $file.FullName))
+        $description = Get-DescriptionText -Path $file.FullName
+        $bytes = [System.Text.Encoding]::UTF8.GetByteCount($description)
         $total += $bytes
+        if ($budget.Kind -eq 'Skill' -and [string]::IsNullOrWhiteSpace($description)) {
+            Add-Problem -Level error -File $file.FullName -Line 1 -Message 'empty skill description'
+        }
         if ($bytes -gt $budget.Max) {
             Add-Problem -Level error -File $file.FullName -Line 1 -Message ($budget.Kind.ToLower() + ' description budget exceeded: ' + $bytes + ' bytes > ' + $budget.Max + '. Hosts list it in every session - keep the trigger, move detail into the body.')
         }
