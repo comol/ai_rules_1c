@@ -88,7 +88,7 @@ An existing template is refused (except an HTML template getting another languag
 ## Removing a Template
 
 ```
-1c-template-manage remove <ObjectName> <TemplateName> [-DryRun | -Force] [-AllowBrokenReferences]
+1c-template-manage remove <ObjectName> <TemplateName> [-DryRun | -Force]
 ```
 
 | Parameter | Required | Default | Description |
@@ -98,7 +98,6 @@ An existing template is refused (except an HTML template getting another languag
 | SrcDir | no | `src` | Source directory |
 | DryRun | no | off | Print the parent XML and files that would change; do not mutate anything |
 | Force | required to delete | off | Confirm the reviewed removal plan and perform it |
-| AllowBrokenReferences | no | off | Remove the template although other XML files reference it. They are not modified and stay broken. Without it such references stop the removal |
 
 ### Commands (preview first, then execute)
 
@@ -109,7 +108,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 
 The script refuses a real deletion without `-Force` (exit `2`) and a template that is not registered in `ChildObjects` (exit `1`). It parses and serializes the parent XML before mutating the source tree, writes it through a temporary file, then deletes the template files. An emptied `ChildObjects` becomes `<ChildObjects/>`, the file keeps its EOL and compact tags. Run the relevant metadata / MXL / DCS validator after execution. There is no support guard on removal — check the object's support state yourself before removing a template from a typical configuration.
 
-**References from other files.** The plan lists every `*.xml` under the configuration root (`-SrcDir` or one of its three parents with `Configuration.xml`; without one — only the object's own directory) that names the template by its full reference `<Kind>.<Object>.Template.<Name>`. With such references `-Force` alone exits **2** and changes nothing. The script cannot fix them: point them to another template first, or show the user the plan with the whole list and add `-AllowBrokenReferences` only after they agree (or already approved it in this task). After such a removal, name the references left broken in the report. Calls in BSL (`ПолучитьМакет`, `GetTemplate`) are not scanned: search the code yourself.
+**References from other files.** The plan lists every `*.xml` under the configuration root (`-SrcDir` or one of its three parents with `Configuration.xml`; without one — only the object's own directory) that names the template by its full reference `<Kind>.<Object>.Template.<Name>`. They do not stop `-Force`: the template is removed, and the listed references are not modified and stay broken. Point them to another template, or name them in the report. Calls in BSL (`ПолучитьМакет`, `GetTemplate`) are not scanned: search the code yourself.
 
 ### What Gets Removed
 

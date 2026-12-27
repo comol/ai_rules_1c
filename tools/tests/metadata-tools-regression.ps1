@@ -2087,7 +2087,7 @@ Register-Case 'template-remove: -DryRun and a missing -Force change nothing, -Fo
     Assert-CompactXml $owner
 }
 
-Register-Case 'template-remove: references from other files block -Force; -AllowBrokenReferences leaves them as they are' {
+Register-Case 'template-remove: references from other files are listed, and -Force still removes the template' {
     param($work)
     $dump = Join-Path $work 'cfg'
     New-MetaRemoveDump $dump '' @('<Report>Sales</Report>', '<Report>Other</Report>')
@@ -2106,15 +2106,22 @@ Register-Case 'template-remove: references from other files block -Force; -Allow
 
     $run = Invoke-Tool $removeTemplate ($common + @('-DryRun')) $work
     Assert-Equal 0 $run.ExitCode "dry run (stderr: $($run.StdErr))"
-    foreach ($expect in 'Found 1 reference(s) to Report.Sales.Template.Main from other files', '[unresolved] Reports\Other.xml <MainDataCompositionSchema>', 'Ext\Template.xml', 'clear MainDataCompositionSchema', 'user confirms this plan') {
+    foreach ($expect in 'Found 1 reference(s) to Report.Sales.Template.Main from other files', '[unresolved] Reports\Other.xml <MainDataCompositionSchema>', 'Ext\Template.xml', 'clear MainDataCompositionSchema', '-Force would remove the template but would NOT fix') {
         Assert-True ($run.StdOut.Contains($expect)) "the plan lacks '$expect': $($run.StdOut)"
     }
-    $run = Invoke-Tool $removeTemplate ($common + @('-Force')) $work
-    Assert-Equal 2 $run.ExitCode "-Force must stop on a foreign reference: $($run.StdOut) $($run.StdErr)"
-    Assert-TreeIdentical $before (Get-TreeSnapshot $dump) 'blocked removal'
+    $run = Invoke-Tool $removeTemplate $common $work
+    Assert-Equal 2 $run.ExitCode "removal without -Force: $($run.StdOut) $($run.StdErr)"
+    Assert-TreeIdentical $before (Get-TreeSnapshot $dump) 'refused removal'
 
-    $run = Invoke-Tool $removeTemplate ($common + @('-Force', '-AllowBrokenReferences')) $work
-    Assert-Equal 0 $run.ExitCode "-AllowBrokenReferences (stderr: $($run.StdErr))"
+    # A file the search cannot read is a warning: before the search existed it did not matter.
+    $lock = [System.IO.File]::Open($other, 'Open', 'Read', 'None')
+    try { $run = Invoke-Tool $removeTemplate ($common + @('-DryRun')) $work } finally { $lock.Dispose() }
+    Assert-Equal 0 $run.ExitCode "unreadable file: $($run.StdOut) $($run.StdErr)"
+    Assert-True ($run.StdOut.Contains('The reference search did not finish')) "no warning about the unfinished search: $($run.StdOut)"
+
+    $run = Invoke-Tool $removeTemplate ($common + @('-Force')) $work
+    Assert-Equal 0 $run.ExitCode "-Force with a foreign reference: $($run.StdOut) $($run.StdErr)"
+    Assert-True ($run.StdOut.Contains('[unresolved] Reports\Other.xml') -and $run.StdOut.Contains('will remain broken')) "-Force does not name the broken reference: $($run.StdOut)"
     Assert-Equal $otherText (Get-FileFacts $other).Text 'the referencing file was modified'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $dump 'Reports\Sales\Templates\Main.xml'))) 'template descriptor survived'
     $text = (Get-FileFacts $owner).Text
@@ -3593,10 +3600,10 @@ Register-Case 'meta-remove: the plan names every file, subsystem and reference; 
 
     $blocked = Invoke-Tool $MetaRemove $common $Work
     Assert-Equal 1 $blocked.ExitCode "references must block without -Force: $($blocked.StdOut)"
-    Assert-True ($blocked.StdOut.Contains('-Force would clear 1 form slot') -and $blocked.StdOut.Contains('-Force would NOT fix 25 reference(s)') -and $blocked.StdOut.Contains('user confirms this plan')) "blocked message: $($blocked.StdOut)"
+    Assert-True ($blocked.StdOut.Contains('-Force would clear 1 form slot') -and $blocked.StdOut.Contains('-Force would NOT fix 25 reference(s)') -and $blocked.StdOut.Contains('re-run with -Force')) "blocked message: $($blocked.StdOut)"
     $protected = Invoke-Tool $MetaRemove @('-ConfigDir', $dump, '-Object', 'Style.Used', '-DryRun', '-Force') $Work
-    Assert-Equal 0 $protected.ExitCode "protected dry run: $($protected.StdOut) $($protected.StdErr)"
-    Assert-True ($protected.StdOut.Contains('would be blocked') -and $protected.StdOut.Contains('-Force cannot override')) "protected dry run message: $($protected.StdOut)"
+    Assert-Equal 1 $protected.ExitCode "protected dry run: $($protected.StdOut) $($protected.StdErr)"
+    Assert-True ($protected.StdOut.Contains('Delete file: Styles/Used.xml') -and $protected.StdOut.Contains('-Force cannot override')) "protected dry run message: $($protected.StdOut)"
     Assert-TreeIdentical $before (Get-TreeSnapshot $dump) 'dry runs and the refusal'
 
     $run = Invoke-Tool $MetaRemove ($common + @('-Force')) $Work

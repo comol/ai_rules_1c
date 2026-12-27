@@ -753,8 +753,6 @@ def main():
         if not args.CleanReferences:
             print("  These references block the removal: clear them by hand, or add "
                   "-CleanReferences to clear them in the same transaction.")
-            print("  Add -CleanReferences only after the user confirms this plan, or if the "
-                  "user already approved it in this task.")
     elif config_found:
         print("[OK] No references from other files.")
     print("[INFO] XML references only; BSL calls (e.g. ОткрытьФорму) are not scanned.")

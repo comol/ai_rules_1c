@@ -532,9 +532,7 @@ if ($references.Count -gt 0) {
 	Write-Host ""
 
 	if ($requireUnreferenced) {
-		$lead = if ($DryRun) { "[DRY-RUN] Removal would be blocked" } else { "[BLOCKED] Cannot remove, no changes made" }
-		Write-Host "${lead}: references to $objType must be resolved first. -Force cannot override this check."
-		if ($DryRun) { exit 0 }
+		Write-Host "[ERROR] Cannot remove: references to $objType must be resolved first. -Force cannot override this check."
 		exit 1
 	}
 	if (-not $Force -and -not $DryRun) {
@@ -545,8 +543,8 @@ if ($references.Count -gt 0) {
 		if ($unresolvedRefs.Count -gt 0) {
 			Write-Host "-Force would NOT fix $($unresolvedRefs.Count) reference(s) (types/BSL/other); they would remain broken in: $($unresolvedFiles -join ', ')"
 		}
-		Write-Host "Rerun with -Force only after the user confirms this plan,"
-		Write-Host "or if the user already approved it in this task."
+		Write-Host "        The user decides: fix the references, keep the object, or"
+		Write-Host "        re-run with -Force — form references are cleared."
 		exit 1
 	}
 	if ($Force) {

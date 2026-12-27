@@ -2630,8 +2630,6 @@ def assert_remove_form_foreign_references(script, runner, work, label):
 
     assert_true(os.path.join("Ext", "Form.xml") in dry["stdout"] and "file(s))" in dry["stdout"],
                 f"{label}: the plan does not list the form's files:\n{dry['stdout']}")
-    assert_true("only after the user confirms this plan" in dry["stdout"],
-                f"{label}: the plan does not ask for the user's consent:\n{dry['stdout']}")
 
     before = snapshot_tree(directory)
     if os.path.exists(os.path.join(directory, "Catalogs", "testcatalog.XML")):

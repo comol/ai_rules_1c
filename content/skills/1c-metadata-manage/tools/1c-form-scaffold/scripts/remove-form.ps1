@@ -334,7 +334,6 @@ if ($foreign.Count -gt 0) {
 	}
 	if (-not $CleanReferences) {
 		Write-Host "  These references block the removal: clear them by hand, or add -CleanReferences to clear them in the same transaction."
-		Write-Host "  Add -CleanReferences only after the user confirms this plan, or if the user already approved it in this task."
 	}
 } elseif ($configFound) {
 	Write-Host "[OK] No references from other files."

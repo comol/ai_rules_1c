@@ -1,9 +1,9 @@
 ﻿# template-remove v1.10 — Remove template from 1C object
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: preflight parse, atomic root-XML write and -DryRun / -Force safety gate (refusal
-#   without -Force exits 2) on top of upstream v1.10. Upstream's -Force also means "proceed
-#   although other files reference the template"; here -Force stays the deletion gate and
-#   that consent is the separate -AllowBrokenReferences switch. PositionalBinding=$false as in every other writing tool
+#   without -Force exits 2) on top of upstream v1.10. As upstream, -Force removes the
+#   template although other files reference it; the plan names those references, and a
+#   failed search is a warning. PositionalBinding=$false as in every other writing tool
 #   (upstream left this one out).
 [CmdletBinding(PositionalBinding=$false)]
 param(
@@ -18,11 +18,7 @@ param(
 
 	[switch]$DryRun,
 
-	[switch]$Force,
-
-	# Remove the template although other XML files of the configuration reference it. The
-	# references are not modified and stay broken. Without it they stop the removal.
-	[switch]$AllowBrokenReferences
+	[switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -167,6 +163,8 @@ $templateDirPrefix = Get-LongPath $templateDir
 if ($templateDirPrefix) { $templateDirPrefix += [System.IO.Path]::DirectorySeparatorChar }
 $refPattern = '<([A-Za-z0-9_.]+)>' + [regex]::Escape($templateRef) + '</'
 $references = @()
+$scanError = ""
+try {
 foreach ($fp in [System.IO.Directory]::EnumerateFiles($scanRoot, "*.xml", [System.IO.SearchOption]::AllDirectories)) {
 	if ($skipFiles -contains $fp) { continue }
 	if ($templateDirPrefix -and $fp.StartsWith($templateDirPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -178,6 +176,7 @@ foreach ($fp in [System.IO.Directory]::EnumerateFiles($scanRoot, "*.xml", [Syste
 		$references += [pscustomobject]@{ Rel = $rel; Tag = $m.Groups[1].Value }
 	}
 }
+} catch { $scanError = $_.Exception.Message }   # поиск справочный: его сбой не мешает удалению
 
 # --- Safety gate ---
 
@@ -196,15 +195,15 @@ if ($references.Count -gt 0) {
 		$suffix = if ($grp.Count -gt 1) { " x$($grp.Count)" } else { "" }
 		Write-Host "  [unresolved] $($grp.Group[0].Rel) <$($grp.Group[0].Tag)>$suffix"
 	}
-	if (-not $AllowBrokenReferences) {
-		Write-Host "  These references block the removal: fix them by hand, or add -AllowBrokenReferences to leave them broken."
-		Write-Host "  Add -AllowBrokenReferences only after the user confirms this plan, or if the user already approved it in this task."
+	if ($Force) {
+		Write-Host "[WARN] -Force: these references will NOT be modified and will remain broken."
 	} else {
-		Write-Host "  -AllowBrokenReferences: they are NOT modified and remain broken."
+		Write-Host "  -Force would remove the template but would NOT fix these references; they would remain broken."
 	}
-} elseif ($configFound) {
+} elseif ($configFound -and -not $scanError) {
 	Write-Host "[OK] No references from other files."
 }
+if ($scanError) { Write-Host "[WARN] The reference search did not finish, the list may be incomplete: $scanError" }
 if (-not $configFound) {
 	Write-Host "[WARN] Configuration.xml not found within three levels above -SrcDir: only $scanRoot was checked for references."
 }
@@ -217,10 +216,6 @@ if ($DryRun) {
 if (-not $Force) {
 	# stderr + exit 2 (the toolkit's refusal code): Write-Error under Stop would end the run with 1.
 	[Console]::Error.WriteLine("[ERROR] Removal requires explicit -Force. Run with -DryRun first to review the plan.")
-	exit 2
-}
-if ($references.Count -gt 0 -and -not $AllowBrokenReferences) {
-	[Console]::Error.WriteLine("[BLOCKED] $templateRef is referenced from other files ($($references.Count)) - removal stopped, no changes made. Fix the references or rerun with -Force -AllowBrokenReferences.")
 	exit 2
 }
 
