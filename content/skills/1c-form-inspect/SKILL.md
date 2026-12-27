@@ -33,6 +33,12 @@ Graph form tools use names, not `form_ref`. Keep the returned base `project_id` 
 {"tool": "formatspec", "args": {"name": "1c-form-spec"}}
 ```
 
+## Managed form module checks
+
+- Compare each element reference with the form tree and the code path that reaches it. A literal name in `Элементы.Добавить` or `Элементы.Вставить` accounts only for that element after creation. Adding `Сумма` leaves `Сума` unexplained. Trace computed names separately.
+- A successful `Элементы.Найти` check covers the tested name only on paths where success is known. Check the other branch and any later access independently.
+- For `ОписаниеОповещения` with a literal handler name and the current form as receiver, verify that the form module declares that handler with `Экспорт`. For another receiver inspect its module. Report unresolved names or receivers separately from missing handlers.
+
 ## Ordinary forms
 
 `Forms/<Имя>/Ext/Form.bin` is a binary container: none of the XML routes see it. Read it with the `form-ordinary` skill — `decode` (layout by its format map), `brief` (what the user sees and what the module changes), `render` — and change it there too, not through `1c-metadata-manage` (`content/skills/form-ordinary/SKILL.md`). Never edit `Form.bin` directly.

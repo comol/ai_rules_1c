@@ -53,6 +53,15 @@ Use the task and the project's installed subsystems together. These БСП 3.1.1
 | Show a dated HTML notice at sign-in | `ИнформацияПриЗапуске` | Check the start file at the archive root, display period, mode and priority. | An application startup handler |
 | Expose a setting on a standard administration panel | `НастройкиПрограммы` | Trace the panel callback and check option and role visibility. | Personal form preferences |
 | Let users move catalog items up and down within a group | `НастройкаПорядкаЭлементов` | Check the object type, order field and list commands. Reopen the group to verify persistence. | Sorting query results |
+| Print a signatory's full name in the dative case | `СклонениеПредставленийОбъектов` | Check gender and a saved correction for an irregular surname in the printed result. | Joining surname and initials |
+| Let a user edit a bonus formula with a list of available fields | `КонструкторФормул` | Trace the collection address into the asynchronous editor. Confirm a change, then cancel another edit and check that the saved formula stays intact. | Evaluating a fixed arithmetic expression |
+| Reprint an invoice with the issuing organization's ИНН and КПП on the invoice date | `Организации` | Compare the details before and after a change in the organization's history. | Checking the format of a counterparty's ИНН |
+| Include an extra register in a document's movements report | `ОтчетОДвиженияхДокумента` | Check how the report matches a nonstandard document field. Compare two documents to catch unrelated rows. | Changing how posting writes movements |
+| Track missing invoice details as a recurring accounting issue | `КонтрольВеденияУчета` | Check the qualified issue identifier. Run the check twice for the same invoice and verify which issue it updates. | Marking a required form field |
+| Mark receipt of the signed original of a delivery note | `УчетОригиналовПервичныхДокументов` | Compare a posted document with an unposted one. Verify refusal for the latter and an unchanged receipt status. | Attaching a scanned file |
+| Retrieve a supplier's price list over HTTPS on the server | `ПолучениеФайловИзИнтернета` | Trace the downloaded file to its consumer. Verify temporary storage cleanup after use and on processing failure. | Opening a local file picker |
+
+For another БСП release, including 3.1.12, verify the route and contract against that release before reusing a 3.1.11 example.
 
 ## Reading the answers
 

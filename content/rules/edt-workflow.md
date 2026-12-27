@@ -72,7 +72,17 @@ EDT-MCP is the better source when the question is about the **live workspace** r
 
 `search_in_code` is literal / regex and **not** ru/en dialect aware — a query written in one BSL language variant will miss the other. It ranks with `rg`: use it for text questions when the live workspace is ahead of the disk, never as a replacement for indexed analysis.
 
-Keep wrapper examples separate from native CLI instructions. In `edt-bridge` v0.80.0, check the wrapper's help for `change-platform-version`, `clean-refs` and `fix-form-ids`. Before suggesting a command for `1cedtcli`, verify the operation and flags in that installed CLI's help. Wrapper support alone establishes neither a native spelling nor release compatibility.
+## CLI wrappers
+
+`edt-bridge-mcp` v0.80.0 documents the following mappings. Check the exact operation and flags in the installed `1cedtcli` help before suggesting a native command. Wrapper support alone cannot establish compatibility with a given EDT release.
+
+| Wrapper command | Native operation to look up |
+|---|---|
+| `change-platform-version` | `changePlatformVersion` |
+| `clean-refs` | `experimental:clean-refs` |
+| `fix-form-ids` | `fix-form-element-ids` |
+
+The wrapper previews `clean-refs` by default. Its `--apply` flag belongs to the wrapper.
 
 ## Validation
 

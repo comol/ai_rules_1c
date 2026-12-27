@@ -31,6 +31,10 @@ Graph object lookups accept qualified names such as `Справочник.Кон
 | Identity | `resolve_qualified_name(qualified_name)`, `find_by_guid(guid)` | — |
 | Cypher template | `run_graph_cypher_template` | `template_id`, `arguments.object_name` = bare name (`Контрагенты`), optional `arguments.category_name` |
 
+## Metadata shared across deliverables
+
+If the task already has an agreed metadata block (for example, `метаданные.json`), use that revision for the specification, mockup and review. Match each affected object, field path and type against the target layer in the current sources or EDT workspace. Distinguish proposed additions from existing fields. For example, if the block puts `Склад` in the document header and the export shows it only on item rows, report both paths and the intended change before judging the mockup. Link to the shared block instead of maintaining separate lists.
+
 ## Calls
 
 ```json

@@ -46,6 +46,7 @@ PowerShell conventions (`\` in paths, quotes around paths with spaces) — see t
 ## Current State
 1-3 sentences: what was done last, what remains unfinished, what is blocked.
 Identify the task or link its issue/proposal when available. State the agreed scope, writable files/targets and relevant exclusions; reference the user's request/decisions rather than treating this note as new authorization.
+If sessions overlap, identify any files still being edited and how the outgoing session will signal completion. The incoming session can check independent work and recheck those files when released.
 Record relevant staged, unstaged and untracked paths at handoff time, with content fingerprints for uncommitted artifacts whose verification may be reused. Do not include unrelated file contents.
 
 ## CF/CFE Context (when applicable)

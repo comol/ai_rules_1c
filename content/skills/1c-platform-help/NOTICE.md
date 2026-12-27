@@ -8,6 +8,8 @@ The БСП public interface and execution-context checks in the platform help sk
 
 The workplace scenarios adapt the [v0.20 guides](https://github.com/brake71/1c-ssl-skills/tree/bb1f9066e73f7bf07d3a9ef0d2803218447a0ef9/skills/bsp/references) on surveys, notes, reminders, current tasks, startup notices, administration panels and manual ordering.
 
+The additional БСП 3.1.11 examples draw on three v0.21 guides. [Data presentation](https://github.com/brake71/1c-ssl-skills/blob/3069bbc030d1f4c4cb22589f414f7d93406513af/skills/bsp/references/data-presentation.md) covers inflection, formula editing and organization history. [Documents and accounting](https://github.com/brake71/1c-ssl-skills/blob/3069bbc030d1f4c4cb22589f414f7d93406513af/skills/bsp/references/documents-accounting.md) covers movement reports, accounting issues and originals. [Internet download](https://github.com/brake71/1c-ssl-skills/blob/3069bbc030d1f4c4cb22589f414f7d93406513af/skills/bsp/references/internet-download.md) covers server-side retrieval.
+
 ```text
 MIT License
 
@@ -131,6 +133,8 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 ## vandalsvq/edt1c-ai-template (MIT)
 
 The managed form design guidance, requirements mockup and analyst handoff adapt the upstream form design guides and form-mockup and analyst-doc workflows. [Source revision](https://github.com/vandalsvq/edt1c-ai-template/tree/6f3a2edf522a890725d98929fecbdaec23251473)
+
+The guidance on reusing a specification's metadata across mockups and review draws on the [metadata block format](https://github.com/vandalsvq/edt1c-ai-template/blob/b4cfd6cb8a9ff720f605746e1c30859e71865662/docs/metadata-block-format.md).
 
 ```text
 MIT License
