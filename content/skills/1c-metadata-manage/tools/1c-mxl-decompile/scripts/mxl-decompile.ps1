@@ -1,4 +1,4 @@
-﻿# mxl-decompile v1.33 — Decompile 1C spreadsheet to JSON
+﻿# mxl-decompile v1.34 — Decompile 1C spreadsheet to JSON
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: a layout with a single row (or column) group decompiles - see Read-Groups call site.
 # Local (2026-11-16): without -OutputPath stdout is the JSON alone - the statistics lines are
@@ -1942,7 +1942,9 @@ if ($overlayAreas.Count -gt 0) {
 		if ($a.BeginRow -ge 0) {
 			$entry["rows"] = if ($a.EndRow -gt $a.BeginRow) { "$($a.BeginRow + 1)-$($a.EndRow + 1)" } else { $a.BeginRow + 1 }
 		}
-		if ($a.BeginCol -ge 0) {
+		# У Columns-области платформа пишет beginColumn=-1 (начало от первой колонки);
+		# DSL 1-based даёт для неё 0 — компилятор возвращает этот sentinel как -1.
+		if ($a.BeginCol -ge 0 -or $a.EndCol -ge 0) {
 			$entry["cols"] = if ($a.EndCol -gt $a.BeginCol) { "$($a.BeginCol + 1)-$($a.EndCol + 1)" } else { $a.BeginCol + 1 }
 		}
 		# Привязку пишем, только когда она не выводится из накрытых строк.

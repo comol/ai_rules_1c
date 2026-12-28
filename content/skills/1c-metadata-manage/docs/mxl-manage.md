@@ -1,6 +1,6 @@
 # 1C MXL Manage — Compile, Decompile, Info, Validate
 
-Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.65, `mxl-decompile` v1.33, `mxl-info` v1.9, `mxl-validate` v1.16.
+Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.67, `mxl-decompile` v1.34, `mxl-info` v1.9, `mxl-validate` v1.16.
 
 The JSON DSL the compiler reads and the decompiler writes is described in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md). Read the section the task needs (styles, column layouts, merges, input cells, notes, groups, print, pictures), not the whole file.
 

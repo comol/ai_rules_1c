@@ -822,6 +822,14 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 
 ## mxl-manage.md
 
+### Upstream sync 2026-12-28 (081855f)
+
+[`444d6a8...081855f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/444d6a8f3379...081855f072c3) includes `3d003b7` and `081855f`. The next merge base for `mxl-compile` and `mxl-decompile` is `081855f`; `mxl-validate` did not change and stays at `444d6a8`.
+
+- `mxl-decompile` v1.33 → **v1.34** and `mxl-compile` v1.65 → **v1.67** (previous base `444d6a8`) preserve the platform sentinel `beginColumn=-1` on `Columns` named areas during decompile → compile round-trip (`cols: "0-N"` with `N >= 1`). The compiler determines `Columns` / `Rows` / `Rectangle` from the axes declared (`HasRows` / `HasCols`) rather than coordinate sign alone, normalizes `0-N` to `1-N` when `rows` are also present, and rejects standalone `"0"` / `"0-0"` as a reversed range. As upstream notes, the `0-N` sentinel is a round-trip detail and is not added to the DSL instructions.
+- Local behaviour retained in both scripts: support checks before directory creation, A4 width targets of 820 and 1196, print settings after named items, control validation, single-group wrapping (`@()`), JSON-only stdout without `-OutputPath`, and statistics only with `-OutputPath`.
+- Added round-trip and negative range cases to `tools/tests/metadata-tools-regression.ps1`. Python MXL ports are not shipped in this skill.
+
 ### Upstream sync 2026-12-28 (444d6a8)
 
 [`e4589dd...444d6a8`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/e4589dd8eefc...444d6a8f3379) includes `5508b94` and its review fixes. The next merge base for these three PowerShell scripts is `444d6a8`.

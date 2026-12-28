@@ -1,6 +1,6 @@
 # MXL DSL — JSON definition of a spreadsheet layout
 
-Reference for the JSON that `mxl-compile` reads and `mxl-decompile` writes (tools synced to [cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills) `444d6a8`: `mxl-compile` v1.65, `mxl-decompile` v1.33). Written for this skill from upstream's `docs/mxl-dsl-spec.md` and `.claude/skills/mxl-compile/reference/*.md`. How to run the tools, exit codes and round-trip fidelity: [mxl-manage.md](../../docs/mxl-manage.md).
+Reference for the JSON that `mxl-compile` reads and `mxl-decompile` writes (tools synced to [cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills) `081855f`: `mxl-compile` v1.67, `mxl-decompile` v1.34). Written for this skill from upstream's `docs/mxl-dsl-spec.md` and `.claude/skills/mxl-compile/reference/*.md`. How to run the tools, exit codes and round-trip fidelity: [mxl-manage.md](../../docs/mxl-manage.md).
 
 Read the section for the task at hand, not the whole file: the map and §1–§6 cover a typical print form.
 

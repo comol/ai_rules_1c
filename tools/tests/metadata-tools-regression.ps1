@@ -2908,6 +2908,80 @@ Register-Case 'mxl-validate: report an out-of-bounds exception in a file in the 
     Assert-True ($run.StdOut.Contains('VerticalUnmerge at row=2, col=0: row >= height (1)')) "wrong error ($($run.StdOut) $($run.StdErr))"
 }
 
+Register-Case 'mxl round trip: Columns namedArea with beginColumn=-1 survives decompile and compile' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'cols-sentinel.json') @'
+{ "columns": 4, "columnSets": { "alt": { "columns": 4 } },
+  "areas": [
+    { "name": "Head", "rows": [["A", "B", "C", "D"]] },
+    { "name": "Line", "rows": [["1", "2", "3", "4"]] }
+  ],
+  "namedAreas": [
+    { "name": "FromStart", "cols": "0-3" },
+    { "name": "FirstCol", "cols": "0-1", "columnSet": "alt" },
+    { "name": "RectNorm", "rows": "1-2", "cols": "0-2" }
+  ] }
+'@
+    $first = Join-Path $Work 'first\Template.xml'
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'cols-sentinel.json', '-OutputPath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "compile sentinel cols ($($run.StdErr))"
+    $x = Read-MxlXml $first
+    $naStart = $x.Doc.SelectSingleNode('//d:namedItem[d:name="FromStart"]/d:area', $x.Ns)
+    Assert-Equal 'Columns' $naStart.SelectSingleNode('d:type', $x.Ns).InnerText 'FromStart type'
+    Assert-Equal '-1' $naStart.SelectSingleNode('d:beginRow', $x.Ns).InnerText 'FromStart beginRow'
+    Assert-Equal '-1' $naStart.SelectSingleNode('d:endRow', $x.Ns).InnerText 'FromStart endRow'
+    Assert-Equal '-1' $naStart.SelectSingleNode('d:beginColumn', $x.Ns).InnerText 'FromStart beginColumn'
+    Assert-Equal '2' $naStart.SelectSingleNode('d:endColumn', $x.Ns).InnerText 'FromStart endColumn'
+    $naFirst = $x.Doc.SelectSingleNode('//d:namedItem[d:name="FirstCol"]/d:area', $x.Ns)
+    Assert-Equal 'Columns' $naFirst.SelectSingleNode('d:type', $x.Ns).InnerText 'FirstCol type'
+    Assert-Equal '-1' $naFirst.SelectSingleNode('d:beginColumn', $x.Ns).InnerText 'FirstCol beginColumn'
+    Assert-Equal '0' $naFirst.SelectSingleNode('d:endColumn', $x.Ns).InnerText 'FirstCol endColumn'
+    Assert-True ([bool]$naFirst.SelectSingleNode('d:columnsID', $x.Ns)) 'FirstCol columnsID'
+    $naRect = $x.Doc.SelectSingleNode('//d:namedItem[d:name="RectNorm"]/d:area', $x.Ns)
+    Assert-Equal 'Rectangle' $naRect.SelectSingleNode('d:type', $x.Ns).InnerText 'RectNorm type'
+    Assert-Equal '0' $naRect.SelectSingleNode('d:beginColumn', $x.Ns).InnerText 'RectNorm beginColumn normalized'
+    Assert-Equal '1' $naRect.SelectSingleNode('d:endColumn', $x.Ns).InnerText 'RectNorm endColumn'
+    $run = Invoke-Tool $MxlValidate @('-TemplatePath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "validate sentinel cols ($($run.StdOut))"
+    $run = Invoke-Tool $MxlDecompile @('-TemplatePath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "decompile sentinel cols ($($run.StdErr))"
+    $dsl = $run.StdOut | ConvertFrom-Json
+    $dStart = @($dsl.namedAreas | Where-Object { $_.name -eq 'FromStart' })[0]
+    $dFirst = @($dsl.namedAreas | Where-Object { $_.name -eq 'FirstCol' })[0]
+    $dRect  = @($dsl.namedAreas | Where-Object { $_.name -eq 'RectNorm' })[0]
+    Assert-Equal '0-3' $dStart.cols 'decompiled FromStart cols'
+    Assert-Equal '0-1' $dFirst.cols 'decompiled FirstCol cols'
+    Assert-True ([bool]$dFirst.columnSet) 'decompiled FirstCol columnSet'
+    Assert-Equal '1-2' $dRect.cols 'decompiled RectNorm cols'
+    Write-MxlJson (Join-Path $Work 'back.json') $run.StdOut
+    $second = Join-Path $Work 'second\Template.xml'
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'back.json', '-OutputPath', $second) $Work
+    Assert-Equal 0 $run.ExitCode "recompile sentinel cols ($($run.StdErr))"
+    Assert-Equal (Get-FileHash $first).Hash (Get-FileHash $second).Hash 'Columns beginColumn=-1 round trip changed XML'
+}
+
+Register-Case 'mxl-compile: reject standalone zero and 0-0 in namedAreas cols' {
+    param($Work)
+    foreach ($pair in @(
+        @{ File = 'zero-str.json';  Spec = '"0"';   Msg = 'namedAreas: ''cols'' range is reversed "0": namedAreas[1] "Zero"' },
+        @{ File = 'zero-num.json';  Spec = '0';     Msg = 'namedAreas: ''cols'' range is reversed "0": namedAreas[1] "Zero"' },
+        @{ File = 'zero-pair.json'; Spec = '"0-0"'; Msg = 'namedAreas: ''cols'' range is reversed "0-0": namedAreas[1] "Zero"' }
+    )) {
+        Write-MxlJson (Join-Path $Work $pair.File) ("{ `"columns`": 3, `"areas`": [{ `"rows`": [[`"A`", `"B`", `"C`"]] }], `"namedAreas`": [{ `"name`": `"Zero`", `"cols`": $($pair.Spec) }] }")
+        $run = Invoke-Tool $MxlCompile @('-JsonPath', $pair.File, '-OutputPath', 'out.xml') $Work
+        Assert-Equal 1 $run.ExitCode "$($pair.File) must fail"
+        Assert-True ($run.StdErr.Contains($pair.Msg)) "wrong error for $($pair.File): $($run.StdErr)"
+    }
+    Write-MxlJson (Join-Path $Work 'rows-zero.json') '{ "columns": 2, "areas": [{ "rows": [["A", "B"], ["C", "D"]] }], "namedAreas": [{ "name": "R", "rows": "0-2" }] }'
+    $okOut = Join-Path $Work 'rows-ok.xml'
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'rows-zero.json', '-OutputPath', $okOut) $Work
+    Assert-Equal 0 $run.ExitCode "rows 0-2 must normalize to 1-2 ($($run.StdErr))"
+    $naR = (Read-MxlXml $okOut).Doc.SelectSingleNode('//d:namedItem[d:name="R"]/d:area', (Read-MxlXml $okOut).Ns)
+    Assert-Equal 'Rows' $naR.SelectSingleNode('d:type', (Read-MxlXml $okOut).Ns).InnerText 'rows 0-2 type'
+    Assert-Equal '0' $naR.SelectSingleNode('d:beginRow', (Read-MxlXml $okOut).Ns).InnerText 'rows 0-2 beginRow'
+    Assert-Equal '1' $naR.SelectSingleNode('d:endRow', (Read-MxlXml $okOut).Ns).InnerText 'rows 0-2 endRow'
+}
+
 Register-Case 'mxl-compile: printSettings sits after the named items, where the platform writes it' {
     param($Work)
     Write-MxlJson (Join-Path $Work 'print.json') @'
