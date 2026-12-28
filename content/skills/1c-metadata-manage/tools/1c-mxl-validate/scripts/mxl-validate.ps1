@@ -1,4 +1,4 @@
-﻿# mxl-validate v1.15 — Validate 1C spreadsheet
+﻿# mxl-validate v1.16 — Validate 1C spreadsheet
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local: a path to the template descriptor Templates/<Name>.xml is redirected to its Ext/Template.xml (B2).
 [CmdletBinding(PositionalBinding=$false)]
@@ -30,11 +30,15 @@ if (-not $TemplatePath) {
 if (Test-Path $TemplatePath -PathType Container) {
 	$TemplatePath = Join-Path (Join-Path $TemplatePath "Ext") "Template.xml"
 }
+# Local: Split-Path returns an empty string for a bare file name such as layout.xml.
+$templateDir = Split-Path $TemplatePath
+if (-not $templateDir) { $templateDir = '.' }
+
 # B1: Missing Ext/ (e.g. Templates/Макет/Template.xml → Templates/Макет/Ext/Template.xml)
 if (-not (Test-Path $TemplatePath)) {
 	$fn = [System.IO.Path]::GetFileName($TemplatePath)
 	if ($fn -eq "Template.xml") {
-		$c = Join-Path (Join-Path (Split-Path $TemplatePath) "Ext") $fn
+		$c = Join-Path (Join-Path $templateDir "Ext") $fn
 		if (Test-Path $c) { $TemplatePath = $c }
 	}
 }
@@ -43,8 +47,7 @@ if (-not (Test-Path $TemplatePath)) {
 # проверялся сам дескриптор и печаталось «Validation OK … (5 checks)».
 if ($TemplatePath.EndsWith(".xml") -and [System.IO.Path]::GetFileName($TemplatePath) -ne "Template.xml") {
 	$stem = [System.IO.Path]::GetFileNameWithoutExtension($TemplatePath)
-	$dir = Split-Path $TemplatePath
-	$c = Join-Path (Join-Path (Join-Path $dir $stem) "Ext") "Template.xml"
+	$c = Join-Path (Join-Path (Join-Path $templateDir $stem) "Ext") "Template.xml"
 	if (Test-Path $c) { $TemplatePath = $c }
 }
 
@@ -571,7 +574,7 @@ foreach ($merge in $root.SelectNodes("d:merge", $nsMgr)) {
 		Report-Error "Merge at row=${r}, col=${c}: row >= height ($docHeight)"
 	}
 
-	if ($hNode -and $r -ne -1) {
+	if ($hNode -and $r -ne -1 -and $hNode.InnerText -ne '') {
 		$h = [int]$hNode.InnerText
 		if (($r + $h) -ge $docHeight) {
 			Report-Error "Merge at row=${r}: extends to row $($r + $h) >= height ($docHeight)"
@@ -580,10 +583,42 @@ foreach ($merge in $root.SelectNodes("d:merge", $nsMgr)) {
 
 	# Check columnsID in merge
 	$colsIdNode = $merge.SelectSingleNode("d:columnsID", $nsMgr)
-	if ($colsIdNode) {
+	if ($colsIdNode -and $colsIdNode.InnerText) {
 		$colsId = $colsIdNode.InnerText
 		if (-not $columnSets.ContainsKey($colsId)) {
-			Report-Error "Merge at row=${r}, col=${c}: columnsID '$($colsId.Substring(0,8))...' not found"
+			$shown = if ($colsId.Length -gt 8) { $colsId.Substring(0,8) } else { $colsId }
+			Report-Error "Merge at row=${r}, col=${c}: columnsID '${shown}...' not found"
+		}
+	}
+}
+
+# Anti-merges (verticalUnmerge/horizontalUnmerge). Границы по строкам проверяем, а по
+# колонкам — нет: в макетах с несколькими колоночными раскладками платформа сама пишет
+# значения за пределами ширины раскладки по умолчанию, и строгая проверка давала бы
+# ложные ошибки на её собственных файлах.
+foreach ($tag in @('verticalUnmerge', 'horizontalUnmerge')) {
+	$label = if ($tag -eq 'verticalUnmerge') { 'VerticalUnmerge' } else { 'HorizontalUnmerge' }
+	foreach ($unmerge in $root.SelectNodes("d:$tag", $nsMgr)) {
+		if ($stopped) { break }
+		$ur = [int]$unmerge.SelectSingleNode("d:r", $nsMgr).InnerText
+		$uc = [int]$unmerge.SelectSingleNode("d:c", $nsMgr).InnerText
+		$uhNode = $unmerge.SelectSingleNode("d:h", $nsMgr)
+		if ($ur -ge $docHeight) {
+			Report-Error "${label} at row=${ur}, col=${uc}: row >= height ($docHeight)"
+		}
+		if ($uhNode -and $uhNode.InnerText -ne '') {
+			$uh = [int]$uhNode.InnerText
+			if (($ur + $uh) -ge $docHeight) {
+				Report-Error "${label} at row=${ur}: extends to row $($ur + $uh) >= height ($docHeight)"
+			}
+		}
+		$cidNode = $unmerge.SelectSingleNode("d:columnsID", $nsMgr)
+		if ($cidNode -and $cidNode.InnerText) {
+			$cid = $cidNode.InnerText
+			if (-not $columnSets.ContainsKey($cid)) {
+				$shown = if ($cid.Length -gt 8) { $cid.Substring(0,8) } else { $cid }
+				Report-Error "${label} at row=${ur}, col=${uc}: columnsID '${shown}...' not found"
+			}
 		}
 	}
 }

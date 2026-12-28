@@ -1,8 +1,8 @@
 # 1C MXL Manage — Compile, Decompile, Info, Validate
 
-Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.61, `mxl-decompile` v1.32, `mxl-info` v1.9, `mxl-validate` v1.15.
+Spreadsheet document (MXL) layouts: create from JSON, reverse-engineer to JSON, analyze structure, validate. Tools: `mxl-compile` v1.65, `mxl-decompile` v1.33, `mxl-info` v1.9, `mxl-validate` v1.16.
 
-The JSON DSL the compiler reads and the decompiler writes is described in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md). Read the section the task needs (styles, column layouts, input cells, notes, groups, print, pictures), not the whole file.
+The JSON DSL the compiler reads and the decompiler writes is described in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md). Read the section the task needs (styles, column layouts, merges, input cells, notes, groups, print, pictures), not the whole file.
 
 ---
 ## 1. Compile — Create from JSON
@@ -96,7 +96,11 @@ Key rules:
 - `text` / `template` may be a language object (`{ "ru": …, "en": … }`); a plain string is written for every language in `textLanguages` (default `["ru"]`).
 - `page` — `"A4-landscape"` / `"A4-portrait"` / a number: derives `defaultWidth` from the `"Nx"` shares of `columnWidths`.
 
-New in the DSL since the previous sync (all in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md)): column layouts (`columnSets` + area `columnSet`) and named areas bound to them; `columnStyles`; row format (`height`, `hidden`, `rowStyle`); every format property in styles; multilingual text and `textLanguages`; input-field cells (`valueType`, `controlType`, `value`); cell notes; row / column groups; header, footer and `printSettings`; pictures, the picture palette and drawings; font references and fractional sizes.
+Other DSL features (all in [mxl-dsl-spec.md](../tools/1c-mxl-compile/mxl-dsl-spec.md)): column layouts (`columnSets` + area `columnSet`) and named areas bound to them; `columnStyles`; row format (`height`, `hidden`, `rowStyle`); every format property in styles; multilingual text and `textLanguages`; input-field cells (`valueType`, `controlType`, `value`); cell notes; row / column groups; header, footer and `printSettings`; pictures, the picture palette and drawings; font references and fractional sizes.
+
+### Merges across the sheet
+
+Use `columnMerges` to join the same columns in each row. List rows to leave separate in `exceptRows`, for example a heading. Use `rowMerges` with `exceptCols` for the other direction. See [the DSL reference, §2](../tools/1c-mxl-compile/mxl-dsl-spec.md#2-areas-rows-cells) for the input format and examples.
 
 ### What stops the compile
 
@@ -105,6 +109,7 @@ Exit code 1 with a one-line message on stderr, nothing written:
 - `columns` or `areas` missing; the JSON file missing, invalid, or not UTF-8 without a BOM;
 - an unknown **enum value** in a style (`verticalAlignment: "middle"`, `align: "centre"`), an unknown line style or border side, an unknown `controlType`, drawing `type` or `rowStyle.apply`;
 - an unknown `printSettings` key;
+- a malformed merge range, invalid exception index or undeclared merge `columnSet`;
 - `col` outside the layout, cells with and without `col` mixed in one row, a positional row longer than `columns`, a `">"` / `"|"` with nothing to continue;
 - `columnSet` not declared in `columnSets`; a `namedAreas` entry without a name or axes, or with a comma list;
 - `rowGroups` / `columnGroups` that overlap partially;
@@ -167,12 +172,13 @@ Always pass `-OutputPath`: without it the JSON goes to stdout followed by two su
 - **Positional cells** — a row without its own properties is written as a list (`["N", "{Item}", ">", null]`); cells that need `style`, `detail` and the like stay objects without `col`.
 - **Generated names.** Fonts: palette entry 0 is `default`; others `bold`, `italic`, `underline`, `header` (larger bold), `small`, the reference name for `{ ref }` fonts, or `<face>-<size>-bold…`. Styles are labelled by their visible traits — font name, `bordered` / `border-left,top`, `center` / `right`, `vcenter` / `vtop`, `wrap`, `bg`, `fmt` (e.g. `bold-bordered-center-wrap`, `bordered-right-fmt`); a style of inconspicuous properties only is `style`; clashes get `2`, `3`, …. Names are labels — rename freely, keeping references consistent.
 - **Row styles** may come back as `{ "style": …, "apply": "row" | "cells" }`, column layouts keyed by their original UUID, and further keys that exist only for the round trip (`languages`, `controlType: "none"`, base64 `control`, `note.anchor`, drawing `id` / `zOrder`). Leave them in place — they are listed in the DSL reference, § "Keys you meet only in decompiled JSON".
+- **Merge records.** Keep `mergedRanges`, `verticalUnmerges` and `horizontalUnmerges` from the decompiler. They carry ranges without a starting cell and exceptions that cannot be folded into a merge. Adjust their absolute coordinates when inserting or deleting rows or columns.
 
 ### Round trip: what survives
 
-Everything the DSL expresses is read back: texts in every language, parameters, templates, drill-down parameters (also on cells without a parameter), input-field type / value / control settings, every format property (fonts with fractional sizes and references, colours, patterns, borders, protection, masks), row height and hiding, column widths and styles, column layouts and the binding of areas to them, named areas of every type, cell-bound merges, notes, row / column groups, header and footer, print settings, pictures and drawings, the layout's language declaration.
+Everything the DSL expresses is read back: texts in every language, parameters, templates, drill-down parameters (also on cells without a parameter), input-field type / value / control settings, every format property (fonts with fractional sizes and references, colours, patterns, borders, protection, masks), row height and hiding, column widths and styles, column layouts and the binding of areas to them, named areas of every type, cell-bound merges, ranges with no starting cell, whole-row and whole-column merges with exceptions, notes, row / column groups, header and footer, print settings, pictures and drawings, the layout's language declaration.
 
-Lost on decompile → compile (not in the DSL): merges not bound to a cell (full height or width of the document), chart contents of `Chart` / `GanttChart` drawings (the drawing itself survives), the print area and print-repeat ranges. Set those in Configurator after a rebuild.
+Lost on decompile → compile (not in the DSL): chart contents of `Chart` / `GanttChart` drawings (the drawing itself survives), the print area and print-repeat ranges. Set those in Configurator after a rebuild.
 
 **Byte-for-byte.** On upstream's control set of layouts saved by the platform, 7 of 10 rebuild byte-for-byte. The other three differ in one thing only — leftovers of earlier edits: a cell's format still points at a palette entry carrying a column `width` from before the columns were resized. Such values describe nothing in the final document and are not reproduced — the content is identical, the bytes are not. Re-run with the tools of this sync over the 14 Configurator-saved layouts upstream keeps as round-trip fixtures: 13 rebuild byte-for-byte; the 14th, a vendor (УТ) print form, keeps its areas, texts and drill-down conditions, but its format palette shrinks from 18 to 10 entries — its cell formats carry column widths and row heights of earlier states, and some rows point at a zero-height format; none of that is reproduced. Long-edited vendor layouts show more of this, so the diff after a rebuild is often wider than the edit itself. A rebuild is always a full regeneration, not a patch: if the task is to keep a vendor layout as is and change a little, check the result with `mxl-info` or a diff.
 
@@ -389,7 +395,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File skills/1c-metadata-manag
 | 6 | Row `<columnsID>` references an existing column set | ERROR |
 | 7 | Named area `<columnsID>` references an existing set | ERROR |
 | 8 | Named area ranges within document boundaries | ERROR |
-| 9 | Merge ranges within document boundaries; merge `<columnsID>` exists | ERROR |
+| 9 | Row bounds and known `columnsID` for `merge`, `verticalUnmerge` and `horizontalUnmerge` | ERROR |
 | 10 | Font indices in formats within the font palette | ERROR |
 | 11 | Border line indices in formats within the line palette | ERROR |
 | 12 | Drawing `pictureIndex` within the picture palette; drawing `formatIndex` within the format palette | ERROR |

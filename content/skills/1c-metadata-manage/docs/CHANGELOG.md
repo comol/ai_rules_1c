@@ -822,6 +822,15 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 
 ## mxl-manage.md
 
+### Upstream sync 2026-12-28 (444d6a8)
+
+[`e4589dd...444d6a8`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/e4589dd8eefc...444d6a8f3379) includes `5508b94` and its review fixes. The next merge base for these three PowerShell scripts is `444d6a8`.
+
+- `mxl-compile` v1.64 → **v1.65** and `mxl-decompile` v1.32 → **v1.33** (previous base `29a3a9e`) preserve whole-row and whole-column merges, their exceptions and ranges with no starting cell. The compiler deduplicates exception indices, orders the records and omits zero width on ordinary merges. An exception with its own column layout stays separate in JSON.
+- `mxl-validate` v1.15 → **v1.16** (previous base `8b65398`) checks row bounds and layout IDs on both kinds of unmerge records. Check 9 also handles empty heights and short unknown layout IDs.
+- Local behaviour retained: support checks before directory creation, A4 width targets of 820 and 1196, print settings after named items, control validation, single groups, JSON-only stdout and descriptor redirection. The decompiler counts all merge kinds only in the file-output summary. The validator now resolves a bare file name relative to the current directory when looking up the layout.
+- Updated the local DSL reference and added round-trip and invalid-row cases to `tools/tests/metadata-tools-regression.ps1`. This skill ships only the PowerShell tools for MXL.
+
 ### Local fix `2026-12-25` — EDT `Template.mxlx`, template directory resolution, and `-Area` filter in `mxl-info`
 
 `mxl-info.ps1` (v1.9):

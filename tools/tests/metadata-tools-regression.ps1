@@ -2854,6 +2854,60 @@ Register-Case 'mxl round trip: header/footer, input-field cells and one row grou
         ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes($second))) 'decompile -> compile changed the bytes'
 }
 
+Register-Case 'mxl round trip: whole columns and rows, exceptions, layout IDs and a missing start cell' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'merges.json') @'
+{ "columns": 7, "columnSets": { "alt": { "columns": 7 } },
+  "columnMerges": [ { "cols": "2-4", "exceptRows": [1, "1-1"] }, { "cols": "6-7", "columnSet": "alt" } ],
+  "rowMerges": [ { "rows": "3-4", "exceptCols": [2, 7] } ],
+  "mergedRanges": [ { "rows": 2, "cols": "5-6" } ],
+  "verticalUnmerges": [ { "row": 2, "cols": "6-7", "columnSet": "alt" } ],
+  "horizontalUnmerges": [ { "rows": "1-2", "col": 7 } ],
+  "areas": [
+    { "name": "Head", "rows": [["N", "Price", "Qty", "Total", "Unit", "Code", "Kind"]] },
+    { "name": "Line", "rows": [["1", "Item", null, null, null, "Code", ""]] },
+    { "name": "Block", "rows": [["3", "A", "B", "C", "D", "E", "F"], [null, "G", null, null, null, null, "H"]] },
+    { "name": "End", "columnSet": "alt", "rows": [["1", "2", "3", "4", "5", "6"]] } ] }
+'@
+    $first = Join-Path $Work 'first\Template.xml'
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'merges.json', '-OutputPath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "compile merges ($($run.StdErr))"
+    $x = Read-MxlXml $first
+    Assert-Equal 2 $x.Doc.SelectNodes('//d:merge[d:r="-1"]', $x.Ns).Count 'whole column ranges'
+    Assert-Equal 1 $x.Doc.SelectNodes('//d:merge[d:c="-1"]', $x.Ns).Count 'whole row ranges'
+    Assert-Equal 2 $x.Doc.SelectNodes('//d:verticalUnmerge', $x.Ns).Count 'deduplicated row exceptions and layout exception'
+    Assert-Equal 3 $x.Doc.SelectNodes('//d:horizontalUnmerge', $x.Ns).Count 'column exceptions and standalone exception'
+    $run = Invoke-Tool $MxlValidate @('-TemplatePath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "validate merges ($($run.StdOut))"
+    $run = Invoke-Tool $MxlDecompile @('-TemplatePath', $first) $Work
+    Assert-Equal 0 $run.ExitCode "decompile merges ($($run.StdErr))"
+    $dsl = $run.StdOut | ConvertFrom-Json
+    Assert-Equal '1' ($dsl.columnMerges[0].exceptRows -join ',') 'exceptRows'
+    Assert-Equal '2,7' ($dsl.rowMerges[0].exceptCols -join ',') 'exceptCols'
+    Assert-Equal '5-6' $dsl.mergedRanges[0].cols 'unbound range'
+    Assert-True ([bool]$dsl.columnMerges[1].columnSet) 'missing column layout'
+    Assert-Equal $dsl.columnMerges[1].columnSet $dsl.verticalUnmerges[0].columnSet 'layout exception kept separately'
+    Assert-Equal '1-2' $dsl.horizontalUnmerges[0].rows 'standalone horizontal exception'
+    Write-MxlJson (Join-Path $Work 'back.json') $run.StdOut
+    $second = Join-Path $Work 'second\Template.xml'
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'back.json', '-OutputPath', $second) $Work
+    Assert-Equal 0 $run.ExitCode "recompile merges ($($run.StdErr))"
+    Assert-Equal (Get-FileHash $first).Hash (Get-FileHash $second).Hash 'merge round trip changed XML'
+}
+
+Register-Case 'mxl-validate: report an out-of-bounds exception in a file in the current directory' {
+    param($Work)
+    Write-MxlJson (Join-Path $Work 'bad.json') @'
+{ "columns": 2, "columnMerges": [ { "cols": "1-2", "exceptRows": [3] } ],
+  "areas": [ { "name": "Line", "rows": [["Item"]] } ] }
+'@
+    $run = Invoke-Tool $MxlCompile @('-JsonPath', 'bad.json', '-OutputPath', 'bad.xml') $Work
+    Assert-Equal 0 $run.ExitCode "compile test input ($($run.StdErr))"
+    $run = Invoke-Tool $MxlValidate @('-TemplatePath', 'bad.xml') $Work
+    Assert-True ($run.ExitCode -ne 0) 'out-of-bounds row accepted'
+    Assert-True ($run.StdOut.Contains('VerticalUnmerge at row=2, col=0: row >= height (1)')) "wrong error ($($run.StdOut) $($run.StdErr))"
+}
+
 Register-Case 'mxl-compile: printSettings sits after the named items, where the platform writes it' {
     param($Work)
     Write-MxlJson (Join-Path $Work 'print.json') @'
