@@ -1,6 +1,6 @@
 # 1C MXL Render — PNG Sketch and A4 Width
 
-Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a PNG and says how its width prints on A4. It is a preview for the agent — to look at a layout it compiled, decompiled or is about to fill — not the platform's rendering. Tool: `mxl-render` v1.3, a local tool of this ruleset (not vendored from cc-1c-skills). The other MXL tools (compile, decompile, info, validate) are in [mxl-manage.md](mxl-manage.md).
+Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a PNG and says how its width prints on A4. It is a preview for the agent — to look at a layout it compiled, decompiled or is about to fill — not the platform's rendering. Tool: `mxl-render` v1.4, a local tool of this ruleset (not vendored from cc-1c-skills). The other MXL tools (compile, decompile, info, validate) are in [mxl-manage.md](mxl-manage.md).
 
 **Windows only.** Drawing uses System.Drawing (GDI+). Under `pwsh` on Linux / macOS the script exits `1` before writing anything; use `mxl-info` for the structure there.
 
@@ -18,7 +18,7 @@ Draws a spreadsheet layout (Designer `Template.xml` or EDT `Template.mxlx`) as a
 | TemplatePath | no | — | `Template.xml` or EDT `Template.mxlx`, the template directory (`Templates/<Name>` → `Ext/Template.xml` or `Template.mxlx`), Designer descriptor `Templates/<Name>.xml` or EDT descriptor `Templates/<Name>/<Name>.mdo` (alias `-Path`) |
 | ProcessorName / TemplateName / SrcDir | no | `src` | Name-based path (resolves `Ext/Template.xml`, then EDT `Template.mxlx`) |
 | OutputPath | no | `%TEMP%\mxl-render\<Owner>.<Template>[.<Area>].png` | Where the PNG goes. Keep it outside the source tree: a file next to `Template.xml` / `Template.mxlx` would end up in the dump |
-| Area | no | — | Crop to a named cell area: `Rows` (row slice), `Columns` (column slice), `Rectangle` (rows + columns), or a `Rows\|Columns` intersection (e.g. `Строка\|КолонкиДенег`). Case-insensitive; an unknown name or named drawing lists existing cell areas and exits `1` |
+| Area | no | — | Crop to a named cell area: `Rows` (row slice), `Columns` (column slice; platform `beginColumn=-1` with `endColumn >= 0` is treated as column 1), `Rectangle` (rows + columns), or a `Rows\|Columns` intersection (e.g. `Строка\|КолонкиДенег`). Case-insensitive; an unknown name or named drawing lists existing cell areas and exits `1` |
 | Zoom | no | `1.0` | Scale of the picture (0–4]. Zoomed out automatically if canvas width exceeds `-MaxWidth` |
 | MaxWidth | no | `15000` | Picture width limit in pixels (at least `200`); a wider canvas (gutters included) is drawn at the largest scale that fits and prints a `Scale:` line. If it does not fit even at `0.02`, the run exits `1` without a PNG: raise the limit or use `-Area` |
 | MaxHeight | no | `16000` | Picture height limit in pixels (at least `200`); rows below it are left out and the run says `TRUNCATED`. If the headers and the first visible row do not fit, the run exits `1` without a PNG and names the height it needs |

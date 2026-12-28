@@ -241,7 +241,7 @@ The header line also prints the support state of the layout's owner for Designer
 
 #### Areas — Sorted Top to Bottom
 
-Areas are listed in document order (by row position), not alphabetically. This matches the area output order in fill code — top to bottom. Row and column numbers here are the XML's **0-based** indices (the DSL counts from 1).
+Areas are listed in document order (by row position), not alphabetically. This matches the area output order in fill code — top to bottom. Row and column numbers here are the XML's **0-based** indices (the DSL counts from 1). For a `Columns` area stored with the platform's `beginColumn=-1` sentinel (starting from the first column, shown as `0-N` in 1-based `mxl-decompile` DSL), text output displays `cols 0-<endColumn>` without a negative coordinate and sorts it at column `0`, while `-Format json` preserves raw XML `beginCol: -1`.
 
 ```
 --- Named areas ---

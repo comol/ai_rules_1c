@@ -1,6 +1,6 @@
 ﻿# mxl-info v1.9 — Analyze 1C spreadsheet structure
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
-# Local: supports EDT Template.mxlx paths, template directories, and -Area (-AreaName) filtering.
+# Local: supports EDT Template.mxlx paths, template directories, -Area (-AreaName) filtering, and displays Columns beginColumn=-1 as cols 0-<endCol>.
 [CmdletBinding(PositionalBinding=$false)]
 param(
 	[Parameter(Position=0)]
@@ -285,7 +285,9 @@ function Get-AreaCellData {
 
 # Sort areas by position: Rows by beginRow, Columns by beginCol, Rectangle by beginRow
 $namedAreas = $namedAreas | Sort-Object {
-	if ($_.AreaType -eq "Columns") { $_.BeginCol } else { $_.BeginRow }
+	if ($_.AreaType -eq "Columns") {
+		if ($_.BeginCol -eq -1 -and $_.EndCol -ge 0) { 0 } else { $_.BeginCol }
+	} else { $_.BeginRow }
 }, { $_.Name }
 
 # Collect data for each area
@@ -535,7 +537,10 @@ foreach ($ad in $areaData) {
 
 	switch ($a.AreaType) {
 		"Rows"      { $rowRange = "rows $($a.BeginRow)-$($a.EndRow)" }
-		"Columns"   { $rowRange = "cols $($a.BeginCol)-$($a.EndCol)" }
+		"Columns"   {
+			$colStart = if ($a.BeginCol -eq -1 -and $a.EndCol -ge 0) { 0 } else { $a.BeginCol }
+			$rowRange = "cols $colStart-$($a.EndCol)"
+		}
 		"Rectangle" { $rowRange = "rows $($a.BeginRow)-$($a.EndRow), cols $($a.BeginCol)-$($a.EndCol)" }
 	}
 

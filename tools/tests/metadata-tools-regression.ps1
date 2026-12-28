@@ -3367,6 +3367,129 @@ Register-Case 'mxl-render: EDT Template.mxlx paths (.mxlx, folder, .mdo, label) 
     Assert-True (-not (Test-Path -LiteralPath $binPng)) 'binary .mxl refusal must not write PNG'
 } -SkipReason $MxlRenderSkipReason
 
+Register-Case 'mxl-render: Columns area with beginColumn=-1 crops, intersects and labels columns like 1-N' {
+    param($Work)
+    $xmlHeader = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<columns><size>4</size></columns>
+	<rowsItem><index>0</index><row>
+		<c><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>C1</v8:content></v8:item></tl></c></c>
+		<c><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>C2</v8:content></v8:item></tl></c></c>
+		<c><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>C3</v8:content></v8:item></tl></c></c>
+		<c><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>C4</v8:content></v8:item></tl></c></c>
+	</row></rowsItem>
+	<rowsItem><index>1</index><row>
+		<c><c><parameter>P1</parameter></c></c>
+		<c><c><parameter>P2</parameter></c></c>
+		<c><c><parameter>P3</parameter></c></c>
+		<c><c><parameter>P4</parameter></c></c>
+	</row></rowsItem>
+	<height>2</height>
+	<namedItem xsi:type="NamedItemCells"><name>Head</name><area><type>Rows</type><beginRow>0</beginRow><endRow>0</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Line</name><area><type>Rows</type><beginRow>1</beginRow><endRow>1</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area></namedItem>
+'@
+    $sentXml = $xmlHeader + @'
+	<namedItem xsi:type="NamedItemCells"><name>Cols02</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>1</endColumn></area></namedItem>
+</document>
+'@
+    $normXml = $xmlHeader + @'
+	<namedItem xsi:type="NamedItemCells"><name>Cols02</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>0</beginColumn><endColumn>1</endColumn></area></namedItem>
+</document>
+'@
+    $combXml = $xmlHeader + @'
+	<namedItem xsi:type="NamedItemCells"><name>Cols02</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols01</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>0</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols12</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>0</beginColumn><endColumn>1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols34</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>2</beginColumn><endColumn>3</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Box</name><area><type>Rectangle</type><beginRow>0</beginRow><endRow>1</endRow><beginColumn>2</beginColumn><endColumn>3</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>UnboundCols</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area></namedItem>
+</document>
+'@
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $sentTpl = Join-Path $Work 'sent\Ext\Template.xml'
+    $normTpl = Join-Path $Work 'norm\Ext\Template.xml'
+    $combTpl = Join-Path $Work 'comb\Ext\Template.xml'
+    foreach ($pair in @(@($sentTpl, $sentXml), @($normTpl, $normXml), @($combTpl, $combXml))) {
+        New-Item -ItemType Directory -Path (Split-Path $pair[0] -Parent) -Force | Out-Null
+        [System.IO.File]::WriteAllText($pair[0], $pair[1], $utf8NoBom)
+    }
+
+    # Whole layout: beginColumn=-1 must get the exact same top column-area label band as beginColumn=0.
+    $sentWhole = Join-Path $Work 'sent-whole.png'
+    $normWhole = Join-Path $Work 'norm-whole.png'
+    Assert-Equal 0 (Invoke-Tool $MxlRender @('-TemplatePath', $sentTpl, '-OutputPath', $sentWhole) $Work).ExitCode 'render sent whole'
+    Assert-Equal 0 (Invoke-Tool $MxlRender @('-TemplatePath', $normTpl, '-OutputPath', $normWhole) $Work).ExitCode 'render norm whole'
+    $szSW = Get-PngSize $sentWhole; $szNW = Get-PngSize $normWhole
+    Assert-Equal $szNW.Width $szSW.Width 'whole width with beginColumn=-1'
+    Assert-Equal $szNW.Height $szSW.Height 'whole height with beginColumn=-1 (column label lane)'
+    Assert-Equal 0 (Get-PixelDiffCount (Get-PngRegion $sentWhole 0 0 $szSW.Width $szSW.Height) (Get-PngRegion $normWhole 0 0 $szNW.Width $szNW.Height)) 'whole PNG differs between 0-2 and 1-2'
+
+    # -Area for Columns 0-2 must crop to columns 1-2 and match 1-2 pixel-for-pixel (cells, col numbers, col area band).
+    $sentArea = Join-Path $Work 'sent-area.png'
+    $normArea = Join-Path $Work 'norm-area.png'
+    $rSA = Invoke-Tool $MxlRender @('-TemplatePath', $sentTpl, '-Area', 'Cols02', '-OutputPath', $sentArea) $Work
+    $rNA = Invoke-Tool $MxlRender @('-TemplatePath', $normTpl, '-Area', 'Cols02', '-OutputPath', $normArea) $Work
+    Assert-Equal 0 $rSA.ExitCode "render sent -Area Cols02 ($($rSA.StdErr))"
+    Assert-Equal 0 $rNA.ExitCode "render norm -Area Cols02 ($($rNA.StdErr))"
+    Assert-True ($rSA.StdOut -match 'Rows drawn: 1-2 of 2 \(area Cols02, Columns\)') "sent -Area rows: $($rSA.StdOut)"
+    Assert-True ($rSA.StdOut -match 'Columns drawn: 1-2 of 4') "sent -Area cols: $($rSA.StdOut)"
+    $szSA = Get-PngSize $sentArea; $szNA = Get-PngSize $normArea
+    Assert-True ($szSA.Width -lt $szSW.Width) "sent -Area Cols02 width $($szSA.Width) was not cropped from $($szSW.Width)"
+    Assert-Equal $szNA.Width $szSA.Width 'cropped width 0-2 vs 1-2'
+    Assert-Equal $szNA.Height $szSA.Height 'cropped height 0-2 vs 1-2'
+    Assert-Equal 0 (Get-PixelDiffCount (Get-PngRegion $sentArea 0 0 $szSA.Width $szSA.Height) (Get-PngRegion $normArea 0 0 $szNA.Width $szNA.Height)) 'cropped PNG differs between 0-2 and 1-2'
+
+    # Rows|Columns intersection with beginColumn=-1 must also crop columns 1-2 and match 1-2.
+    $sentInt = Join-Path $Work 'sent-int.png'
+    $normInt = Join-Path $Work 'norm-int.png'
+    $rSI = Invoke-Tool $MxlRender @('-TemplatePath', $sentTpl, '-Area', 'Head|Cols02', '-OutputPath', $sentInt) $Work
+    $rNI = Invoke-Tool $MxlRender @('-TemplatePath', $normTpl, '-Area', 'Head|Cols02', '-OutputPath', $normInt) $Work
+    Assert-Equal 0 $rSI.ExitCode "render sent intersection ($($rSI.StdErr))"
+    Assert-Equal 0 $rNI.ExitCode "render norm intersection ($($rNI.StdErr))"
+    Assert-True ($rSI.StdOut -match 'Rows drawn: 1-1 of 2 \(area Head\|Cols02, Intersection\)') "sent intersection rows: $($rSI.StdOut)"
+    Assert-True ($rSI.StdOut -match 'Columns drawn: 1-2 of 4') "sent intersection cols: $($rSI.StdOut)"
+    $szSI = Get-PngSize $sentInt; $szNI = Get-PngSize $normInt
+    Assert-Equal $szNI.Width $szSI.Width 'intersection width 0-2 vs 1-2'
+    Assert-Equal $szNI.Height $szSI.Height 'intersection height 0-2 vs 1-2'
+    Assert-Equal 0 (Get-PixelDiffCount (Get-PngRegion $sentInt 0 0 $szSI.Width $szSI.Height) (Get-PngRegion $normInt 0 0 $szNI.Width $szNI.Height)) 'intersection PNG differs between 0-2 and 1-2'
+
+    # Single-column sentinel (0-1), ordinary Columns (1-2, 3-4), Rows, Rectangle, and unbounded (-1..-1) guard.
+    $combWhole = Join-Path $Work 'comb-whole.png'
+    Assert-Equal 0 (Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-OutputPath', $combWhole) $Work).ExitCode 'render comb whole'
+    $szCW = Get-PngSize $combWhole
+
+    $rC01 = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'Cols01', '-OutputPath', (Join-Path $Work 'comb-c01.png')) $Work
+    Assert-Equal 0 $rC01.ExitCode "Cols01 ($($rC01.StdErr))"
+    Assert-True ($rC01.StdOut -match 'Columns drawn: 1-1 of 4') "Cols01 output: $($rC01.StdOut)"
+    Assert-True ((Get-PngSize (Join-Path $Work 'comb-c01.png')).Width -lt $szSA.Width) 'Cols01 should be narrower than Cols02'
+
+    $rC12 = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'Cols12', '-OutputPath', (Join-Path $Work 'comb-c12.png')) $Work
+    Assert-Equal 0 $rC12.ExitCode "Cols12 ($($rC12.StdErr))"
+    Assert-True ($rC12.StdOut -match 'Columns drawn: 1-2 of 4') "Cols12 output: $($rC12.StdOut)"
+
+    $rC34 = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'Cols34', '-OutputPath', (Join-Path $Work 'comb-c34.png')) $Work
+    Assert-Equal 0 $rC34.ExitCode "Cols34 ($($rC34.StdErr))"
+    Assert-True ($rC34.StdOut -match 'Columns drawn: 3-4 of 4') "Cols34 output: $($rC34.StdOut)"
+    Assert-True ((Get-PngSize (Join-Path $Work 'comb-c34.png')).Width -lt $szCW.Width) 'Cols34 width not cropped'
+
+    $rRow = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'Head', '-OutputPath', (Join-Path $Work 'comb-row.png')) $Work
+    Assert-Equal 0 $rRow.ExitCode "Head ($($rRow.StdErr))"
+    Assert-True ($rRow.StdOut -match 'Rows drawn: 1-1 of 2 \(area Head, Rows\)') "Head output: $($rRow.StdOut)"
+    Assert-True ($rRow.StdOut -notmatch 'Columns drawn:') "Rows area must not crop columns: $($rRow.StdOut)"
+    Assert-Equal $szCW.Width (Get-PngSize (Join-Path $Work 'comb-row.png')).Width 'Rows area must keep full width'
+
+    $rBox = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'Box', '-OutputPath', (Join-Path $Work 'comb-box.png')) $Work
+    Assert-Equal 0 $rBox.ExitCode "Box ($($rBox.StdErr))"
+    Assert-True ($rBox.StdOut -match 'Rows drawn: 1-2 of 2 \(area Box, Rectangle\)') "Box rows: $($rBox.StdOut)"
+    Assert-True ($rBox.StdOut -match 'Columns drawn: 3-4 of 4') "Box cols: $($rBox.StdOut)"
+
+    $rUnb = Invoke-Tool $MxlRender @('-TemplatePath', $combTpl, '-Area', 'UnboundCols', '-OutputPath', (Join-Path $Work 'comb-unb.png')) $Work
+    Assert-Equal 0 $rUnb.ExitCode "UnboundCols ($($rUnb.StdErr))"
+    Assert-True ($rUnb.StdOut -notmatch 'Columns drawn:') "UnboundCols (-1..-1) must not emit reversed Columns drawn: $($rUnb.StdOut)"
+    Assert-Equal $szCW.Width (Get-PngSize (Join-Path $Work 'comb-unb.png')).Width 'UnboundCols should keep full width'
+} -SkipReason $MxlRenderSkipReason
+
 # ---------------------------------------------------------------- meta-remove reference checks
 
 function Write-RemoveTestFile([string]$Path, [string]$Text) {
@@ -4363,6 +4486,83 @@ Register-Case 'mxl-info: EDT Template.mxlx name, directory resolution, and -Area
     $rMiss = Invoke-Tool $mxlInfo @('-TemplatePath', $mxlx, '-Area', 'MissingArea') $Work
     Assert-Equal 1 $rMiss.ExitCode 'missing -Area must exit 1'
     Assert-True (($rMiss.StdErr + $rMiss.StdOut) -match 'MissingArea' -and ($rMiss.StdErr + $rMiss.StdOut) -match 'Header') "missing area error should list available areas: $($rMiss.StdErr)"
+}
+
+Register-Case 'mxl-info: Columns area with beginColumn=-1 displays 0-based range without negative coordinate' {
+    param($Work)
+    $mxlInfo = Join-Path $ToolsDir '1c-mxl-info\scripts\mxl-info.ps1'
+    $tpl = Join-Path $Work 'Catalogs\Orders\Templates\FourCols\Ext\Template.xml'
+    New-Item -ItemType Directory -Path (Split-Path $tpl -Parent) -Force | Out-Null
+    $xml = @'
+<?xml version="1.0" encoding="UTF-8"?>
+<document xmlns="http://v8.1c.ru/8.2/data/spreadsheet" xmlns:v8="http://v8.1c.ru/8.1/data/core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+	<columns><size>4</size></columns>
+	<rowsItem><index>0</index><row><c><c><tl><v8:item><v8:lang>ru</v8:lang><v8:content>C1</v8:content></v8:item></tl></c></c></row></rowsItem>
+	<rowsItem><index>1</index><row><c><c><parameter>P1</parameter></c></c></row></rowsItem>
+	<height>2</height>
+	<namedItem xsi:type="NamedItemCells"><name>Head</name><area><type>Rows</type><beginRow>0</beginRow><endRow>0</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Line</name><area><type>Rows</type><beginRow>1</beginRow><endRow>1</endRow><beginColumn>-1</beginColumn><endColumn>-1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols02</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols01</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>-1</beginColumn><endColumn>0</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols12</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>0</beginColumn><endColumn>1</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Cols34</name><area><type>Columns</type><beginRow>-1</beginRow><endRow>-1</endRow><beginColumn>2</beginColumn><endColumn>3</endColumn></area></namedItem>
+	<namedItem xsi:type="NamedItemCells"><name>Box</name><area><type>Rectangle</type><beginRow>0</beginRow><endRow>1</endRow><beginColumn>2</beginColumn><endColumn>3</endColumn></area></namedItem>
+</document>
+'@
+    [System.IO.File]::WriteAllText($tpl, $xml, (New-Object System.Text.UTF8Encoding($false)))
+
+    $rText = Invoke-Tool $mxlInfo @('-TemplatePath', $tpl) $Work
+    Assert-Equal 0 $rText.ExitCode "mxl-info text failed: $($rText.StdOut) $($rText.StdErr)"
+    Assert-True (-not $rText.StdOut.Contains('cols -1-')) "negative column coordinate leaked into output: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Cols02\s+Columns\s+cols 0-1\s+\(') "Cols02 (0-2 sentinel) expected cols 0-1: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Cols01\s+Columns\s+cols 0-0\s+\(') "Cols01 (0-1 sentinel) expected cols 0-0: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Cols12\s+Columns\s+cols 0-1\s+\(') "ordinary Cols12 expected cols 0-1: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Cols34\s+Columns\s+cols 2-3\s+\(') "ordinary Cols34 expected cols 2-3: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Head\s+Rows\s+rows 0-0\s+\(') "ordinary Head expected rows 0-0: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Line\s+Rows\s+rows 1-1\s+\(') "ordinary Line expected rows 1-1: $($rText.StdOut)"
+    Assert-True ($rText.StdOut -match 'Box\s+Rectangle\s+rows 0-1, cols 2-3\s+\(') "ordinary Box expected rows 0-1, cols 2-3: $($rText.StdOut)"
+    Assert-True ($rText.StdOut.IndexOf('  Box ') -lt $rText.StdOut.IndexOf('  Cols02 ')) "Cols02 should sort at col 0 with Box, not at -1: $($rText.StdOut)"
+
+    $rArea = Invoke-Tool $mxlInfo @('-TemplatePath', $tpl, '-Area', 'Cols02') $Work
+    Assert-Equal 0 $rArea.ExitCode "mxl-info -Area Cols02 failed: $($rArea.StdErr)"
+    Assert-True ($rArea.StdOut -match 'Cols02\s+Columns\s+cols 0-1\s+\(') "filtered Cols02 expected cols 0-1: $($rArea.StdOut)"
+    Assert-True (-not $rArea.StdOut.Contains('cols -1-')) "filtered Cols02 leaked negative coordinate: $($rArea.StdOut)"
+
+    $rJson = Invoke-Tool $mxlInfo @('-TemplatePath', $tpl, '-Format', 'json') $Work
+    Assert-Equal 0 $rJson.ExitCode "mxl-info json failed: $($rJson.StdErr)"
+    $parsed = $rJson.StdOut | ConvertFrom-Json
+    $byName = @{}
+    foreach ($a in @($parsed.areas)) { $byName[$a.name] = $a }
+    Assert-Equal -1 $byName['Cols02'].beginCol 'JSON keeps raw XML beginCol=-1 for Cols02'
+    Assert-Equal 1  $byName['Cols02'].endCol   'JSON Cols02 endCol'
+    Assert-Equal -1 $byName['Cols01'].beginCol 'JSON keeps raw XML beginCol=-1 for Cols01'
+    Assert-Equal 0  $byName['Cols01'].endCol   'JSON Cols01 endCol'
+    Assert-Equal 0  $byName['Cols12'].beginCol 'JSON Cols12 beginCol'
+    Assert-Equal 1  $byName['Cols12'].endCol   'JSON Cols12 endCol'
+    Assert-Equal 2  $byName['Cols34'].beginCol 'JSON Cols34 beginCol'
+    Assert-Equal 3  $byName['Cols34'].endCol   'JSON Cols34 endCol'
+    Assert-Equal 0  $byName['Head'].beginRow   'JSON Head beginRow'
+    Assert-Equal 0  $byName['Box'].beginRow    'JSON Box beginRow'
+    Assert-Equal 2  $byName['Box'].beginCol    'JSON Box beginCol'
+
+    # Cross-check with mxl-compile / mxl-decompile 1-based "0-2" vs "1-2" DSL notation.
+    Write-MxlJson (Join-Path $Work 'dsl4.json') @'
+{ "columns": 4,
+  "areas": [ { "name": "Head", "rows": [["C1", "C2", "C3", "C4"]] }, { "name": "Line", "rows": [["{P1}", "{P2}", "{P3}", "{P4}"]] } ],
+  "namedAreas": [ { "name": "Cols02", "cols": "0-2" }, { "name": "Cols12", "cols": "1-2" } ] }
+'@
+    $compiled = Join-Path $Work 'compiled\Ext\Template.xml'
+    Assert-Equal 0 (Invoke-Tool $MxlCompile @('-JsonPath', 'dsl4.json', '-OutputPath', $compiled) $Work).ExitCode 'compile dsl4'
+    $rDec = Invoke-Tool $MxlDecompile @('-TemplatePath', $compiled) $Work
+    Assert-Equal 0 $rDec.ExitCode "decompile dsl4 ($($rDec.StdErr))"
+    $dsl = $rDec.StdOut | ConvertFrom-Json
+    Assert-Equal '0-2' (@($dsl.namedAreas | Where-Object { $_.name -eq 'Cols02' })[0]).cols 'decompile keeps 0-2'
+    Assert-Equal '1-2' (@($dsl.namedAreas | Where-Object { $_.name -eq 'Cols12' })[0]).cols 'decompile keeps 1-2'
+    $rInfoDsl = Invoke-Tool $mxlInfo @('-TemplatePath', $compiled) $Work
+    Assert-Equal 0 $rInfoDsl.ExitCode "mxl-info on compiled dsl4 ($($rInfoDsl.StdErr))"
+    Assert-True (-not $rInfoDsl.StdOut.Contains('cols -1-')) "mxl-info leaked negative coord on compiled dsl4: $($rInfoDsl.StdOut)"
+    Assert-True ($rInfoDsl.StdOut -match 'Cols02\s+Columns\s+cols 0-1\s+\(') "compiled Cols02 expected cols 0-1: $($rInfoDsl.StdOut)"
+    Assert-True ($rInfoDsl.StdOut -match 'Cols12\s+Columns\s+cols 0-1\s+\(') "compiled Cols12 expected cols 0-1: $($rInfoDsl.StdOut)"
 }
 
 Register-Case 'cfe-patch-method: refuses unborrowed object/form without writing orphan bsl, succeeds when borrowed' {

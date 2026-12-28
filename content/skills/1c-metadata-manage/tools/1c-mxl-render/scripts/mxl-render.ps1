@@ -1,4 +1,4 @@
-# mxl-render v1.3 - draw a 1C spreadsheet layout (Designer Template.xml or EDT Template.mxlx)
+# mxl-render v1.4 - draw a 1C spreadsheet layout (Designer Template.xml or EDT Template.mxlx)
 # as a PNG sketch and estimate how its width prints on A4.
 # Local tool of this ruleset, not vendored from cc-1c-skills.
 #
@@ -382,13 +382,18 @@ if ($MaxHeight -lt 200) { Stop-MxrRun "-MaxHeight must be at least 200 pixels" }
 			$an = $ni.SelectSingleNode("d:area", $ns)
 			if (-not $an) { continue }
 			$cid = Get-MxrText $an "d:columnsID"
+			$areaType = Get-MxrText $an "d:type"
+			$c1Val = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:beginColumn") -1)
+			$c2Val = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:endColumn") -1)
+			# Platform sentinel: a Columns area starting at the first column may store beginColumn=-1.
+			if ($areaType -eq 'Columns' -and $c1Val -eq -1 -and $c2Val -ge 0) { $c1Val = 0 }
 			$a = @{
 				Name = $name
-				Type = Get-MxrText $an "d:type"
+				Type = $areaType
 				R1   = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:beginRow") -1)
 				R2   = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:endRow") -1)
-				C1   = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:beginColumn") -1)
-				C2   = [int](ConvertTo-MxrNumber (Get-MxrText $an "d:endColumn") -1)
+				C1   = $c1Val
+				C2   = $c2Val
 				Set  = $(if ($cid) { $cid } else { '' })
 			}
 			$areas.Add($a)

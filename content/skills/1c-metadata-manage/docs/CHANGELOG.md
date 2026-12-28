@@ -822,6 +822,12 @@ The PowerShell scripts under `tools/1c-meta-{compile,edit,info,remove,validate}/
 
 ## mxl-manage.md
 
+### Local fix `2026-12-28` — `Columns` named areas with `beginColumn=-1` in `mxl-render` and `mxl-info`
+
+- `mxl-render` v1.3 → **v1.4** (local tool, not vendored): normalizes the platform sentinel `beginColumn=-1` on `Columns` areas (when `endColumn >= 0`) to `0` at load time so `-Area`, `Rows|Columns` intersections, column header numbers, and top column-area label bands treat `0-N` identically to `1-N` (while keeping unbounded `-1..-1` areas untouched).
+- `mxl-info` (v1.9, local delta on top of `5688a4f`): displays `Columns` areas with `beginColumn=-1` and `endColumn >= 0` as 0-based `cols 0-<endColumn>` (instead of `cols -1-<endColumn>`) and sorts them at column `0` instead of `-1`, preserving the format of ordinary `Columns`, `Rows`, and `Rectangle` areas and keeping raw XML `beginCol: -1` in `-Format json` (cross-checked with 1-based `mxl-decompile` `0-N` notation).
+- Pinned by new regression cases in `tools/tests/metadata-tools-regression.ps1`.
+
 ### Upstream sync 2026-12-28 (081855f)
 
 [`444d6a8...081855f`](https://github.com/Nikolay-Shirokov/cc-1c-skills/compare/444d6a8f3379...081855f072c3) includes `3d003b7` and `081855f`. The next merge base for `mxl-compile` and `mxl-decompile` is `081855f`; `mxl-validate` did not change and stays at `444d6a8`.
