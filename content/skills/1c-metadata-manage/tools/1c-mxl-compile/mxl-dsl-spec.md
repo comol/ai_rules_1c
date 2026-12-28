@@ -304,4 +304,5 @@ The compiler writes ordinary merges in row order, then `columnMerges` in declara
 ## 14. Not expressible (lost on decompile → compile)
 
 - chart contents (`Chart`, `GanttChart` — the drawing survives, its data does not);
-- the print area and print-repeat ranges.
+- the print area and print-repeat ranges;
+- the column set (`columnsID`) stored on an ordinary merge that has a starting cell (`span` / `rowspan`). The merge itself survives.
