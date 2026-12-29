@@ -1,5 +1,5 @@
 ---
-description: "Orchestrator economy mode — dividing work between the parent and cheaper-tier subagents. Load while .dev.env has ORCHESTRATION=economy, on /economymode, or when the user asks about the mode."
+description: "Economy mode — splitting work across parent and cheaper subagents. Load when ORCHESTRATION=economy, on /economymode, or when asked."
 alwaysApply: false
 category: workflow
 ---

@@ -1,5 +1,5 @@
 ---
-description: Managed locks, transaction boundaries, lock ordering, deadlock prevention, lock modes. Load when designing posting or multi-document operations, debugging lock conflicts, or extending a transactional path.
+description: Managed locks, transactions, lock ordering/modes, deadlock prevention. Load for posting, multi-document ops, lock conflicts or transactional paths.
 alwaysApply: false
 category: quality
 ---

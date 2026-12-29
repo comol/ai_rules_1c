@@ -12,7 +12,7 @@ Work within role/permissions; verify APIs, metadata and version behaviour agains
 
 ## Active model adaptation
 
-Read `content/rules/model-<slug>.md` once before the first non-trivial task, if any; never combine profiles. `AGENT_MODEL=off` disables all. Known model wins (Opus 5.6→`opus56`, Opus 5.0→`opus5`, Sonnet 5.0→`sonnet5`, Fable 5–5.2→`fable5`, GPT-6.3 Astra→`gpt63`, GPT-6–6.2→`gpt6`, GPT-5.6→`gpt56`, `deepseekglmqwen`). Minor versions are exact for every vendor; Opus 5.5 and unlisted→base rules. Unidentified parent falls back to `.dev.env` `AGENT_MODEL`. Never guess/ask; report mismatch + `/rulesmodel`. Gates unchanged (`content/rules/model-adaptation.md`).
+Read `content/rules/model-<slug>.md` once before the first non-trivial task, if any; never combine profiles. `AGENT_MODEL=off` disables all. Known model wins (Opus/Sonnet 5.6→`opus56`, Opus 5.0→`opus5`, Sonnet 5.0→`sonnet5`, Fable 5–5.2→`fable5`, GPT-6.3 Astra→`gpt63`, GPT-6–6.2→`gpt6`, GPT-5.6→`gpt56`, `deepseekglmqwen`). Minor versions are exact for every vendor; Opus 5.5, Sonnet 5.5 and unlisted→base rules. Unidentified parent falls back to `.dev.env` `AGENT_MODEL`. Never guess/ask; report mismatch + `/rulesmodel`. Gates unchanged (`content/rules/model-adaptation.md`).
 
 ## Development Procedure
 

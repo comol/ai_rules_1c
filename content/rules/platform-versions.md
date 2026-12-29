@@ -1,5 +1,5 @@
 ---
-description: "1C:Enterprise 8.3 and 8.5 versions, XML dump formats 2.13-2.22, compatibility modes (CompatibilityMode, Extension, Interface), batch keys by version, 8.5.4 features. Load on version-sensitive work."
+description: "1C 8.3/8.5 versions, XML formats 2.13-2.22, CompatibilityMode/Extension/Interface, versioned batch keys, 8.5.4 features. Load on version-sensitive work."
 alwaysApply: false
 category: development
 ---

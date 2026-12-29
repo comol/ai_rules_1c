@@ -1,5 +1,5 @@
 ---
-description: "UI testing routes and tools — QA MCP (`1c-qa`), web client, agent-desktop, screenshots. Load before any UI check of a 1C infobase or when choosing or installing a UI-automation tool."
+description: "UI testing routes — QA MCP (`1c-qa`), web client, agent-desktop, screenshots. Load before 1C UI checks or choosing/installing UI automation."
 alwaysApply: false
 category: tooling
 ---

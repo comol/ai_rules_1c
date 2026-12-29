@@ -1,5 +1,5 @@
 ---
-description: "Full-cycle delivery — reproduction case, plan adherence, code review and acting on its findings, UI confirmation, Definition of Done, final report. Load after the hard gates of a full-cycle change."
+description: "Full-cycle delivery — repro, plan adherence, code review handling, UI check, Definition of Done, final report. Load after full-cycle hard gates."
 alwaysApply: false
 category: quality
 ---

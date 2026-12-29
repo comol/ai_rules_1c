@@ -1,5 +1,5 @@
 ---
-description: "Architecture standards — patterns, extensions, client-server interaction, query hard rules, reference attributes, code smells. Load when writing or reviewing BSL or designing a modification."
+description: "Architecture standards — patterns, extensions, client-server, query rules, reference attributes, code smells. Load when designing, writing or reviewing BSL."
 alwaysApply: false
 category: development
 ---

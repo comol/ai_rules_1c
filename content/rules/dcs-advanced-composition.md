@@ -1,5 +1,5 @@
 ---
-description: Advanced СКД composition — two-pass detail preprocessing before roll-up, direct query execution. Load only when standard `ПриКомпоновкеРезультата` is not enough.
+description: Advanced СКД composition — two-pass detail preprocessing, direct query run. Load only when standard `ПриКомпоновкеРезультата` is insufficient.
 alwaysApply: false
 category: development
 ---

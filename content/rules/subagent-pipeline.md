@@ -1,5 +1,5 @@
 ---
-description: "Delegated full-cycle change — planning, implementation and review subagents, plan approval, Handoff between them. Load once subagents.md chose delegation for a full-cycle task, or under ORCHESTRATION=economy."
+description: "Delegated full-cycle pipeline — planning, implementation, review subagents, plan approval, Handoff. Load after subagents.md delegates full-cycle or under ORCHESTRATION=economy."
 alwaysApply: false
 category: workflow
 ---

@@ -1,16 +1,16 @@
 ---
-description: Claude Opus 5.6 profile (opus56) — completeness, plan, parallel reads, lean loading, effort
+description: Claude Opus/Sonnet 5.6 profile (opus56) — completeness, plan, parallel reads, lean load, effort
 alwaysApply: false
 category: workflow
 ---
 
-# Model profile — Claude Opus 5.6
+# Model profile — Claude 5.6 (Opus 5.6 and Sonnet 5.6)
 
-**Load:** only when running as `claude-opus-5-6` / Claude Opus 5.6, or an unidentified parent with `AGENT_MODEL=opus56`; never with `AGENT_MODEL=off`; once per session before the first non-trivial task. Contract and MUST NOT invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate and validator stays at full strength.
+**Load:** only when running as `claude-opus-5-6` / Claude Opus 5.6 or `claude-sonnet-5-6` / Claude Sonnet 5.6, or an unidentified parent with `AGENT_MODEL=opus56`; never with `AGENT_MODEL=off`; once per session before the first non-trivial task. Contract and MUST NOT invariants — `content/rules/model-adaptation.md`. Tunes initiative and communication only; every `AGENTS.md` gate and validator stays at full strength.
 
 ## 1. Completeness over compression
 
-Opus 5.6 writes concisely by default and can drop detail if pushed toward brevity. Keep answers crisp, never incomplete:
+Claude 5.6 models can drop details in terse final reports (and Opus 5.6 writes concisely by default). Keep answers crisp, never incomplete:
 
 - **Full-cycle, reviews, audits and specs:** include every confirmed finding, edge case, `path:line`, priority/consequence, and caveat (condition + effect); move minor findings to a compact table with found vs. shown counts instead of silently filtering.
 - **Quick-fix:** keep the delivery brief per `verification-policy.md → Quick-fix gate` — state what changed, file, applicable validator/Gate 4 status and `Memory:` line only; omit pasted code repeats, tables of inapplicable gates and unrelated-file findings.
@@ -32,7 +32,7 @@ Before the first mutating or multi-step tool call, emit a short visible plan: wh
 
 - Open a rule or skill doc only when its specific trigger applies; never preload sibling docs, `1c-metadata-manage/docs/*` outside an active mutation, disk `help-mcp-router` stubs when `1C-docs-mcp` is unavailable, or skill script source (`*.ps1` / `*.py` CLI tools — invoke via shell or report unrun).
 - For read-only analysis (impact, audit, review with no code/XML edit or IB apply), skip `designer-batch-checks.md` and `1c-metadata-manage` mutation docs (`content/skills/1c-metadata-manage/docs/cfe-manage.md`, `content/skills/1c-metadata-manage/docs/form-manage.md`, `content/skills/1c-metadata-manage/docs/meta-manage.md`). When checking `.ai-rules.json` for `lastUpdatesCheckAt` / `updatedAt` / `installedAt`, use `Grep` for those keys (never `Read` the full ~1 MB manifest).
-- Adaptive thinking is always on (there is no thinking toggle). Control reasoning depth via `effort` (`low`..`max`); never instruct prompts to "skip thinking".
+- Adaptive thinking is always on (there is no thinking toggle). Control reasoning depth via `effort` (`low`..`max`, default `medium`; reserve `max` for the hardest tasks); never instruct prompts to "skip thinking".
 - 1M context keeps fetched evidence available without re-querying — it is not licence to bulk-read modules. 128K output means thorough audits and reviews need not be truncated for length.
 
-Sources: [Claude Opus 5.6 overview](https://platform.claude.com/docs/en/models/opus-5-6/overview), [Effort](https://platform.claude.com/docs/en/build-with-claude/effort).
+Sources: [Claude Opus 5.6 overview](https://platform.claude.com/docs/en/models/opus-5-6/overview), [Claude Sonnet 5.6 overview](https://platform.claude.com/docs/en/models/sonnet-5-6/overview), [Prompting Claude Sonnet 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6), [Effort](https://platform.claude.com/docs/en/build-with-claude/effort).

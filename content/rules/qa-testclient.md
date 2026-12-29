@@ -1,5 +1,5 @@
 ---
-description: "1C test client for QA MCP checks — start and stop (qa-testclient.ps1), visible or hidden window, screenshots, agent-desktop, developer-licence trap, extension safe mode, data confirmation through 1c-data-mcp"
+description: "1C test client for QA MCP — qa-testclient.ps1 start/stop, visible/hidden window, screenshots, agent-desktop, dev-licence trap, CFE safe mode, 1c-data-mcp check"
 alwaysApply: false
 category: tooling
 ---

@@ -1,5 +1,5 @@
 ---
-description: "Closing gates for BSL and metadata — evidence reuse, syntax, logic, style, impact, XML, test-infobase load and platform checks. Load before declaring a full-cycle change done, or for a gate a quick-fix does not carry."
+description: "BSL/metadata closing gates — evidence reuse, syntax, logic, style, impact, XML, test-IB load, platform checks. Load before full-cycle DoD or a gate quick-fix lacks."
 alwaysApply: false
 category: quality
 ---

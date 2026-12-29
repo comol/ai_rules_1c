@@ -1,5 +1,5 @@
 ---
-description: Process and model parameters from .dev.env — subagent model tiers, AGENT_MODEL, ORCHESTRATION, CODE_OWNER, quick-fix budget, debugging fast path, VERIFICATION_DEPTH, CAVEMAN, METADATA_PREVIEW, support channel
+description: .dev.env process/model keys — subagent tiers, AGENT_MODEL, ORCHESTRATION, CODE_OWNER, quick-fix budget, debug fast path, VERIFICATION_DEPTH, CAVEMAN, METADATA_PREVIEW, support
 alwaysApply: false
 category: development
 ---

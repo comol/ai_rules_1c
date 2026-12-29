@@ -1,5 +1,5 @@
 ---
-description: Configuration extension (CFE) patterns — interceptor types, `ПродолжитьВызов` rules, change markers, adopted-object constraints. Load when writing or reviewing extension code.
+description: Extension (CFE) patterns — interceptors, `ПродолжитьВызов`, change markers, adopted-object limits. Load when writing or reviewing CFE code.
 alwaysApply: false
 category: architecture
 ---

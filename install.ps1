@@ -2960,7 +2960,7 @@ function Resolve-ModelTiers {
 
 $script:AgentModelKey = 'AGENT_MODEL'
 $script:AgentModelProfiles = [ordered]@{
-    opus56  = 'Claude Opus 5.6'
+    opus56  = 'Claude Opus 5.6 / Sonnet 5.6'
     opus5   = 'Claude Opus 5.0'
     sonnet5 = 'Claude Sonnet 5.0'
     fable5  = 'Claude Fable 5 / Mythos 5'
@@ -2985,7 +2985,7 @@ function Resolve-AgentModelSlug {
     if ($s -eq 'off') { return 'off' }
     # Remove known decorations only. Preserve the minor version and tier:
     # a future id containing 'gpt6' or 'astra' is not a supported model.
-    $s = $s -replace '^.*[\\/]','' -replace '^(openai|anthropic)[ _-]*',''
+    $s = $s -replace '^.*[\\/]','' -replace '^((global|us|eu|apac)\.)?anthropic\.','' -replace '^(openai|anthropic)[ _-]*',''
     $s = $s -replace '([ #_-](thinking|low|medium|high|xhigh|max|fast|\d{4}-\d{2}-\d{2}|\d{4}\.\d{2}\.\d{2}|\d{8}))+$',''
     # Keep version boundaries: gpt63 is a slug, gpt-6.3 is a model, gpt-63 is neither.
     $s = $s -replace '\s+|[._‐‑–]', '-'
@@ -2997,7 +2997,7 @@ function Resolve-AgentModelSlug {
     if ($s -match '^(gpt-?6(-[012])?(-?(astra|sol|terra|luna))?|astra-?6(-[012])?)$') { return 'gpt6' }
     if ($s -match '^gpt-?5-6(-?(sol|terra|luna))?$') { return 'gpt56' }
     if ($s -match '^(claude-?)?(fable|mythos)-?5(-[012])?$') { return 'fable5' }
-    if ($s -match '^(claude-?)?opus-?5-6$') { return 'opus56' }
+    if ($s -match '^(claude-?)?(opus|sonnet)-?5-6$') { return 'opus56' }
     if ($s -match '^(claude-?)?opus-?5(-0)?$') { return 'opus5' }
     if ($s -match '^(claude-?)?sonnet-?5(-0)?$') { return 'sonnet5' }
     # Bare families select the shared profile. Match explicit versions in full,
@@ -3022,7 +3022,7 @@ function Read-AgentModelChoice {
     Write-Info '    [7] другая модель / не задавать (агент сам применит профиль своей модели, если он есть)'
     Write-Info '    [8] ввести название модели или off (выключить профили)'
     Write-Info '    [9] GPT-6.3 Astra               (gpt63)'
-    Write-Info '    [10] Claude Opus 5.6            (opus56)'
+    Write-Info '    [10] Claude Opus 5.6 / Sonnet 5.6 (opus56)'
     $choice = Read-Required '  Выбор модели головного агента' '7'
     switch ($choice) {
         '1' { return 'opus5' }

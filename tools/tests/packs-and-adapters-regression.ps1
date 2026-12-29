@@ -281,6 +281,52 @@ try {
     Remove-Item -LiteralPath $longCmd -Force
     Pass 'Windsurf re-init, repeated packs add, pack update and scoped removal'
 
+    # 7. data-exchange pack places both KD2 rules across adapters and preserves
+    # both handler execution paths (XML text vs exchange-plan processor modules
+    # verified on BSP 3.1.12.381, without extrapolating or declaring readiness from XML alone).
+    $exch = Join-Path $Work 'data-exchange'
+    [void][IO.Directory]::CreateDirectory($exch)
+    $null = Invoke-Installer $exch @('init', '-Tools', 'dsh,cursor,claude-code,codex', '-Packs', 'data-exchange')
+    $exchExpected = @(
+        '.dsh/rules-1c/exchange-kd-patterns.md',
+        '.dsh/rules-1c/exchange-kd2-trace.md',
+        '.dsh/rules-1c/exchange-ed-trace.md',
+        '.dsh/rules-1c/exchange-registration-trace.md',
+        '.dsh/rules-1c/exchange-delivery-reconcile.md',
+        '.cursor/rules/exchange-kd-patterns.mdc',
+        '.cursor/rules/exchange-kd2-trace.mdc',
+        '.claude/rules-1c/exchange-kd-patterns.md',
+        '.claude/rules-1c/exchange-kd2-trace.md'
+    )
+    foreach ($rel in $exchExpected) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $exch $rel)) "packs data-exchange did not place $rel"
+    }
+    $tokExec = [regex]::Unescape('\u0412\u044b\u043f\u043e\u043b\u043d\u0438\u0442\u044c')
+    $tokConv = [regex]::Unescape('\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044f\u041e\u0431\u044a\u0435\u043a\u0442\u043e\u0432\u0418\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u043e\u043d\u043d\u044b\u0445\u0411\u0430\u0437')
+    $tokExp  = [regex]::Unescape('<\u041f\u043b\u0430\u043d\u041e\u0431\u043c\u0435\u043d\u0430>_\u0412\u044b\u0433\u0440\u0443\u0437\u043a\u0430')
+    $tokImp  = [regex]::Unescape('<\u041f\u043b\u0430\u043d\u041e\u0431\u043c\u0435\u043d\u0430>_\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430')
+    $tokRulesXml = [regex]::Unescape('\u041f\u0440\u0430\u0432\u0438\u043b\u0430\u041e\u0431\u043c\u0435\u043d\u0430')
+    $tokMsgXml   = [regex]::Unescape('\u0424\u0430\u0439\u043b\u041e\u0431\u043c\u0435\u043d\u0430')
+    foreach ($pair in @(
+        @{ Rel = '.dsh/rules-1c/exchange-kd-patterns.md'; Name = 'dsh exchange-kd-patterns' },
+        @{ Rel = '.dsh/rules-1c/exchange-kd2-trace.md';   Name = 'dsh exchange-kd2-trace' },
+        @{ Rel = '.cursor/rules/exchange-kd-patterns.mdc'; Name = 'cursor exchange-kd-patterns' },
+        @{ Rel = '.cursor/rules/exchange-kd2-trace.mdc';   Name = 'cursor exchange-kd2-trace' }
+    )) {
+        $txt = [IO.File]::ReadAllText((Join-Path $exch $pair.Rel), $Utf8)
+        # Path 1: XML text execution (verified through BSP 3.1.12.362)
+        Assert-True ($txt.Contains($tokExec) -and $txt.Contains('3.1.12.') -and $txt.Contains($tokRulesXml) -and $txt.Contains($tokMsgXml)) "$($pair.Name) missing XML handler execution path"
+        # Path 2: Exchange-plan processor module execution (verified on BSP 3.1.12.381)
+        Assert-True ($txt.Contains($tokConv) -and $txt.Contains($tokExp) -and $txt.Contains($tokImp) -and $txt.Contains('3.1.12.381')) "$($pair.Name) missing exchange-plan processor module path"
+        # Guardrails: no extrapolation to unverified releases; no readiness claim from XML alone
+        Assert-True ($txt -match 'unverified releases' -and $txt -match 'readiness from XML' -and $txt.Contains('check_rules_in_1c')) "$($pair.Name) missing non-extrapolation or XML-readiness guardrail"
+    }
+    $null = Invoke-Installer $exch @('packs', 'remove', '-Packs', 'data-exchange')
+    foreach ($rel in $exchExpected) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $exch $rel))) "packs remove data-exchange left $rel"
+    }
+    Pass 'data-exchange pack placement, XML and processor-module KD2 paths, and removal'
+
     Write-Host "Passed: $script:Passed"
 }
 finally {

@@ -1,5 +1,5 @@
 ---
-description: "Support channel contract: when a ticket may be proposed or sent (/support, /supportstatus), the evidence threshold, the approval gate. Load on a suspected defect in MCP or the rules and before /support."
+description: "Support channel (/support, /supportstatus) — ticket criteria, evidence threshold, approval gate. Load on suspected MCP/rules defects and before /support."
 alwaysApply: false
 category: workflow
 ---
