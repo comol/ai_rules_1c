@@ -313,15 +313,17 @@ try {
     $escInit = [regex]::Escape($tokInit)
     $escExp  = [regex]::Escape($tokExp)
     $escImp  = [regex]::Escape($tokImp)
+    $escRulesXml = [regex]::Escape($tokRulesXml)
 
     function Assert-Kd2RuleContract([string]$Text, [string]$Label) {
         $lines = @($Text -split "`r?`n")
-        # Path 1: XML text mode in its own paragraph (BSP 3.1.12.362, positive Execute, XML rules)
+        # Path 1: XML text mode in its own paragraph (BSP 3.1.12.362, affirmative runs + Execute, XML rules)
         $xmlLines = @($lines | Where-Object {
             $_ -match '\*XML text mode\*' -and
             $_ -match '3\.1\.12\.(?:323[^0-9]+)?362\b' -and
             $_ -match ($escExec + '\(') -and
-            $_ -notmatch ('(?i)\b(?:no|absent)\b.*' + $escExec + '\(|' + $escExec + '\([^)]*\).*absent') -and
+            $_ -match ('(?i)\b(?:the\s+executor\s+runs\s+`?' + $escExec + '\(|handler\s+BSL\s+runs\s+from\s+`?' + $escRulesXml + ')') -and
+            $_ -notmatch ('(?i)\b(?:does\s+not\s+run|do\s+not\s+run|never\s+runs?|no|absent)\b') -and
             ($_ -match 'rule handler text' -or $_.Contains($tokRulesXml))
         })
         Assert-True ($xmlLines.Count -ge 1 -and $Text.Contains($tokRulesXml) -and $Text.Contains($tokMsgXml)) "$Label missing XML text mode paragraph"
@@ -381,12 +383,14 @@ try {
         $orig = [IO.File]::ReadAllText((Join-Path $exch $mutTarget.Rel), $Utf8)
         $origLines = @($orig -split "`r?`n")
         $noXml = (@($origLines | Where-Object { $_ -notmatch '\*XML text mode\*' }) -join "`n")
+        $negXmlRun = (@($origLines | ForEach-Object { if ($_ -match '\*XML text mode\*') { $_ -replace '\bruns\b', 'does not run' } else { $_ } }) -join "`n")
         $noProc = (@($origLines | Where-Object { $_ -notmatch '\*Processor-module mode\*' }) -join "`n")
         $allowExtrap = $orig -replace '(?i)do\s+not\s+extrapolate\s+to\s+unverified\s+releases', 'extrapolate to unverified releases'
         $allowReady = $orig -replace '(?i)(?:do\s+not|never)\s+declare\s+exchange\s+readiness\s+from\s+XML', 'Declare exchange readiness from XML'
         $allowCheck = $orig -replace '(?i)not\s+handler\s+execution', 'handler execution'
         $allowVer = $orig -replace '(?i)never\s+(infer(?:\s+the\s+mode)?|guess)\s+from\s+a', '$1 from a'
         Assert-Kd2MutationCaught $noXml "$($mutTarget.Name): drop XML text mode"
+        Assert-Kd2MutationCaught $negXmlRun "$($mutTarget.Name): flip XML text mode runs to does not run"
         Assert-Kd2MutationCaught $noProc "$($mutTarget.Name): drop Processor-module mode"
         Assert-Kd2MutationCaught $allowExtrap "$($mutTarget.Name): flip extrapolate negation"
         Assert-Kd2MutationCaught $allowReady "$($mutTarget.Name): flip XML readiness negation"
