@@ -25,7 +25,7 @@ Tools — routing and parameters: `content/skills/mcp-1c-tools/SKILL.md`; entry 
 
 Handoff in / out — `content/rules/subagent-core.md → Handoff in / out (implementation subagents)`.
 
-**Debugging method** — `standards(name="systematic-debugging")`: take its fast path when the root cause is directly evidenced and the fix is local (criteria tunable via `DEBUG_FAST_PATH` in `.dev.env`); otherwise run the full four-phase loop.
+**Debugging method** — `standards(name="systematic-debugging")`: take its fast path when the root cause is directly evidenced and the fix is local (criteria tunable via `DEBUG_FAST_PATH` in `.dev.env`); otherwise run the full four-phase loop. For movement/register discrepancies, follow `content/skills/1c-impact/docs/movement-diagnostics.md` (five links, fact vs hypothesis, alternative-cause check; stop at `Недостаточно данных` if unverified).
 
 ## Error Resolution Workflow
 

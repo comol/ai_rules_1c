@@ -67,6 +67,8 @@ Method — `standards(name="systematic-debugging")` (`DEBUG_FAST_PATH` for direc
 6. `vcvalidatequery` → `vcexecutequery` (read-only) → `vcexecutecode` (read-only fragment; never a mutation without explicit consent — `docs/1c-data-mcp.md → Safety`) — confirm a data-state or platform-behaviour hypothesis in the live IB.
 7. `modify_1c_code` — targeted AI fix (a draft: re-validate).
 
+**Movement and register discrepancies (ERP / ЗУП / УТ):** trace all five links (`document → movement → register → consumer → symptom`) via `1c-impact` (`get_register_writers`, `find_object_referrers`, `get_report_dcs_lineage`, `get_event_subscriptions`, `extension_interceptors`) and read-only `1c-live-ib` (`vcexecutequery` on dev/test). Separate `Подтверждено` from `Гипотеза` at every link, test plausible alternatives before concluding, and stop at `Недостаточно данных` if required evidence is missing. Procedure and examples: `content/skills/1c-impact/docs/movement-diagnostics.md`.
+
 ## Performance Optimization
 
 0. If the slow artifact is or contains a query — `query-design.md` and `content/skills/1c-metadata-manage/docs/query-optimization.md → Mandatory Optimization Checklist`, item by item, even when no MCP server is exposed.

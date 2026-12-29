@@ -72,4 +72,4 @@ Report concisely:
 1. **Timeline** of key causal events (with timestamps and session/process IDs).
 2. **Root-cause hypothesis** backed by verbatim log lines and matched source paths (`Module.bsl:line`).
 3. **Recommended fix or next targeted measurement** (e.g. exact `logcfg.xml` event filter if current logs lack `Context` or `TLOCK`).
-4. **Missing evidence** — state explicitly when the provided log slice cannot prove the root cause.
+4. **Missing evidence** — state explicitly when the provided log slice cannot prove the root cause. When the symptom is a wrong register balance, cost, or payroll figure rather than a pure log exception, follow `content/skills/1c-impact/docs/movement-diagnostics.md` (five-link trace, fact vs hypothesis, alternative-cause check).

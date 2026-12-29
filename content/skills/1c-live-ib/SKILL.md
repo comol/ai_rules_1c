@@ -34,5 +34,6 @@ Escalate here only when the configuration dump, the static validators and the do
 - No secrets or personal data in `bslcode` / `querytext` — they travel over HTTP and may be logged.
 - Validate AI-generated text first (`vcvalidatequery`, `syntaxcheck`), then run it here.
 - Gate 3a (`content/rules/verification-gates.md`) uses only the read-only tools.
+- For movement/register discrepancy diagnosis (`content/skills/1c-impact/docs/movement-diagnostics.md`), use read-only `vcexecutequery` (by recorder, period, `Активность`, dimensions/resources) and `vcloggetlasterror` to confirm or disprove hypotheses; without `1c-data-mcp` or on `prod`, leave runtime links unconfirmed (`Недостаточно данных`).
 
 Where it sits in the playbooks: error fixing step 2 and 6, performance step 5, new-code step 5 — `content/rules/tooling-playbooks.md`. Setup and 401/403 troubleshooting — `content/commands/checkmcp.md`. Details: `content/skills/mcp-1c-tools/docs/1c-data-mcp.md`.
