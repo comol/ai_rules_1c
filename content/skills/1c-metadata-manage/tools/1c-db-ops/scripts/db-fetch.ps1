@@ -35,6 +35,9 @@
 .PARAMETER Password
     Пароль пользователя ИБ
 
+.PARAMETER UnlockCode
+    Код разрешения начала сеансов (/UC) при установленной блокировке; по умолчанию читается из .dev.env (IB_UNLOCK_CODE) для выбранной ИБ
+
 .PARAMETER ProjectRoot
     Корень проекта (по умолчанию — ближайший каталог с .dev.env, .v8-project.json или .git)
 
@@ -106,6 +109,9 @@ param(
 
     [Parameter(Mandatory=$false)]
     [string]$Password,
+
+    [Parameter(Mandatory=$false)]
+    [string]$UnlockCode,
 
     [Parameter(Mandatory=$false)]
     [string]$ProjectRoot,
@@ -602,6 +608,7 @@ if ($InfoBaseServer) { $childArgs += @('-InfoBaseServer', $InfoBaseServer) }
 if ($InfoBaseRef)    { $childArgs += @('-InfoBaseRef', $InfoBaseRef) }
 if ($UserName)       { $childArgs += @('-UserName', $UserName) }
 if ($Password)       { $childArgs += @('-Password', $Password) }
+if ($UnlockCode)     { $childArgs += @('-UnlockCode', $UnlockCode) }
 if ($Extension)      { $childArgs += @('-Extension', $Extension) }
 if ($AllExtensions)  { $childArgs += '-AllExtensions' }
 if ($Objects)        { $childArgs += @('-Objects', $Objects) }
@@ -612,19 +619,30 @@ if ($RepositoryPassword) { $childArgs += @('-RepositoryPassword', $RepositoryPas
 if ($AdditionalV8Arguments.Count -gt 0)    { $childArgs += @('-AdditionalV8Arguments', ($AdditionalV8Arguments -join ',')) }
 if ($AdditionalIbcmdArguments.Count -gt 0) { $childArgs += @('-AdditionalIbcmdArguments', ($AdditionalIbcmdArguments -join ',')) }
 
+$fetchSecrets = @($Password, $UnlockCode)
+if ($hasDevEnv -and (Get-Command Find-1CDevEnvForInfoBase -ErrorAction SilentlyContinue)) {
+    $__fetchBinding = Find-1CDevEnvForInfoBase -InfoBasePath $InfoBasePath -InfoBaseServer $InfoBaseServer -InfoBaseRef $InfoBaseRef -StartDir $ProjectRoot
+    if ($__fetchBinding.State -eq 'match' -and $__fetchBinding.File) {
+        $__envUc = Get-1CDevEnvValueFromFile -File $__fetchBinding.File -Name 'IB_UNLOCK_CODE' -PreserveInnerSpace
+        if (-not [string]::IsNullOrWhiteSpace($__envUc)) { $fetchSecrets += $__envUc }
+    }
+}
+
 try {
     if (-not $Json) {
         Write-Host "Fetching isolated $targetKind snapshot ($scopeLabel) -> $targetDir" -ForegroundColor Cyan
     }
 
     $res = Invoke-FetchChildScript -ScriptPath $dumpScript -ScriptArgs $childArgs -WorkingDirectory $ProjectRoot
+    $safeStdOut = if ($hasDevEnv -and (Get-Command Protect-1CSecretText -ErrorAction SilentlyContinue)) { Protect-1CSecretText $res.StdOut $fetchSecrets } else { $res.StdOut }
+    $safeStdErr = if ($hasDevEnv -and (Get-Command Protect-1CSecretText -ErrorAction SilentlyContinue)) { Protect-1CSecretText $res.StdErr $fetchSecrets } else { $res.StdErr }
 
-    if (-not $Json -and $res.StdOut) { Write-Host $res.StdOut.TrimEnd() }
-    if ($res.StdErr) {
-        if (-not $Json) { Write-Host $res.StdErr.TrimEnd() -ForegroundColor Yellow }
+    if (-not $Json -and $safeStdOut) { Write-Host $safeStdOut.TrimEnd() }
+    if ($safeStdErr) {
+        if (-not $Json) { Write-Host $safeStdErr.TrimEnd() -ForegroundColor Yellow }
     }
     if ($res.ExitCode -ne 0) {
-        if ($Json -and $res.StdOut) { Write-Host $res.StdOut.TrimEnd() -ForegroundColor Red }
+        if ($Json -and $safeStdOut) { Write-Host $safeStdOut.TrimEnd() -ForegroundColor Red }
         Write-Host "Error: isolated snapshot dump failed (db-dump-xml exit $($res.ExitCode))" -ForegroundColor Red
         exit $res.ExitCode
     }

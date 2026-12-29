@@ -6,7 +6,7 @@ One script drives every repository operation:
 powershell -NoProfile -ExecutionPolicy Bypass -File "skills/1c-repository-manage/tools/1c-repo-ops/scripts/repo-ops.ps1" -Operation <op> [parameters]
 ```
 
-Connection defaults come from `.dev.env` (`PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `IB_USER`, `IB_PASSWORD`, `REPOSITORY_PATH`, `REPOSITORY_USER`, `REPOSITORY_PASSWORD`); explicit script parameters override them. A relative infobase path is anchored at the `.dev.env` directory. Repository operations always run through the Designer (`1cv8.exe`) — `ibcmd` has no repository mode, and the script refuses it.
+Connection defaults come from `.dev.env` (`PLATFORM_PATH`, `INFOBASE_KIND`, `INFOBASE_PATH`, `IB_USER`, `IB_PASSWORD`, `IB_UNLOCK_CODE`, `REPOSITORY_PATH`, `REPOSITORY_USER`, `REPOSITORY_PASSWORD`); explicit script parameters (including `-UnlockCode`) override them. `IB_UNLOCK_CODE` applies only when the target infobase matches `.dev.env` `INFOBASE_KIND` + `INFOBASE_PATH`, is passed once as `/UC` to every `1cv8.exe` launch (including the `diff` head-version probe and follow-up `/UpdateDBCfg`), is masked in command lines, `meta.json` and logs, and is ignored by offline `audit` and `job-status`. A relative infobase path is anchored at the `.dev.env` directory. Repository operations always run through the Designer (`1cv8.exe`) — `ibcmd` has no repository mode, and the script refuses it.
 
 `-Objects` accepts a comma-separated string of exact metadata full names (Russian or English type names both work; the platform always answers in Russian): `"Справочник.Номенклатура,Документ.ЗаказКлиента"`. The script builds the temporary `-Objects` XML itself and deletes it afterwards. What to name:
 

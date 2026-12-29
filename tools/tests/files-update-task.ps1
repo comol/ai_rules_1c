@@ -36,6 +36,7 @@ function Invoke-Tool([hashtable]$Extra = @{}, [int]$Expected = 0) {
     $script:output = @(& $scriptPath -ProjectRoot $project -IndexPath $dest @Extra 2>&1 | ForEach-Object { "$_" }) -join "`n"
     Assert ($LASTEXITCODE -eq $Expected) "Unexpected exit $LASTEXITCODE (wanted $Expected): $script:output"
     Assert ($script:output -notmatch 'fixture-password') 'Credential leaked to output'
+    Assert ($script:output -notmatch 'fixture-unlock-secret') 'Unlock code leaked to output'
 }
 
 try {
@@ -46,7 +47,7 @@ try {
     Write-Text (Join-Path $toolDir 'db-dump-xml.ps1') @'
 param($ConfigDir, $Mode, $Format, $V8Path, $InfoBasePath, $InfoBaseServer, $InfoBaseRef, $UserName, $Password, $Extension)
 $PSBoundParameters | Export-Clixml -LiteralPath 'last-call.xml'
-if (Test-Path -LiteralPath 'export-fails') { Write-Host $Password; exit 7 }
+if (Test-Path -LiteralPath 'export-fails') { Write-Host "$Password /UC`"fixture-unlock-secret`""; exit 7 }
 if (Test-Path -LiteralPath 'export-empty') { Write-Host '--- Log ---'; Write-Host 'ok'; Write-Host '--- End ---'; exit 0 }
 [void][IO.Directory]::CreateDirectory($ConfigDir)
 [IO.File]::WriteAllText((Join-Path $ConfigDir 'Configuration.xml'), '<MetaDataObject><Configuration/></MetaDataObject>')
@@ -60,7 +61,7 @@ exit 0
     $project = Join-Path $work 'project with spaces'
     $dest = Join-Path $work 'MCP dump'
     $envFile = Join-Path $project '.dev.env'
-    $envText = "PLATFORM_PATH=platform`nINFOBASE_KIND=file`nINFOBASE_PATH=base`nIB_USER=fixture-user`nIB_PASSWORD='fixture-password'`nEXPORT_PATH=src/cf`nEXTENSIONS_PATH=src/cfe`n"
+    $envText = "PLATFORM_PATH=platform`nINFOBASE_KIND=file`nINFOBASE_PATH=base`nIB_USER=fixture-user`nIB_PASSWORD='fixture-password'`nIB_UNLOCK_CODE='fixture-unlock-secret'`nEXPORT_PATH=src/cf`nEXTENSIONS_PATH=src/cfe`n"
     Write-Text $envFile $envText
     Write-Text (Join-Path $project 'platform/bin/1cv8.exe') 'stub'
     Write-Text (Join-Path $project 'base/1Cv8.1CD') 'stub'
@@ -107,6 +108,7 @@ exit 0
         Invoke-Tool @{Action='Run'} 1
         Assert (Test-Path -LiteralPath (Join-Path $dest 'preserve.txt')) "$failure touched live files"
         Assert ((Get-Content -LiteralPath (Join-Path $state 'last-run.log') -Raw) -notmatch 'fixture-password') 'Secret in failure log'
+        Assert ((Get-Content -LiteralPath (Join-Path $state 'last-run.log') -Raw) -notmatch 'fixture-unlock-secret') 'Unlock code in failure log'
         Remove-Item -LiteralPath (Join-Path $project $failure)
     }
     # Diagnostic text can contradict process exit 0; a success fragment must not hide it.

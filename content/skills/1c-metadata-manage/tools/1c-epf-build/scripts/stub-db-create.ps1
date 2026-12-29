@@ -212,9 +212,17 @@ function Resolve-ExtraArgs {
     # powershell.exe -File — how skills are invoked — cannot bind an array parameter:
     # space-separated values spill into positional ones, a comma-joined list arrives as a
     # single token. So accept the repo's list convention (comma-separated) and split here;
-    # a native array call keeps working. A value containing a comma is not supported.
-    $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
-    $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    # a native array call keeps working.
+    $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+    $__hasDevEnv = Test-Path -LiteralPath $__devEnvHelper
+    if ($__hasDevEnv) { . $__devEnvHelper }
+    if ($__hasDevEnv -and (Get-Command Split-1CDevEnvArgList -ErrorAction SilentlyContinue)) {
+        $V8Extra = @($V8Extra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+    } else {
+        $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    }
     if ($Engine -eq 'ibcmd' -and $V8Extra.Count -gt 0) {
         Write-Host "Error: -AdditionalV8Arguments applies to 1cv8 only; the selected engine is ibcmd (use -AdditionalIbcmdArguments)" -ForegroundColor Red
         exit 1
@@ -226,7 +234,36 @@ function Resolve-ExtraArgs {
     if ($Engine -eq 'ibcmd') {
         $extra = @(Get-ProjectExtraArgs 'ibcmdargs') + @($IbcmdExtra)
     } else {
-        $extra = @(Get-ProjectExtraArgs 'v8args') + @($V8Extra)
+        $projV8 = @(Get-ProjectExtraArgs 'v8args')
+        $script:ExtractedCliUnlockCode = ''
+        $script:HasExtractedCliUnlockCode = $false
+        $script:ExtractedProjectUnlockCode = ''
+        $script:HasExtractedProjectUnlockCode = $false
+        $script:CleanedCliV8Args = @($V8Extra)
+        if ($__hasDevEnv -and (Get-Command Split-1CUnlockCodeFromArgs -ErrorAction SilentlyContinue)) {
+            $projSplit = Split-1CUnlockCodeFromArgs $projV8 'PLATFORM_ARGS'
+            if ($projSplit.Error) {
+                Write-Host "Error: $($projSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $cliSplit = Split-1CUnlockCodeFromArgs $V8Extra '-AdditionalV8Arguments'
+            if ($cliSplit.Error) {
+                Write-Host "Error: $($cliSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $projV8 = @($projSplit.CleanArgs)
+            $V8Extra = @($cliSplit.CleanArgs)
+            $script:CleanedCliV8Args = @($V8Extra)
+            if ($cliSplit.Found) {
+                $script:HasExtractedCliUnlockCode = $true
+                $script:ExtractedCliUnlockCode = $cliSplit.Value
+            }
+            if ($projSplit.Found) {
+                $script:HasExtractedProjectUnlockCode = $true
+                $script:ExtractedProjectUnlockCode = $projSplit.Value
+            }
+        }
+        $extra = @($projV8) + @($V8Extra)
     }
     if ($extra.Count -gt 0) { Assert-ExtraArgs $extra $Engine $Hints }
     # Plain return, no comma trick: the caller re-collects with @(...), and ,@() there
@@ -244,13 +281,16 @@ function Format-ArgsForDisplay {
     $maskNext = $false
     foreach ($tok in $ArgList) {
         if ($maskNext) { $res += '***'; $maskNext = $false; continue }
+        $check = $tok
+        $outerQuoted = ($check.Length -ge 2 -and $check[0] -eq '"' -and $check[-1] -eq '"')
+        if ($outerQuoted) { $check = $check.Substring(1, $check.Length - 2) }
         $hit = $null
         foreach ($k in $keys) {
-            if ($tok.Length -ge $k.Length -and $tok.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
+            if ($check.Length -ge $k.Length -and $check.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
         }
         if (-not $hit) { $res += $tok; continue }
-        if ($tok.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
-        elseif ($tok[$hit.Length] -eq '=') { $res += ($hit + '=***') }
+        if ($check.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
+        elseif ($check[$hit.Length] -eq '=') { $res += ($hit + '=***') }
         else { $res += ($hit + '***') }
     }
     return ,$res
@@ -2312,6 +2352,15 @@ function Write-PlatformOutput {
     # silent: in batch mode 1cv8 reports through /Out and prints nothing here.
     param([string]$Text)
     if (-not $Text) { return }
+    if ($script:PlatformOutputSecrets -and $script:PlatformOutputSecrets.Count -gt 0) {
+        $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+        if (Test-Path -LiteralPath $__devEnvHelper) {
+            . $__devEnvHelper
+            if (Get-Command Protect-1CSecretText -ErrorAction SilentlyContinue) {
+                $Text = Protect-1CSecretText $Text $script:PlatformOutputSecrets
+            }
+        }
+    }
     $t = $Text.TrimEnd()
     if (-not $t) { return }
     $limit = 65536
@@ -2345,6 +2394,24 @@ $stubEngine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else {
 # --- Resolve additional arguments for the selected engine ---
 $argHints = @{ '/F' = '-TempBasePath'; '--db-path' = '-TempBasePath' }
 $extraArgs = @(Resolve-ExtraArgs $stubEngine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
+# --- /UC is not applicable when creating a new / stub infobase; reject duplicates without printing secrets ---
+$__ucDevEnv = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+if (Test-Path -LiteralPath $__ucDevEnv) {
+    . $__ucDevEnv
+    $__ucRes = Resolve-1CUnlockCode `
+        -CliExtraUnlockCode $script:ExtractedCliUnlockCode `
+        -HasCliExtraUnlockCode ([bool]$script:HasExtractedCliUnlockCode) `
+        -ProjectExtraUnlockCode $script:ExtractedProjectUnlockCode `
+        -HasProjectExtraUnlockCode ([bool]$script:HasExtractedProjectUnlockCode)
+    if ($__ucRes.Error) {
+        Write-Host "Error: $($__ucRes.Error)" -ForegroundColor Red
+        exit 1
+    }
+    if ($__ucRes.Note) {
+        Write-Host "[note] $($__ucRes.Note)" -ForegroundColor Yellow
+    }
+    $script:PlatformOutputSecrets = @($__ucRes.Secrets)
+}
 
 $extraArgString = -join ($extraArgs | ForEach-Object { ' ' + (ConvertTo-QuotedIfNeeded $_) })
 if ($stubEngine -eq "ibcmd") {
@@ -2391,7 +2458,7 @@ if ($needCfg) {
 	$proc = Invoke-PlatformProcess $V8Path @($loadArgs) -PreQuoted
 	$dumpError = if ($proc.ExitCode -eq 0) { Get-DumpResultError $loadResult } else { '' }
 	if ($proc.ExitCode -ne 0 -or $dumpError) {
-		if (Test-Path -LiteralPath $loadLog) { Get-Content -LiteralPath $loadLog -Raw -ErrorAction SilentlyContinue | Write-Host }
+		if (Test-Path -LiteralPath $loadLog) { $ll = Get-Content -LiteralPath $loadLog -Raw -ErrorAction SilentlyContinue; if ($ll) { Write-Host (Protect-1CSecretText $ll $script:PlatformOutputSecrets) } }
 		Write-PlatformOutput $proc.Output
 		if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red }
 		Write-Error "Failed to load config (code: $($proc.ExitCode))"
@@ -2406,7 +2473,7 @@ if ($needCfg) {
 	$proc = Invoke-PlatformProcess $V8Path @($updateArgs) -PreQuoted
 	$dumpError = if ($proc.ExitCode -eq 0) { Get-DumpResultError $updateResult } else { '' }
 	if ($proc.ExitCode -ne 0 -or $dumpError) {
-		if (Test-Path -LiteralPath $updateLog) { Get-Content -LiteralPath $updateLog -Raw -ErrorAction SilentlyContinue | Write-Host }
+		if (Test-Path -LiteralPath $updateLog) { $ul = Get-Content -LiteralPath $updateLog -Raw -ErrorAction SilentlyContinue; if ($ul) { Write-Host (Protect-1CSecretText $ul $script:PlatformOutputSecrets) } }
 		Write-PlatformOutput $proc.Output
 		if ($dumpError) { Write-Host "[error] $dumpError" -ForegroundColor Red }
 		Write-Error "Failed to update DB config (code: $($proc.ExitCode))"

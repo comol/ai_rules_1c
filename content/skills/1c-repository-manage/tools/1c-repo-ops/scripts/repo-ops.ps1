@@ -184,6 +184,9 @@ param(
     [string]$Password,
 
     [Parameter(Mandatory=$false)]
+    [string]$UnlockCode,
+
+    [Parameter(Mandatory=$false)]
     [string]$RepositoryPath,
 
     [Parameter(Mandatory=$false)]
@@ -248,12 +251,15 @@ function Find-DevEnvFile {
     return $null
 }
 
-function Get-DevEnvValue {
-    param([Parameter(Mandatory = $true)][string]$Name)
+function Get-DevEnvValueFromFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$File,
+        [Parameter(Mandatory = $true)][string]$Name,
+        [switch]$PreserveInnerSpace
+    )
     try {
-        $file = Find-DevEnvFile
-        if (-not $file) { return '' }
-        foreach ($line in (Get-Content -LiteralPath $file -Encoding UTF8 -ErrorAction Stop)) {
+        if (-not $File -or -not (Test-Path -LiteralPath $File -PathType Leaf)) { return '' }
+        foreach ($line in (Get-Content -LiteralPath $File -Encoding UTF8 -ErrorAction Stop)) {
             if ([string]::IsNullOrWhiteSpace($line)) { continue }
             $trim = $line.TrimStart()
             if ($trim.StartsWith('#')) { continue }
@@ -263,7 +269,8 @@ function Get-DevEnvValue {
                 if ($val.Length -ge 2 -and
                     (($val.StartsWith('"') -and $val.EndsWith('"')) -or
                      ($val.StartsWith("'") -and $val.EndsWith("'")))) {
-                    $val = $val.Substring(1, $val.Length - 2).Trim()
+                    $val = $val.Substring(1, $val.Length - 2)
+                    if (-not $PreserveInnerSpace) { $val = $val.Trim() }
                 }
                 return $val
             }
@@ -272,20 +279,254 @@ function Get-DevEnvValue {
     return ''
 }
 
+function Get-DevEnvValue {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [switch]$PreserveInnerSpace
+    )
+    $file = Find-DevEnvFile
+    if (-not $file) { return '' }
+    return (Get-DevEnvValueFromFile -File $file -Name $Name -PreserveInnerSpace:$PreserveInnerSpace)
+}
+
+function Split-DevEnvArgList {
+    param([string]$Raw)
+    if (-not $Raw) { return @() }
+    $items = New-Object System.Collections.Generic.List[string]
+    $sb = New-Object System.Text.StringBuilder
+    $inDouble = $false
+    $inSingle = $false
+    $i = 0
+    while ($i -lt $Raw.Length) {
+        $ch = $Raw[$i]
+        if ($ch -eq '"' -and -not $inSingle) {
+            if ($inDouble -and ($i + 1) -lt $Raw.Length -and $Raw[$i + 1] -eq '"') {
+                [void]$sb.Append('""')
+                $i += 2
+                continue
+            }
+            $inDouble = -not $inDouble
+            [void]$sb.Append($ch)
+            $i++
+            continue
+        }
+        if ($ch -eq "'" -and -not $inDouble) {
+            $inSingle = -not $inSingle
+            [void]$sb.Append($ch)
+            $i++
+            continue
+        }
+        if ($ch -eq ',' -and -not $inDouble -and -not $inSingle) {
+            $tok = $sb.ToString().Trim()
+            if ($tok -ne '') { [void]$items.Add($tok) }
+            $sb.Length = 0
+            $i++
+            continue
+        }
+        [void]$sb.Append($ch)
+        $i++
+    }
+    $last = $sb.ToString().Trim()
+    if ($last -ne '') { [void]$items.Add($last) }
+    return @($items.ToArray())
+}
+
+function ConvertFrom-InfoBaseSpec {
+    param([string]$PathValue, [string]$KindValue, [string]$BaseDir)
+    $raw = if ($null -eq $PathValue) { '' } else { $PathValue.Trim() }
+    if (-not $raw) { return @{ Kind = ''; FilePath = ''; Server = ''; Ref = '' } }
+    if ($raw.Length -ge 2 -and $raw[0] -eq $raw[-1] -and ($raw[0] -eq '"' -or $raw[0] -eq "'")) {
+        $raw = $raw.Substring(1, $raw.Length - 2).Trim()
+    }
+    if (-not $raw) { return @{ Kind = ''; FilePath = ''; Server = ''; Ref = '' } }
+    $fileVal = $null
+    if ($raw -match '^(?i)(?:^|;)\s*File\s*=\s*"([^"]+)"(?:\s*;|\s*$)') { $fileVal = $Matches[1].Trim() }
+    elseif ($raw -match '^(?i)(?:^|;)\s*File\s*=\s*([^;"'']+)(?:\s*;|\s*$)') { $fileVal = $Matches[1].Trim() }
+    if ($null -ne $fileVal) {
+        $fp = $fileVal
+        if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
+            $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
+        }
+        try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
+        while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+        return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
+    }
+    $mSrv = [regex]::Match($raw, '(?i)(?:^|;)\s*Srvr\s*=\s*"?([^";]+)"?')
+    $mRef = [regex]::Match($raw, '(?i)(?:^|;)\s*Ref\s*=\s*"?([^";]+)"?')
+    if ($mSrv.Success -and $mRef.Success) {
+        return @{ Kind = 'server'; FilePath = ''; Server = $mSrv.Groups[1].Value.Trim(); Ref = $mRef.Groups[1].Value.Trim() }
+    }
+    $k = if ($KindValue) { $KindValue.Trim().ToLowerInvariant() } else { 'file' }
+    if ($k -eq 'server') {
+        $parts = $raw -split '[\\/]', 2
+        if ($parts.Count -eq 2 -and $parts[0].Trim() -and $parts[1].Trim()) {
+            return @{ Kind = 'server'; FilePath = ''; Server = $parts[0].Trim(); Ref = $parts[1].Trim() }
+        }
+        return @{ Kind = ''; FilePath = ''; Server = ''; Ref = '' }
+    }
+    $fp = $raw
+    if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
+        $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
+    }
+    try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
+    while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+    return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
+}
+
+function Find-DevEnvForTarget {
+    param([string]$TargetFile, [string]$TargetServer, [string]$TargetRef)
+    $checkFile = {
+        param([string]$EnvPath)
+        $ep = Get-DevEnvValueFromFile -File $EnvPath -Name 'INFOBASE_PATH'
+        if (-not $ep) { return 'unbound' }
+        $ek = Get-DevEnvValueFromFile -File $EnvPath -Name 'INFOBASE_KIND'
+        $spec = ConvertFrom-InfoBaseSpec -PathValue $ep -KindValue $ek -BaseDir (Split-Path $EnvPath -Parent)
+        if (-not $spec.Kind) { return 'mismatch' }
+        if ($TargetServer -and $TargetRef) {
+            if ($spec.Kind -eq 'server' -and
+                $spec.Server.Equals($TargetServer.Trim(), [System.StringComparison]::OrdinalIgnoreCase) -and
+                $spec.Ref.Equals($TargetRef.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) { return 'match' }
+            return 'mismatch'
+        }
+        if ($TargetFile) {
+            $tp = $TargetFile.Trim()
+            try { $tp = [System.IO.Path]::GetFullPath($tp) } catch {}
+            while ($tp.Length -gt 3 -and ($tp[-1] -eq '\' -or $tp[-1] -eq '/')) { $tp = $tp.Substring(0, $tp.Length - 1) }
+            if ($spec.Kind -eq 'file' -and $spec.FilePath.Equals($tp, [System.StringComparison]::OrdinalIgnoreCase)) { return 'match' }
+            return 'mismatch'
+        }
+        return 'mismatch'
+    }
+    $cwdEnv = Find-DevEnvFile
+    if ($TargetFile) {
+        $d = $TargetFile.Trim()
+        try { $d = [System.IO.Path]::GetFullPath($d) } catch {}
+        for ($i = 0; $i -lt 20 -and $d; $i++) {
+            $cand = Join-Path $d '.dev.env'
+            if (Test-Path -LiteralPath $cand -PathType Leaf) {
+                if ((& $checkFile $cand) -eq 'match') { return @{ State = 'match'; File = $cand } }
+                break
+            }
+            $parent = Split-Path $d -Parent
+            if (-not $parent -or $parent -eq $d) { break }
+            $d = $parent
+        }
+    }
+    if (-not $cwdEnv) { return @{ State = 'none'; File = $null } }
+    return @{ State = (& $checkFile $cwdEnv); File = $cwdEnv }
+}
+
+function ConvertFrom-UnlockTokenValue {
+    param([string]$Raw)
+    if ($null -eq $Raw) { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+    $s = $Raw.Trim()
+    if ($s.Length -eq 0) { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+    if ($s[0] -eq '"') {
+        $sb = New-Object System.Text.StringBuilder
+        $closed = $false
+        $i = 1
+        while ($i -lt $s.Length) {
+            if ($s[$i] -eq '"') {
+                if (($i + 1) -lt $s.Length -and $s[$i + 1] -eq '"') { [void]$sb.Append('"'); $i += 2; continue }
+                $closed = $true; $i++; break
+            }
+            [void]$sb.Append($s[$i]); $i++
+        }
+        if (-not $closed) { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+        $tail = $s.Substring($i).Trim()
+        if ($tail.Length -gt 0) { return @{ Valid = $false; Value = ''; Duplicate = ($tail -match '(?i)(?:^|\s)/UC') } }
+        $val = $sb.ToString()
+        if ([string]::IsNullOrWhiteSpace($val)) { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+        return @{ Valid = $true; Value = $val; Duplicate = $false }
+    }
+    if ($s.Length -ge 2 -and $s[0] -eq "'" -and $s[-1] -eq "'") {
+        $val = $s.Substring(1, $s.Length - 2)
+        if ([string]::IsNullOrWhiteSpace($val)) { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+        return @{ Valid = $true; Value = $val; Duplicate = $false }
+    }
+    if ($s -eq "'" -or $s -eq '"') { return @{ Valid = $false; Value = ''; Duplicate = $false } }
+    if ($s -match '(?i)(?:^|\s)/UC') { return @{ Valid = $false; Value = ''; Duplicate = $true } }
+    return @{ Valid = $true; Value = $s; Duplicate = $false }
+}
+
+function Split-UnlockCodeFromArgs {
+    param([string[]]$ArgList, [string]$SourceLabel = 'PLATFORM_ARGS')
+    $ucValues = New-Object System.Collections.Generic.List[string]
+    $count = if ($ArgList) { $ArgList.Count } else { 0 }
+    $i = 0
+    while ($i -lt $count) {
+        $tok = [string]$ArgList[$i]
+        $checkTok = $tok.Trim()
+        if ($checkTok.Length -ge 5 -and $checkTok[0] -eq '"' -and $checkTok[-1] -eq '"' -and
+            $checkTok.Substring(1, 3).Equals('/UC', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $checkTok = $checkTok.Substring(1, $checkTok.Length - 2)
+        }
+        if ($checkTok.Length -ge 3 -and $checkTok.Substring(0, 3).Equals('/UC', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $rest = $checkTok.Substring(3)
+            if ($rest.Length -eq 0) {
+                if (($i + 1) -ge $count) { return @{ Found = $false; Value = ''; Error = "/UC in $SourceLabel is missing a value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" } }
+                $nextRaw = [string]$ArgList[$i + 1]
+                $nextTrim = $nextRaw.Trim()
+                if (-not $nextTrim -or $nextTrim.StartsWith('/') -or $nextTrim.StartsWith('-')) {
+                    $msg = if ($nextTrim -match '(?i)^/UC') { "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" } else { "/UC in $SourceLabel is missing a value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+                    return @{ Found = $false; Value = ''; Error = $msg }
+                }
+                $parsed = ConvertFrom-UnlockTokenValue $nextRaw
+                if (-not $parsed.Valid) {
+                    $msg = if ($parsed.Duplicate) { "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" } else { "/UC in $SourceLabel has an empty or malformed value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+                    return @{ Found = $false; Value = ''; Error = $msg }
+                }
+                [void]$ucValues.Add($parsed.Value)
+                $i += 2; continue
+            }
+            if ([char]::IsWhiteSpace($rest[0])) {
+                $afterWs = $rest.Trim()
+                if (-not $afterWs -or $afterWs.StartsWith('/') -or $afterWs.StartsWith('-')) {
+                    $msg = if ($afterWs -match '(?i)^/UC') { "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" } else { "/UC in $SourceLabel is missing a value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+                    return @{ Found = $false; Value = ''; Error = $msg }
+                }
+                $parsed = ConvertFrom-UnlockTokenValue $afterWs
+                if (-not $parsed.Valid) {
+                    $msg = if ($parsed.Duplicate) { "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" } else { "/UC in $SourceLabel has an empty or malformed value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+                    return @{ Found = $false; Value = ''; Error = $msg }
+                }
+                [void]$ucValues.Add($parsed.Value)
+                $i++; continue
+            }
+            $parsed = ConvertFrom-UnlockTokenValue $rest
+            if (-not $parsed.Valid) {
+                $msg = if ($parsed.Duplicate) { "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" } else { "/UC in $SourceLabel has an empty or malformed value (use -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+                return @{ Found = $false; Value = ''; Error = $msg }
+            }
+            [void]$ucValues.Add($parsed.Value)
+            $i++; continue
+        }
+        if ($checkTok -match '(?i)\s/UC(?:\s|"|''|\S|$)') {
+            return @{ Found = $false; Value = ''; Error = "/UC in $SourceLabel must be passed via -UnlockCode or .dev.env IB_UNLOCK_CODE" }
+        }
+        $i++
+    }
+    if ($ucValues.Count -gt 1) {
+        return @{ Found = $false; Value = ''; Error = "duplicate /UC in $SourceLabel (pass a single unlock code via -UnlockCode or .dev.env IB_UNLOCK_CODE)" }
+    }
+    return @{ Found = ($ucValues.Count -eq 1); Value = if ($ucValues.Count -eq 1) { $ucValues[0] } else { '' }; Error = '' }
+}
+
 # --- Shared helpers (same contracts as 1c-db-ops) ---
 function Protect-Secrets {
-    # Redact secrets from a display command line. A password key value (/P"x",
-    # /ConfigurationRepositoryP"x") is masked by the key at any length. A passed secret is
-    # also replaced as a literal substring elsewhere (String.Replace is literal, not regex),
-    # but only from 6 characters on: a one- or two-character password would otherwise turn
-    # matching digits of a commit comment or a temp path into *** and the printed command
-    # line could no longer be checked.
-    # A secret with a quote reaches the command line doubled (ConvertTo-QuotedText), so both
-    # forms are redacted. Longest first: a shorter form replaced earlier could break a longer
-    # one that contains it and leave part of that secret visible. (No -Unique: it ignores case.)
+    # Redact secrets from display command lines, logs and error output. Secret keys (/P,
+    # /UC, /ConfigurationRepositoryP, -UnlockCode, Pwd=) are masked by key at any length.
+    # Passed literal secrets are also replaced (including 1C doubled-quote form) from 4
+    # characters on so echoed unlock codes/passwords cannot leak while 1-3 char digits stay safe.
     param([string]$Text, [string[]]$Secrets)
-    $Text = [regex]::Replace($Text, '(?i)((?:^|\s)/(?:ConfigurationRepository)?P")(?:[^"]|"")*(?=")', '$1***')
-    $forms = @(foreach ($s in $Secrets) { if ($s -and $s.Length -ge 6) { $s; $s.Replace('"', '""') } }) | Sort-Object -Property Length -Descending
+    if (-not $Text) { return $Text }
+    $Text = [regex]::Replace($Text, '(?i)((?:^|[\s"''])/(?:ConfigurationRepository)?(?:P|UC|WSP|AWSP)")(?:[^"]|"")*(?=")', '$1***')
+    $Text = [regex]::Replace($Text, '(?i)((?:^|[\s"''])/UC'')[^'']*(?='')', '$1***')
+    $Text = [regex]::Replace($Text, '(?i)((?:^|[\s"''])/UC)(?!")(?!'')\S+', '$1***')
+    $Text = [regex]::Replace($Text, '(?i)((?:^|[\s"''])/UC\s+)(?:"(?:[^"]|"")*"|''[^'']*''|\S+)', '$1***')
+    $Text = [regex]::Replace($Text, '(?i)((?:^|\s)-UnlockCode\s+)(?:"(?:[^"]|"")*"|''[^'']*''|\S+)', '$1***')
+    $Text = [regex]::Replace($Text, '(?i)((?:^|[;\s])(?:Pwd|Password)\s*=\s*"?)[^;"\s]+', '$1***')
+    $forms = @(foreach ($s in $Secrets) { if ($s -and $s.Length -ge 4) { $s; if ($s.Contains('"')) { $s.Replace('"', '""') } } }) | Sort-Object -Property Length -Descending
     foreach ($f in $forms) { $Text = $Text.Replace($f, '***') }
     return $Text
 }
@@ -985,7 +1226,7 @@ function Invoke-JobStatusCheck {
             $lines = @($logContent.TrimEnd() -split "`r?`n")
             $tailCount = [Math]::Min($lines.Count, 20)
             Write-Host "--- Log tail (last $tailCount line(s)) ---"
-            foreach ($l in $lines[($lines.Count - $tailCount)..($lines.Count - 1)]) { Write-Host $l }
+            foreach ($l in $lines[($lines.Count - $tailCount)..($lines.Count - 1)]) { Write-Host (Protect-Secrets $l @()) }
             Write-Host "--- End ---"
         }
         return 2
@@ -1014,7 +1255,7 @@ function Invoke-JobStatusCheck {
     $logFailures = Find-LogFailures $logContent $script:FatalLogPatterns
     if ($exitCode -eq 0 -and $logFailures.Count -gt 0) {
         Write-Host "[error] the /Out log contains $($logFailures.Count) failure line(s) although /DumpResult was 0:" -ForegroundColor Red
-        foreach ($f in $logFailures) { Write-Host "  $f" -ForegroundColor Red }
+        foreach ($f in $logFailures) { Write-Host ("  " + (Protect-Secrets $f @())) -ForegroundColor Red }
         $exitCode = 1
     }
 
@@ -1039,7 +1280,7 @@ function Invoke-JobStatusCheck {
 
     if ($logContent) {
         Write-Host "--- Log (/Out) ---"
-        $lt = $logContent.TrimEnd()
+        $lt = (Protect-Secrets $logContent @()).TrimEnd()
         if ($lt.Length -gt 65536) { $lt = "[... обрезано ...]`r`n" + $lt.Substring($lt.Length - 65536) }
         Write-Host $lt
         Write-Host "--- End ---"
@@ -1195,9 +1436,56 @@ if ($InfoBasePath -and -not (Test-Path -LiteralPath (Join-Path $InfoBasePath "1C
 
 if (-not $UserName) { $UserName = Get-DevEnvValue 'IB_USER' }
 if (-not $Password) { $Password = Get-DevEnvValue 'IB_PASSWORD' }
+
+# --- Resolve /UC unlock code for the selected infobase (DSH priority: -UnlockCode > matching .dev.env IB_UNLOCK_CODE > single /UC in PLATFORM_ARGS) ---
+$script:UnlockSecrets = @()
+$paramUc = if ([string]::IsNullOrWhiteSpace($UnlockCode)) { '' } else { $UnlockCode }
+if ($paramUc) { $script:UnlockSecrets += $paramUc }
+$ucBinding = Find-DevEnvForTarget -TargetFile $script:ConnFile -TargetServer $script:ConnServer -TargetRef $script:ConnRef
+$envUc = ''
+$platUc = ''
+if ($ucBinding.State -eq 'match' -and $ucBinding.File) {
+    $rawEnvUc = Get-DevEnvValueFromFile -File $ucBinding.File -Name 'IB_UNLOCK_CODE' -PreserveInnerSpace
+    if (-not [string]::IsNullOrWhiteSpace($rawEnvUc)) {
+        $envUc = $rawEnvUc
+        $script:UnlockSecrets += $envUc
+    }
+    $rawPlatArgs = Get-DevEnvValueFromFile -File $ucBinding.File -Name 'PLATFORM_ARGS' -PreserveInnerSpace
+    if ($rawPlatArgs) {
+        $platSplit = Split-UnlockCodeFromArgs (Split-DevEnvArgList $rawPlatArgs) 'PLATFORM_ARGS'
+        if ($platSplit.Error) {
+            Write-Host "Error: $($platSplit.Error)" -ForegroundColor Red
+            exit 1
+        }
+        if ($platSplit.Found) {
+            $platUc = $platSplit.Value
+            $script:UnlockSecrets += $platUc
+        }
+    }
+} elseif ($ucBinding.State -eq 'unbound' -and $ucBinding.File) {
+    $rawPlatArgs = Get-DevEnvValueFromFile -File $ucBinding.File -Name 'PLATFORM_ARGS' -PreserveInnerSpace
+    if ($rawPlatArgs) {
+        $platSplit = Split-UnlockCodeFromArgs (Split-DevEnvArgList $rawPlatArgs) 'PLATFORM_ARGS'
+        if ($platSplit.Error) {
+            Write-Host "Error: $($platSplit.Error)" -ForegroundColor Red
+            exit 1
+        }
+        if ($platSplit.Found) {
+            $platUc = $platSplit.Value
+            $script:UnlockSecrets += $platUc
+        }
+    }
+}
+if ($envUc -and $platUc -and $envUc -cne $platUc) {
+    Write-Host "Error: conflicting unlock codes between .dev.env IB_UNLOCK_CODE and /UC in PLATFORM_ARGS (keep a single value in IB_UNLOCK_CODE or pass -UnlockCode)" -ForegroundColor Red
+    exit 1
+}
+$UnlockCode = if ($paramUc) { $paramUc } elseif ($envUc) { $envUc } elseif ($platUc) { $platUc } else { '' }
+
 if (-not $RepositoryPath) { $RepositoryPath = ConvertTo-CleanPath (Get-DevEnvValue 'REPOSITORY_PATH') 'REPOSITORY_PATH' }
 if (-not $RepositoryUser) { $RepositoryUser = Get-DevEnvValue 'REPOSITORY_USER' }
 if (-not $RepositoryPassword) { $RepositoryPassword = Get-DevEnvValue 'REPOSITORY_PASSWORD' }
+$script:AllSecrets = @($Password, $RepositoryPassword, $UnlockCode) + $script:UnlockSecrets
 
 if (-not $RepositoryPath) {
     Write-Host "Error: the configuration is not bound to a repository in this project (.dev.env REPOSITORY_PATH is empty and -RepositoryPath was not passed)." -ForegroundColor Red
@@ -1428,7 +1716,7 @@ function Get-RepoHeadVersion {
     $headLogText = Read-PlatformTextFile $headLog
     if ($headLogText) {
         Write-Host "--- Log (/Out) ---"
-        Write-Host $headLogText.TrimEnd()
+        Write-Host (Protect-Secrets $headLogText.TrimEnd() $script:AllSecrets)
         Write-Host "--- End ---"
     }
     return -1
@@ -1440,6 +1728,7 @@ try {
     $arguments += $connectionToken
     if ($UserName) { $arguments += "/N" + (ConvertTo-QuotedText $UserName) }
     if ($Password) { $arguments += "/P" + (ConvertTo-QuotedText $Password) }
+    if ($UnlockCode) { $arguments += "/UC" + (ConvertTo-QuotedText $UnlockCode) }
     $arguments += "/ConfigurationRepositoryF `"$RepositoryPath`""
     if ($RepositoryUser) { $arguments += "/ConfigurationRepositoryN" + (ConvertTo-QuotedText $RepositoryUser) }
     if ($RepositoryPassword) { $arguments += "/ConfigurationRepositoryP" + (ConvertTo-QuotedText $RepositoryPassword) }
@@ -1528,7 +1817,7 @@ try {
     $arguments += "/DisableStartupMessages"
 
     # --- Execute ---
-    $display = Protect-Secrets ($arguments -join ' ') @($Password, $RepositoryPassword)
+    $display = Protect-Secrets ($arguments -join ' ') $script:AllSecrets
     Write-Host "Running: 1cv8.exe $display"
 
     if ($runInBackground) {
@@ -1571,7 +1860,7 @@ try {
 
     if ($run.TimedOut) {
         Write-Host "Error: '$Operation' exceeded $TimeoutSeconds s and the Designer was terminated. The infobase or repository may hold a stale connection — run -Operation status before retrying." -ForegroundColor Red
-        Write-PlatformOutput $run.Output
+        Write-PlatformOutput (Protect-Secrets $run.Output $script:AllSecrets)
         exit 1
     }
 
@@ -1598,7 +1887,7 @@ try {
 
     if ($exitCode -eq 0 -and $logFailures.Count -gt 0) {
         Write-Host "[error] the /Out log contains $($logFailures.Count) failure line(s) although the platform exited 0:" -ForegroundColor Red
-        foreach ($f in $logFailures) { Write-Host "  $f" -ForegroundColor Red }
+        foreach ($f in $logFailures) { Write-Host ("  " + (Protect-Secrets $f $script:AllSecrets)) -ForegroundColor Red }
         $exitCode = 1
     }
 
@@ -1626,6 +1915,7 @@ try {
             $dbArgs = @("DESIGNER", $connectionToken)
             if ($UserName) { $dbArgs += "/N" + (ConvertTo-QuotedText $UserName) }
             if ($Password) { $dbArgs += "/P" + (ConvertTo-QuotedText $Password) }
+            if ($UnlockCode) { $dbArgs += "/UC" + (ConvertTo-QuotedText $UnlockCode) }
             $dbArgs += "/ConfigurationRepositoryF `"$RepositoryPath`""
             if ($RepositoryUser) { $dbArgs += "/ConfigurationRepositoryN" + (ConvertTo-QuotedText $RepositoryUser) }
             if ($RepositoryPassword) { $dbArgs += "/ConfigurationRepositoryP" + (ConvertTo-QuotedText $RepositoryPassword) }
@@ -1638,7 +1928,7 @@ try {
             $dbArgs += "/DisableStartupDialogs"
             $dbArgs += "/DisableStartupMessages"
 
-            $dbDisplay = Protect-Secrets ($dbArgs -join ' ') @($Password, $RepositoryPassword)
+            $dbDisplay = Protect-Secrets ($dbArgs -join ' ') $script:AllSecrets
             Write-Host "Running follow-up DB update: 1cv8.exe $dbDisplay"
             $dbTimeout = if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 0 }
             $dbRun = Invoke-PlatformProcess $V8Path $dbArgs $dbTimeout
@@ -1665,7 +1955,7 @@ try {
                 $dbLogFailures = Find-LogFailures $dbUpdateLogContent $script:DbUpdateFatalLogPatterns
                 if ($dbExit -eq 0 -and $dbLogFailures.Count -gt 0) {
                     Write-Host "[error] follow-up /UpdateDBCfg /Out log contains $($dbLogFailures.Count) failure line(s) although the platform exited 0:" -ForegroundColor Red
-                    foreach ($f in $dbLogFailures) { Write-Host "  $f" -ForegroundColor Red }
+                    foreach ($f in $dbLogFailures) { Write-Host ("  " + (Protect-Secrets $f $script:AllSecrets)) -ForegroundColor Red }
                     $dbExit = 1
                 }
                 if ($dbExit -eq 0) {
@@ -1707,20 +1997,20 @@ try {
 
     if ($logContent) {
         Write-Host "--- Log (/Out) ---"
-        $lt = $logContent.TrimEnd()
+        $lt = (Protect-Secrets $logContent $script:AllSecrets).TrimEnd()
         if ($lt.Length -gt 65536) { $lt = "[... обрезано ...]`r`n" + $lt.Substring($lt.Length - 65536) }
         Write-Host $lt
         Write-Host "--- End ---"
     }
-    Write-PlatformOutput $run.Output
+    Write-PlatformOutput (Protect-Secrets $run.Output $script:AllSecrets)
     if ($dbUpdateLogContent) {
         Write-Host "--- Follow-up /UpdateDBCfg Log (/Out) ---"
-        $dlt = $dbUpdateLogContent.TrimEnd()
+        $dlt = (Protect-Secrets $dbUpdateLogContent $script:AllSecrets).TrimEnd()
         if ($dlt.Length -gt 65536) { $dlt = "[... обрезано ...]`r`n" + $dlt.Substring($dlt.Length - 65536) }
         Write-Host $dlt
         Write-Host "--- End ---"
     }
-    Write-PlatformOutput $dbUpdateOutput
+    Write-PlatformOutput (Protect-Secrets $dbUpdateOutput $script:AllSecrets)
 
     # --- Report: print a bounded excerpt, keep the full file for targeted reads ---
     if (($reportOps -contains $Operation) -and $exitCode -eq 0) {

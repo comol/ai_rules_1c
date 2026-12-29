@@ -28,7 +28,7 @@ This command does not run tests and does not publish the infobase. Use `/deploy-
 
 If the project still has legacy `infobasesettings.md`, migrate values to `.dev.env` (same key names, `KEY=value` format instead of a markdown list), preserving already-filled `.dev.env` keys, and delete the legacy file after successful migration. The ruleset has no other connection-settings location.
 
-Parameters, classes and defaults — `content/rules/dev-standards-env.md §1`; Defaulted keys are never asked for. Keys read: `PLATFORM_PATH`, `INFOBASE_PATH` (**blocking** — if either is empty, ask once and write the value to `.dev.env`), `INFOBASE_ROLE` (dev/test gate below), `INFOBASE_KIND`, `IB_USER` / `IB_PASSWORD`, `EXTENSION_NAME`, `EXTENSION_NAMES` (`all` mode), `EXPORT_PATH`, `EXTENSIONS_PATH`, `LOG_PATH`, `RESULT_PATH`, `IBCMD_CONFIG`, `REPOSITORY_PATH` (repository gate below).
+Parameters, classes and defaults — `content/rules/dev-standards-env.md §1`; Defaulted keys are never asked for. Keys read: `PLATFORM_PATH`, `INFOBASE_PATH` (**blocking** — if either is empty, ask once and write the value to `.dev.env`), `INFOBASE_ROLE` (dev/test gate below), `INFOBASE_KIND`, `IB_USER` / `IB_PASSWORD`, `IB_UNLOCK_CODE`, `EXTENSION_NAME`, `EXTENSION_NAMES` (`all` mode), `EXPORT_PATH`, `EXTENSIONS_PATH`, `LOG_PATH`, `RESULT_PATH`, `IBCMD_CONFIG`, `REPOSITORY_PATH` (repository gate below).
 
 **Dev/test gate:** this command forcibly terminates sessions while applying the DB configuration (`--session-terminate=force` / `-SessionTerminate force`). The target must be an explicitly identified dev/test infobase. The gate reads `.dev.env` `INFOBASE_ROLE` (canon `content/rules/dev-standards-env.md → INFOBASE_ROLE`):
 - `dev` / `test` — the target is identified; proceed.
@@ -94,6 +94,7 @@ Map `.dev.env` keys to Designer flags:
 | `INFOBASE_KIND=server` | `/S '{INFOBASE_PATH}'` |
 | `IB_USER` when not empty | `/N '{IB_USER}'` |
 | `IB_PASSWORD` when not empty | `/P '{IB_PASSWORD}'` |
+| `IB_UNLOCK_CODE` when not empty | `/UC"{IB_UNLOCK_CODE}"` (double any `"` inside as `""`; `1cv8.exe` Designer launches only — `ibcmd` in Steps 2a/3a does not take `/UC`; never print the value) |
 | `EXTENSION_NAME` when not empty | `-Extension {EXTENSION_NAME}` |
 | `REPOSITORY_PATH` when not empty (main configuration passes) | `/ConfigurationRepositoryF '{REPOSITORY_PATH}' /ConfigurationRepositoryN '{REPOSITORY_USER}' /ConfigurationRepositoryP '{REPOSITORY_PASSWORD}'` — an infobase bound to a repository refuses every Designer operation without them («Соединение с хранилищем конфигурации не установлено»); never print the password |
 
@@ -110,7 +111,7 @@ Map `.dev.env` keys to Designer flags:
     /DumpResult '{RESULT_PATH}'
 ```
 
-Remove empty optional keys (`/N`, `/P`, `-Extension`). For the main configuration, remove `-Extension {EXTENSION_NAME}` entirely.
+Remove empty optional keys (`/N`, `/P`, `/UC`, `-Extension`). For the main configuration, remove `-Extension {EXTENSION_NAME}` entirely. When the target infobase has session start blocked, pass `/UC` once in each Designer launch (Steps 2b, 2c, 3b) or let the `1c-db-ops` wrappers resolve it in DSH-aligned priority: explicit `-UnlockCode` → matching infobase `.dev.env` `IB_UNLOCK_CODE` → single `/UC` in `-AdditionalV8Arguments` / `PLATFORM_ARGS` (conflicting sources or duplicate/empty `/UC` fail closed without printing arguments). Mask the unlock code in all echoed commands and logs; `/UC` only authorizes the launch and never lifts the session lock or alters user rights.
 
 For **partial** mode, insert one of the following selector fragments after `/LoadConfigFromFiles '{EXPORT_PATH}'` in that same launch:
 

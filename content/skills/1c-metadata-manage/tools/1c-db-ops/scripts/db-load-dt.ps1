@@ -248,9 +248,17 @@ function Resolve-ExtraArgs {
     # powershell.exe -File — how skills are invoked — cannot bind an array parameter:
     # space-separated values spill into positional ones, a comma-joined list arrives as a
     # single token. So accept the repo's list convention (comma-separated) and split here;
-    # a native array call keeps working. A value containing a comma is not supported.
-    $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
-    $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    # a native array call keeps working.
+    $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+    $__hasDevEnv = Test-Path -LiteralPath $__devEnvHelper
+    if ($__hasDevEnv) { . $__devEnvHelper }
+    if ($__hasDevEnv -and (Get-Command Split-1CDevEnvArgList -ErrorAction SilentlyContinue)) {
+        $V8Extra = @($V8Extra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+    } else {
+        $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    }
     if ($Engine -eq 'ibcmd' -and $V8Extra.Count -gt 0) {
         Write-Host "Error: -AdditionalV8Arguments applies to 1cv8 only; the selected engine is ibcmd (use -AdditionalIbcmdArguments)" -ForegroundColor Red
         exit 1
@@ -262,7 +270,36 @@ function Resolve-ExtraArgs {
     if ($Engine -eq 'ibcmd') {
         $extra = @(Get-ProjectExtraArgs 'ibcmdargs') + @($IbcmdExtra)
     } else {
-        $extra = @(Get-ProjectExtraArgs 'v8args') + @($V8Extra)
+        $projV8 = @(Get-ProjectExtraArgs 'v8args')
+        $script:ExtractedCliUnlockCode = ''
+        $script:HasExtractedCliUnlockCode = $false
+        $script:ExtractedProjectUnlockCode = ''
+        $script:HasExtractedProjectUnlockCode = $false
+        $script:CleanedCliV8Args = @($V8Extra)
+        if ($__hasDevEnv -and (Get-Command Split-1CUnlockCodeFromArgs -ErrorAction SilentlyContinue)) {
+            $projSplit = Split-1CUnlockCodeFromArgs $projV8 'PLATFORM_ARGS'
+            if ($projSplit.Error) {
+                Write-Host "Error: $($projSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $cliSplit = Split-1CUnlockCodeFromArgs $V8Extra '-AdditionalV8Arguments'
+            if ($cliSplit.Error) {
+                Write-Host "Error: $($cliSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $projV8 = @($projSplit.CleanArgs)
+            $V8Extra = @($cliSplit.CleanArgs)
+            $script:CleanedCliV8Args = @($V8Extra)
+            if ($cliSplit.Found) {
+                $script:HasExtractedCliUnlockCode = $true
+                $script:ExtractedCliUnlockCode = $cliSplit.Value
+            }
+            if ($projSplit.Found) {
+                $script:HasExtractedProjectUnlockCode = $true
+                $script:ExtractedProjectUnlockCode = $projSplit.Value
+            }
+        }
+        $extra = @($projV8) + @($V8Extra)
     }
     if ($extra.Count -gt 0) { Assert-ExtraArgs $extra $Engine $Hints }
     # Plain return, no comma trick: the caller re-collects with @(...), and ,@() there
@@ -280,13 +317,16 @@ function Format-ArgsForDisplay {
     $maskNext = $false
     foreach ($tok in $ArgList) {
         if ($maskNext) { $res += '***'; $maskNext = $false; continue }
+        $check = $tok
+        $outerQuoted = ($check.Length -ge 2 -and $check[0] -eq '"' -and $check[-1] -eq '"')
+        if ($outerQuoted) { $check = $check.Substring(1, $check.Length - 2) }
         $hit = $null
         foreach ($k in $keys) {
-            if ($tok.Length -ge $k.Length -and $tok.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
+            if ($check.Length -ge $k.Length -and $check.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
         }
         if (-not $hit) { $res += $tok; continue }
-        if ($tok.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
-        elseif ($tok[$hit.Length] -eq '=') { $res += ($hit + '=***') }
+        if ($check.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
+        elseif ($check[$hit.Length] -eq '=') { $res += ($hit + '=***') }
         else { $res += ($hit + '***') }
     }
     return ,$res
@@ -732,6 +772,15 @@ function Write-PlatformOutput {
     # silent: in batch mode 1cv8 reports through /Out and prints nothing here.
     param([string]$Text)
     if (-not $Text) { return }
+    if ($script:PlatformOutputSecrets -and $script:PlatformOutputSecrets.Count -gt 0) {
+        $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+        if (Test-Path -LiteralPath $__devEnvHelper) {
+            . $__devEnvHelper
+            if (Get-Command Protect-1CSecretText -ErrorAction SilentlyContinue) {
+                $Text = Protect-1CSecretText $Text $script:PlatformOutputSecrets
+            }
+        }
+    }
     $t = $Text.TrimEnd()
     if (-not $t) { return }
     $limit = 65536
@@ -763,7 +812,7 @@ function Get-DumpResultError {
 $engine = if ((Split-Path $V8Path -Leaf) -match '^ibcmd') { "ibcmd" } else { "1cv8" }
 
 # --- Resolve additional arguments for the selected engine ---
-$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password' }
+$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '/UC' = '-UnlockCode'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password' }
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 # --- Validate connection ---
@@ -782,6 +831,30 @@ if ($engine -eq "ibcmd") {
     Write-Host "Error: specify -InfoBasePath or -InfoBaseServer + -InfoBaseRef" -ForegroundColor Red
     exit 1
 }
+
+# --- Resolve /UC unlock code (CLI -UnlockCode > matching .dev.env IB_UNLOCK_CODE > single extra /UC) ---
+$__ucSecrets = @()
+$__ucDevEnv = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+if (Test-Path -LiteralPath $__ucDevEnv) {
+    . $__ucDevEnv
+    $__ucRes = Resolve-1CUnlockCode `
+        -ExplicitUnlockCode $UnlockCode `
+        -InfoBasePath $InfoBasePath `
+        -InfoBaseServer $InfoBaseServer `
+        -InfoBaseRef $InfoBaseRef `
+        -CliExtraUnlockCode $script:ExtractedCliUnlockCode `
+        -HasCliExtraUnlockCode ([bool]$script:HasExtractedCliUnlockCode) `
+        -ProjectExtraUnlockCode $script:ExtractedProjectUnlockCode `
+        -HasProjectExtraUnlockCode ([bool]$script:HasExtractedProjectUnlockCode) `
+        -OpensExistingInfobase
+    if ($__ucRes.Error) {
+        Write-Host "Error: $($__ucRes.Error)" -ForegroundColor Red
+        exit 1
+    }
+    $UnlockCode = $__ucRes.Value
+    $__ucSecrets = @($__ucRes.Secrets)
+}
+$script:PlatformOutputSecrets = @($Password, $UnlockCode) + $__ucSecrets
 
 # --- Validate input file ---
 if (-not (Test-Path -LiteralPath $InputFile)) {
@@ -805,7 +878,7 @@ try {
         $arguments += "--data=$tempDir"
 
         $arguments += $extraArgs
-        Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $arguments $engine) -join ' ') @($Password, $UserName))"
+        Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $arguments $engine) -join ' ') (@($Password, $UserName, $UnlockCode) + $__ucSecrets))"
         $__ib = Invoke-PlatformProcess $V8Path $arguments
         $output = $__ib.Output
         $exitCode = $__ib.ExitCode
@@ -845,7 +918,7 @@ try {
     $arguments += @($extraArgs | ForEach-Object { ConvertTo-QuotedIfNeeded $_ })
 
     # --- Execute ---
-    Write-Host "Running: 1cv8.exe $(Protect-Secrets ((Format-ArgsForDisplay $arguments $engine) -join ' ') @($Password, $UserName, $UnlockCode))"
+    Write-Host "Running: 1cv8.exe $(Protect-Secrets ((Format-ArgsForDisplay $arguments $engine) -join ' ') (@($Password, $UserName, $UnlockCode) + $__ucSecrets))"
     $__v8 = Invoke-PlatformProcess $V8Path $arguments -PreQuoted
     $exitCode = $__v8.ExitCode
     if ($exitCode -eq 0) {
@@ -864,7 +937,7 @@ try {
         $logContent = Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue
         if ($logContent) {
             Write-Host "--- Log ---"
-            Write-Host $logContent
+            Write-Host (Protect-1CSecretText $logContent $script:PlatformOutputSecrets)
             Write-Host "--- End ---"
         }
     }

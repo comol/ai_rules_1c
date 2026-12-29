@@ -40,6 +40,9 @@
 .PARAMETER URL
     Навигационная ссылка (e1cib/...)
 
+.PARAMETER UnlockCode
+    Код разрешения начала сеансов (/UC) при установленной блокировке; по умолчанию читается из .dev.env (IB_UNLOCK_CODE) для выбранной ИБ
+
 .PARAMETER AdditionalV8Arguments
     Дополнительные аргументы запуска 1cv8.exe (например /UseHwLicenses+)
 
@@ -84,6 +87,9 @@ param(
 
     [Parameter(Mandatory=$false)]
     [string]$URL,
+
+    [Parameter(Mandatory=$false)]
+    [string]$UnlockCode,
 
     [Parameter(Mandatory=$false)]
     [string[]]$AdditionalV8Arguments = @(),
@@ -216,9 +222,17 @@ function Resolve-ExtraArgs {
     # powershell.exe -File — how skills are invoked — cannot bind an array parameter:
     # space-separated values spill into positional ones, a comma-joined list arrives as a
     # single token. So accept the repo's list convention (comma-separated) and split here;
-    # a native array call keeps working. A value containing a comma is not supported.
-    $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
-    $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    # a native array call keeps working.
+    $__devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+    $__hasDevEnv = Test-Path -LiteralPath $__devEnvHelper
+    if ($__hasDevEnv) { . $__devEnvHelper }
+    if ($__hasDevEnv -and (Get-Command Split-1CDevEnvArgList -ErrorAction SilentlyContinue)) {
+        $V8Extra = @($V8Extra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { Split-1CDevEnvArgList $_ } | Where-Object { $_ -ne '' })
+    } else {
+        $V8Extra = @($V8Extra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+        $IbcmdExtra = @($IbcmdExtra | ForEach-Object { $_ -split ',' } | Where-Object { $_ -ne '' })
+    }
     if ($Engine -eq 'ibcmd' -and $V8Extra.Count -gt 0) {
         Write-Host "Error: -AdditionalV8Arguments applies to 1cv8 only; the selected engine is ibcmd (use -AdditionalIbcmdArguments)" -ForegroundColor Red
         exit 1
@@ -230,7 +244,36 @@ function Resolve-ExtraArgs {
     if ($Engine -eq 'ibcmd') {
         $extra = @(Get-ProjectExtraArgs 'ibcmdargs') + @($IbcmdExtra)
     } else {
-        $extra = @(Get-ProjectExtraArgs 'v8args') + @($V8Extra)
+        $projV8 = @(Get-ProjectExtraArgs 'v8args')
+        $script:ExtractedCliUnlockCode = ''
+        $script:HasExtractedCliUnlockCode = $false
+        $script:ExtractedProjectUnlockCode = ''
+        $script:HasExtractedProjectUnlockCode = $false
+        $script:CleanedCliV8Args = @($V8Extra)
+        if ($__hasDevEnv -and (Get-Command Split-1CUnlockCodeFromArgs -ErrorAction SilentlyContinue)) {
+            $projSplit = Split-1CUnlockCodeFromArgs $projV8 'PLATFORM_ARGS'
+            if ($projSplit.Error) {
+                Write-Host "Error: $($projSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $cliSplit = Split-1CUnlockCodeFromArgs $V8Extra '-AdditionalV8Arguments'
+            if ($cliSplit.Error) {
+                Write-Host "Error: $($cliSplit.Error)" -ForegroundColor Red
+                exit 1
+            }
+            $projV8 = @($projSplit.CleanArgs)
+            $V8Extra = @($cliSplit.CleanArgs)
+            $script:CleanedCliV8Args = @($V8Extra)
+            if ($cliSplit.Found) {
+                $script:HasExtractedCliUnlockCode = $true
+                $script:ExtractedCliUnlockCode = $cliSplit.Value
+            }
+            if ($projSplit.Found) {
+                $script:HasExtractedProjectUnlockCode = $true
+                $script:ExtractedProjectUnlockCode = $projSplit.Value
+            }
+        }
+        $extra = @($projV8) + @($V8Extra)
     }
     if ($extra.Count -gt 0) { Assert-ExtraArgs $extra $Engine $Hints }
     # Plain return, no comma trick: the caller re-collects with @(...), and ,@() there
@@ -248,13 +291,16 @@ function Format-ArgsForDisplay {
     $maskNext = $false
     foreach ($tok in $ArgList) {
         if ($maskNext) { $res += '***'; $maskNext = $false; continue }
+        $check = $tok
+        $outerQuoted = ($check.Length -ge 2 -and $check[0] -eq '"' -and $check[-1] -eq '"')
+        if ($outerQuoted) { $check = $check.Substring(1, $check.Length - 2) }
         $hit = $null
         foreach ($k in $keys) {
-            if ($tok.Length -ge $k.Length -and $tok.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
+            if ($check.Length -ge $k.Length -and $check.Substring(0, $k.Length).Equals($k, [System.StringComparison]::OrdinalIgnoreCase)) { $hit = $k; break }
         }
         if (-not $hit) { $res += $tok; continue }
-        if ($tok.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
-        elseif ($tok[$hit.Length] -eq '=') { $res += ($hit + '=***') }
+        if ($check.Length -eq $hit.Length) { $res += $tok; $maskNext = $true }
+        elseif ($check[$hit.Length] -eq '=') { $res += ($hit + '=***') }
         else { $res += ($hit + '***') }
     }
     return ,$res
@@ -448,7 +494,7 @@ if (-not (Test-Path -LiteralPath $V8Path)) {
 # --- Resolve additional arguments ---
 # 1C:Enterprise is always launched by 1cv8 — ibcmd has no interactive mode.
 $engine = "1cv8"
-$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '/Execute' = '-Execute'; '/C' = '-CParam'; '/URL' = '-URL' }
+$argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '/UC' = '-UnlockCode'; '/Execute' = '-Execute'; '/C' = '-CParam'; '/URL' = '-URL' }
 $extraArgs = @(Resolve-ExtraArgs $engine $AdditionalV8Arguments $AdditionalIbcmdArguments $argHints)
 
 function ConvertTo-QuotedIfNeeded {
@@ -494,6 +540,30 @@ if (-not $InfoBasePath -and (-not $InfoBaseServer -or -not $InfoBaseRef)) {
     exit 1
 }
 
+# --- Resolve /UC unlock code (CLI -UnlockCode > matching .dev.env IB_UNLOCK_CODE > single extra /UC) ---
+$__ucSecrets = @()
+$__ucDevEnv = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+if (Test-Path -LiteralPath $__ucDevEnv) {
+    . $__ucDevEnv
+    $__ucRes = Resolve-1CUnlockCode `
+        -ExplicitUnlockCode $UnlockCode `
+        -InfoBasePath $InfoBasePath `
+        -InfoBaseServer $InfoBaseServer `
+        -InfoBaseRef $InfoBaseRef `
+        -CliExtraUnlockCode $script:ExtractedCliUnlockCode `
+        -HasCliExtraUnlockCode ([bool]$script:HasExtractedCliUnlockCode) `
+        -ProjectExtraUnlockCode $script:ExtractedProjectUnlockCode `
+        -HasProjectExtraUnlockCode ([bool]$script:HasExtractedProjectUnlockCode) `
+        -OpensExistingInfobase
+    if ($__ucRes.Error) {
+        Write-Host "Error: $($__ucRes.Error)" -ForegroundColor Red
+        exit 1
+    }
+    $UnlockCode = $__ucRes.Value
+    $__ucSecrets = @($__ucRes.Secrets)
+}
+$script:PlatformOutputSecrets = @($Password, $UnlockCode) + $__ucSecrets
+
 # --- Build arguments as single string ---
 # Note: Start-Process without -NoNewWindow uses ShellExecute.
 # Passing ArgumentList as array can corrupt Cyrillic when ShellExecute
@@ -508,6 +578,7 @@ if ($InfoBaseServer -and $InfoBaseRef) {
 
 if ($UserName) { $argString += " /N" + (ConvertTo-QuotedText $UserName) }
 if ($Password) { $argString += " /P" + (ConvertTo-QuotedText $Password) }
+if ($UnlockCode) { $argString += " /UC" + (ConvertTo-QuotedText $UnlockCode) }
 
 # --- Optional params ---
 if ($Execute) {
@@ -534,13 +605,13 @@ if ($URL) {
 $argString += " /DisableStartupDialogs"
 
 # The display string is built from the same tokens with secret-prone values redacted.
-$displayString = $argString
+$displayString = Protect-1CSecretText $argString $script:PlatformOutputSecrets
 foreach ($tok in $extraArgs) { $argString += (Format-ArgToken $tok) }
 foreach ($tok in (Format-ArgsForDisplay $extraArgs $engine)) { $displayString += (Format-ArgToken $tok) }
 
 # --- Execute (background) ---
-# Redact the password/user before printing the command line — never leak secrets.
-$displayArg = Protect-Secrets $displayString @($Password, $UserName)
+# Redact the password/user/unlock code before printing the command line — never leak secrets.
+$displayArg = Protect-Secrets $displayString (@($Password, $UserName, $UnlockCode) + $__ucSecrets)
 Write-Host "Running: 1cv8.exe $displayArg"
 $proc = Start-Process -FilePath $V8Path -ArgumentList $argString -PassThru
 

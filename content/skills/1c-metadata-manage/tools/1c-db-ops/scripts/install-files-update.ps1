@@ -192,13 +192,24 @@ function Invoke-FilesUpdate($Plan) {
         [void][IO.Directory]::CreateDirectory($stage)
         $params = $Plan.Dump
         $params.ConfigDir = $stage
+        $unlockSecret = ''
+        $devEnvHelper = Join-Path $PSScriptRoot '../../_common/DevEnv.ps1'
+        $hasDevEnvHelper = Test-Path -LiteralPath $devEnvHelper -PathType Leaf
+        if ($hasDevEnvHelper) { . $devEnvHelper }
         Push-Location -LiteralPath $Plan.Root
         try {
+            if ($hasDevEnvHelper) {
+                $unlockSecret = Get-1CDevEnvValue -Name 'IB_UNLOCK_CODE' -StartDir $Plan.Root -PreserveInnerSpace
+            }
             $global:LASTEXITCODE = 0
             $output = (& (Join-Path $PSScriptRoot 'db-dump-xml.ps1') @params *>&1 | Out-String)
             $exitCode = $LASTEXITCODE
         } finally { Pop-Location }
+        if ($hasDevEnvHelper -and (Get-Command Protect-1CSecretText -ErrorAction SilentlyContinue)) {
+            $output = Protect-1CSecretText $output @($params.Password, $unlockSecret)
+        }
         if ($params.Password) { $output = $output.Replace($params.Password, '***') }
+        if ($unlockSecret) { $output = $output.Replace($unlockSecret, '***') }
         Add-Content -LiteralPath $log -Value $output -Encoding UTF8
         if ($exitCode -ne 0 -or -not (Test-ExportLog $output)) { throw 'Выгрузка 1С завершилась ошибкой или не подтверждена журналом.' }
         foreach ($name in @('Configuration.xml', 'ConfigDumpInfo.xml')) {

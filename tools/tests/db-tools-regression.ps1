@@ -124,6 +124,11 @@ public static class FakePlatform {
         if (!String.IsNullOrEmpty(log)) File.AppendAllText(log, Environment.CommandLine + "\n", new UTF8Encoding(false));
         string argvLog = Environment.GetEnvironmentVariable("FAKE1C_ARGV");
         if (!String.IsNullOrEmpty(argvLog)) File.AppendAllText(argvLog, String.Join("\t", args) + "\n", new UTF8Encoding(false));
+        int sleepMs = 0;
+        if (Int32.TryParse(Environment.GetEnvironmentVariable("FAKE1C_SLEEP_MS") ?? "0", out sleepMs) && sleepMs > 0)
+            System.Threading.Thread.Sleep(sleepMs);
+        string echoStdout = Environment.GetEnvironmentVariable("FAKE1C_STDOUT");
+        if (!String.IsNullOrEmpty(echoStdout)) Console.WriteLine(echoStdout);
         if (Environment.GetEnvironmentVariable("FAKE1C_CREATE_IB") == "1" && args.Length >= 2
             && String.Equals(args[0], "CREATEINFOBASE", StringComparison.OrdinalIgnoreCase)) {
             string conn = args[1];
@@ -359,7 +364,7 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
     $log = Join-Path $WorkDir ('fake-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
     $argvLog = $log + '.argv'
     $saved = @{}
-    $vars = @{ FAKE1C_EXTENSIONS = ''; FAKE1C_CHECK_RESULT = ''; FAKE1C_UPDATE_RESULT = ''; FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = ''; FAKE1C_CREATE_EMPTY_OUT = ''; FAKE1C_OUT_CONTENT = ''; FAKE1C_DB_CONTENT = ''; FAKE1C_DB_RESULT = ''; FAKE1C_EXT_STATE = ''; FAKE1C_CREATE_NOOP = ''; FAKE1C_LIST_EXIT = '' }
+    $vars = @{ FAKE1C_EXTENSIONS = ''; FAKE1C_CHECK_RESULT = ''; FAKE1C_UPDATE_RESULT = ''; FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = ''; FAKE1C_CREATE_EMPTY_OUT = ''; FAKE1C_OUT_CONTENT = ''; FAKE1C_DB_CONTENT = ''; FAKE1C_DB_RESULT = ''; FAKE1C_EXT_STATE = ''; FAKE1C_CREATE_NOOP = ''; FAKE1C_LIST_EXIT = ''; FAKE1C_SLEEP_MS = ''; FAKE1C_STDOUT = '' }
     foreach ($k in $Fake.Keys) { $vars[$k] = $Fake[$k] }
     try {
         foreach ($k in $vars.Keys) {
@@ -1717,6 +1722,245 @@ Register-Case 'cfe-update-from-bin: -Format Plain deletes only 1C <Kind>.<Name>.
     Assert-Equal '# keep readme' ([IO.File]::ReadAllText((Join-Path $plainDir 'README.md'), [Text.Encoding]::UTF8)) 'README.md altered'
     Assert-Equal 'keep user doc' ([IO.File]::ReadAllText((Join-Path $plainDir 'Documents\user-doc.txt'), [Text.Encoding]::UTF8)) 'Documents/user-doc.txt altered'
     Assert-Equal '# keep report' ([IO.File]::ReadAllText((Join-Path $plainDir 'Reports\summary.md'), [Text.Encoding]::UTF8)) 'Reports/summary.md altered'
+}
+
+Register-Case 'unlock-code: ordinary launch, empty code, every source, DSH priority, spaces and quotes' {
+    param($Work)
+    $proj = New-Project $Work @('INFOBASE_KIND=file', 'INFOBASE_PATH=ib')
+    Write-Utf8 (Join-Path $proj 'in.dt') 'fake dt'
+    Write-Utf8 (Join-Path $proj 'in.cf') 'fake cf'
+    Write-Utf8 (Join-Path $proj 'in.epf') 'fake epf'
+    Write-Utf8 (Join-Path $proj 'src\Configuration.xml') '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><Configuration uuid="00000000-0000-0000-0000-000000000001"><Properties><Name>Cfg</Name></Properties></Configuration></MetaDataObject>'
+    $epfXml = Join-Path $proj 'epfsrc\MyProc.xml'
+    New-Item -ItemType Directory -Path (Split-Path $epfXml -Parent) -Force | Out-Null
+    Write-Utf8 $epfXml '<MetaDataObject><ExternalDataProcessor><Properties><Name>MyProc</Name></Properties></ExternalDataProcessor></MetaDataObject>'
+
+    # 1) Ordinary launch and empty -UnlockCode / empty IB_UNLOCK_CODE omit /UC
+    $rOrd = Invoke-Tool $Update @('-InfoBasePath', 'ib') $proj
+    Assert-Equal 0 $rOrd.ExitCode "ordinary launch failed: $($rOrd.StdOut)"
+    Assert-True (-not ($rOrd.Launches[0] -match '/UC')) "ordinary launch must omit /UC: $($rOrd.Launches[0])"
+
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=`r`n"
+    $rEmpty = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-UnlockCode', '') $proj
+    Assert-Equal 0 $rEmpty.ExitCode "empty unlock code failed: $($rEmpty.StdOut)"
+    Assert-True (-not ($rEmpty.Launches[0] -match '/UC')) "empty unlock code must omit /UC: $($rEmpty.Launches[0])"
+
+    # 2) Explicit -UnlockCode with spaces and quotes across db-* / epf-* / db-fetch / db-run
+    $qCode = 'code "quoted" 42'
+    $qExpected = '/UC"code ""quoted"" 42"'
+    $rUpd = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-UnlockCode', $qCode) $proj
+    Assert-Equal 0 $rUpd.ExitCode "db-update -UnlockCode failed: $($rUpd.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rUpd.Launches[0], '/UC').Count) "single /UC expected: $($rUpd.Launches[0])"
+    Assert-True ($rUpd.Launches[0].Contains($qExpected)) "quoted /UC mismatch: $($rUpd.Launches[0])"
+    Assert-True (-not $rUpd.StdOut.Contains('quoted')) "secret leaked in db-update stdout: $($rUpd.StdOut)"
+
+    $rDumpCf = Invoke-Tool $DumpCf @('-InfoBasePath', 'ib', '-OutputFile', 'out.cf', '-UnlockCode', $qCode) $proj @{ FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $rDumpCf.ExitCode "db-dump-cf -UnlockCode failed: $($rDumpCf.StdOut)"
+    Assert-True ($rDumpCf.Launches[0].Contains($qExpected)) "db-dump-cf /UC mismatch"
+    Assert-True (-not $rDumpCf.StdOut.Contains('quoted')) "db-dump-cf leaked secret"
+
+    $rLoadCf = Invoke-Tool $LoadCf @('-InfoBasePath', 'ib', '-InputFile', 'in.cf', '-UnlockCode', $qCode) $proj
+    Assert-Equal 0 $rLoadCf.ExitCode "db-load-cf -UnlockCode failed: $($rLoadCf.StdOut)"
+    Assert-True ($rLoadCf.Launches[0].Contains($qExpected)) "db-load-cf /UC mismatch"
+
+    $rDumpDt = Invoke-Tool $DumpDt @('-InfoBasePath', 'ib', '-OutputFile', 'out.dt', '-UnlockCode', $qCode) $proj @{ FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $rDumpDt.ExitCode "db-dump-dt -UnlockCode failed: $($rDumpDt.StdOut)"
+    Assert-True ($rDumpDt.Launches[0].Contains($qExpected)) "db-dump-dt /UC mismatch"
+
+    $rEpfDump = Invoke-Tool $EpfDump @('-InfoBasePath', 'ib', '-InputFile', 'in.epf', '-OutputDir', 'epfdump', '-UnlockCode', $qCode) $proj @{ FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $rEpfDump.ExitCode "epf-dump -UnlockCode failed: $($rEpfDump.StdOut)"
+    Assert-True ($rEpfDump.Launches[0].Contains($qExpected)) "epf-dump /UC mismatch"
+    Assert-True (-not $rEpfDump.StdOut.Contains('quoted')) "epf-dump leaked secret"
+
+    $rCfe = Invoke-Tool $CfeAdmin @('-Command', 'list', '-InfoBasePath', 'ib', '-UnlockCode', $qCode) $proj
+    Assert-Equal 0 $rCfe.ExitCode "db-cfe-admin -UnlockCode failed: $($rCfe.StdOut)"
+    Assert-True ($rCfe.Launches[0].Contains($qExpected)) "db-cfe-admin /UC mismatch"
+    Assert-True (-not $rCfe.StdOut.Contains('quoted')) "db-cfe-admin leaked secret"
+
+    $rRun = Invoke-Tool (Join-Path $DbOps 'db-run.ps1') @('-InfoBasePath', 'ib', '-UnlockCode', $qCode) $proj @{ FAKE1C_SLEEP_MS = '2200' }
+    Assert-Equal 0 $rRun.ExitCode "db-run -UnlockCode failed: $($rRun.StdOut)"
+    Assert-True ($rRun.Launches[0].Contains('ENTERPRISE') -and $rRun.Launches[0].Contains($qExpected)) "db-run /UC mismatch: $($rRun.Launches[0])"
+    Assert-True (-not $rRun.StdOut.Contains('quoted')) "db-run leaked secret: $($rRun.StdOut)"
+
+    # 3) Matching .dev.env IB_UNLOCK_CODE (incl. spaces/quotes and db-load-dt + db-fetch JSON)
+    $envCode = 'env "secret" 77'
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE='$envCode'`r`n"
+    $rDtEnv = Invoke-Tool $LoadDt @('-InfoBasePath', 'ib', '-InputFile', 'in.dt') $proj
+    Assert-Equal 0 $rDtEnv.ExitCode "db-load-dt IB_UNLOCK_CODE failed: $($rDtEnv.StdOut)"
+    Assert-True ($rDtEnv.Launches[0].Contains('/UC"env ""secret"" 77"')) "db-load-dt did not read IB_UNLOCK_CODE: $($rDtEnv.Launches[0])"
+    Assert-True (-not $rDtEnv.StdOut.Contains('secret')) "db-load-dt leaked IB_UNLOCK_CODE"
+
+    $rFetch = Invoke-Tool $DbFetch @('-Json') $proj @{ FAKE1C_DUMP_DIR = (Join-Path $proj 'src') }
+    Assert-Equal 0 $rFetch.ExitCode "db-fetch IB_UNLOCK_CODE failed: $($rFetch.StdOut) $($rFetch.StdErr)"
+    Assert-True ($rFetch.Launches[0].Contains('/UC"env ""secret"" 77"')) "db-fetch did not forward IB_UNLOCK_CODE: $($rFetch.Launches[0])"
+    Assert-True (-not $rFetch.StdOut.Contains('secret')) "db-fetch JSON stdout leaked secret: $($rFetch.StdOut)"
+    $metaText = [IO.File]::ReadAllText((Join-Path $proj '.build\snapshot-meta.json'), [Text.Encoding]::UTF8)
+    Assert-True (-not $metaText.Contains('secret') -and -not $metaText.Contains('unlockCode')) "snapshot-meta.json leaked secret"
+
+    # 4) DSH priority: explicit -UnlockCode overrides matching .dev.env IB_UNLOCK_CODE
+    $rPrio = Invoke-Tool $DumpXml @('-InfoBasePath', 'ib', '-ConfigDir', 'dump_prio', '-Mode', 'Full', '-UnlockCode', 'CliWins99') $proj @{ FAKE1C_DUMP_SAMPLE = 'Configuration.xml' }
+    Assert-Equal 0 $rPrio.ExitCode "priority override failed: $($rPrio.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rPrio.Launches[0], '/UC').Count) "priority override emitted duplicate /UC: $($rPrio.Launches[0])"
+    Assert-True ($rPrio.Launches[0].Contains('/UC"CliWins99"')) "explicit -UnlockCode must override IB_UNLOCK_CODE: $($rPrio.Launches[0])"
+    Assert-True (-not $rPrio.StdOut.Contains('CliWins99') -and -not $rPrio.StdOut.Contains('secret')) "priority override leaked secret"
+
+    # 5) Single /UC via -AdditionalV8Arguments and via PLATFORM_ARGS (no false refusal!)
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`n"
+    $rExtraGlued = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-AdditionalV8Arguments', '/UC"arg ""q"" 1"') $proj
+    Assert-Equal 0 $rExtraGlued.ExitCode "single /UC in -AdditionalV8Arguments failed: $($rExtraGlued.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rExtraGlued.Launches[0], '/UC').Count) "expected 1 /UC: $($rExtraGlued.Launches[0])"
+    Assert-True ($rExtraGlued.Launches[0].Contains('/UC"arg ""q"" 1"')) "extra arg /UC mismatch: $($rExtraGlued.Launches[0])"
+
+    $rExtraSep = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-AdditionalV8Arguments', '/UC my space code') $proj
+    Assert-Equal 0 $rExtraSep.ExitCode "space-separated /UC in -AdditionalV8Arguments failed: $($rExtraSep.StdOut)"
+    Assert-True ($rExtraSep.Launches[0].Contains('/UC"my space code"')) "space /UC mismatch: $($rExtraSep.Launches[0])"
+
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nPLATFORM_ARGS=/UseHwLicenses+,/UC`"plat code 5`"`r`n"
+    $rPlat = Invoke-Tool $DumpXml @('-InfoBasePath', 'ib', '-ConfigDir', 'dump_plat', '-Mode', 'Full') $proj @{ FAKE1C_DUMP_SAMPLE = 'Configuration.xml' }
+    Assert-Equal 0 $rPlat.ExitCode "single /UC in PLATFORM_ARGS failed: $($rPlat.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rPlat.Launches[0], '/UC').Count) "expected 1 /UC from PLATFORM_ARGS: $($rPlat.Launches[0])"
+    Assert-True ($rPlat.Launches[0].Contains('/UC"plat code 5"') -and $rPlat.Launches[0].Contains('/UseHwLicenses+')) "PLATFORM_ARGS /UC + flag mismatch: $($rPlat.Launches[0])"
+    Assert-True (-not $rPlat.StdOut.Contains('plat code 5')) "PLATFORM_ARGS secret leaked"
+}
+
+Register-Case 'unlock-code: matching sources, conflicts, missing value, duplicates and log redaction' {
+    param($Work)
+    $proj = New-Project $Work @('INFOBASE_KIND=file', 'INFOBASE_PATH=ib', 'IB_UNLOCK_CODE=SameSecret88', 'PLATFORM_ARGS=/UC"SameSecret88"')
+
+    # 1) Matching IB_UNLOCK_CODE + PLATFORM_ARGS -> OK, single /UC
+    $rMatch1 = Invoke-Tool $Update @('-InfoBasePath', 'ib') $proj
+    Assert-Equal 0 $rMatch1.ExitCode "matching IB_UNLOCK_CODE + PLATFORM_ARGS failed: $($rMatch1.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rMatch1.Launches[0], '/UC').Count) "matching sources emitted 2 /UC"
+    Assert-True ($rMatch1.Launches[0].Contains('/UC"SameSecret88"')) "matching value mismatch"
+
+    # 2) Matching -UnlockCode + -AdditionalV8Arguments -> OK, single /UC
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`n"
+    $rMatch2 = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-UnlockCode', 'SameCli77', '-AdditionalV8Arguments', '/UC"SameCli77"') $proj
+    Assert-Equal 0 $rMatch2.ExitCode "matching -UnlockCode + extra /UC failed: $($rMatch2.StdOut)"
+    Assert-Equal 1 ([regex]::Matches($rMatch2.Launches[0], '/UC').Count) "matching CLI emitted 2 /UC"
+
+    # 3) Conflicts rejected with -UnlockCode hint and ZERO secret echo
+    $rConf1 = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-UnlockCode', 'CliSecretAAA', '-AdditionalV8Arguments', '/UC"ExtraSecretBBB"') $proj
+    Assert-Equal 1 $rConf1.ExitCode 'CLI conflict must exit 1'
+    Assert-Equal 0 $rConf1.Launches.Count 'CLI conflict must not launch 1C'
+    Assert-True ($rConf1.StdOut.Contains('-UnlockCode')) "conflict must hint -UnlockCode: $($rConf1.StdOut)"
+    Assert-True (-not $rConf1.StdOut.Contains('CliSecretAAA') -and -not $rConf1.StdOut.Contains('ExtraSecretBBB')) "conflict leaked secrets: $($rConf1.StdOut)"
+
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=EnvSecretCCC`r`nPLATFORM_ARGS=/UC`"PlatSecretDDD`"`r`n"
+    $rConf2 = Invoke-Tool $Update @('-InfoBasePath', 'ib') $proj
+    Assert-Equal 1 $rConf2.ExitCode 'env vs PLATFORM_ARGS conflict must exit 1'
+    Assert-Equal 0 $rConf2.Launches.Count 'env conflict must not launch 1C'
+    Assert-True ($rConf2.StdOut.Contains('-UnlockCode')) "env conflict must hint -UnlockCode: $($rConf2.StdOut)"
+    Assert-True (-not $rConf2.StdOut.Contains('EnvSecretCCC') -and -not $rConf2.StdOut.Contains('PlatSecretDDD')) "env conflict leaked secrets: $($rConf2.StdOut)"
+
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=EnvSecretCCC`r`n"
+    $rConf3 = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-AdditionalV8Arguments', '/UC"ExtraSecretEEE"') $proj
+    Assert-Equal 1 $rConf3.ExitCode 'env vs extra arg conflict must exit 1'
+    Assert-Equal 0 $rConf3.Launches.Count 'env vs extra conflict must not launch 1C'
+    Assert-True ($rConf3.StdOut.Contains('-UnlockCode')) "env vs extra conflict must hint -UnlockCode: $($rConf3.StdOut)"
+    Assert-True (-not $rConf3.StdOut.Contains('EnvSecretCCC') -and -not $rConf3.StdOut.Contains('ExtraSecretEEE')) "env vs extra conflict leaked secrets"
+
+    # 4) Missing /UC value and duplicate /UC in extra args -> exit 1, hint -UnlockCode, no raw arg echo
+    Write-Utf8 (Join-Path $proj '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`n"
+    foreach ($badArg in @('/UC', '/UC""', '/UC,/ClearCache', '/UCDupAlpha,/UCDupBeta', '/UCDupAlpha,/UCDupAlpha')) {
+        $rBad = Invoke-Tool $Update @('-InfoBasePath', 'ib', '-AdditionalV8Arguments', $badArg) $proj
+        Assert-Equal 1 $rBad.ExitCode "bad extra arg '$badArg' must exit 1"
+        Assert-Equal 0 $rBad.Launches.Count "bad extra arg '$badArg' must not launch 1C"
+        Assert-True ($rBad.StdOut.Contains('-UnlockCode')) "bad extra arg '$badArg' must hint -UnlockCode: $($rBad.StdOut)"
+        Assert-True (-not $rBad.StdOut.Contains('DupAlpha') -and -not $rBad.StdOut.Contains('DupBeta')) "bad extra arg leaked value: $($rBad.StdOut)"
+    }
+
+    # 5) Redaction in /Out log and platform stdout
+    $outSample = Join-Path $Work 'echo_secret.log'
+    Write-Utf8 $outSample 'Connection refused for /UC"LogSecretXYZ" (raw LogSecretXYZ) and /P"PwdSecretXYZ"'
+    $rLog = Invoke-Tool $LoadDt @('-InfoBasePath', 'ib', '-InputFile', (Join-Path $Work 'echo_secret.log'), '-Password', 'PwdSecretXYZ', '-UnlockCode', 'LogSecretXYZ') $proj @{ FAKE1C_OUT = $outSample; FAKE1C_STDOUT = 'stdout leaked LogSecretXYZ /UCLogSecretXYZ' }
+    Assert-Equal 0 $rLog.ExitCode "log redaction run failed: $($rLog.StdOut)"
+    Assert-True (-not $rLog.StdOut.Contains('LogSecretXYZ') -and -not $rLog.StdOut.Contains('PwdSecretXYZ')) "secret leaked in log/stdout output: $($rLog.StdOut)"
+}
+
+Register-Case 'unlock-code: two-base isolation, non-IB paths, ibcmd + ApplyCheck, and epf-build stub separation' {
+    param($Work)
+    # Two file projects: projA (ibA -> SecretBaseA) and projB (ibB -> SecretBaseB), plus unbound external ibC
+    $projA = Join-Path $Work 'projA'
+    $projB = Join-Path $Work 'projB'
+    $ibA = Join-Path $projA 'ibA'
+    $ibB = Join-Path $projB 'ibB'
+    $ibC = Join-Path $Work 'external_ibC'
+    foreach ($d in @($ibA, $ibB, $ibC)) {
+        New-Item -ItemType Directory -Path $d -Force | Out-Null
+        Write-Utf8 (Join-Path $d '1Cv8.1CD') 'fake'
+    }
+    Write-Utf8 (Join-Path $projA '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ibA`r`nIB_UNLOCK_CODE=SecretBaseA`r`nPLATFORM_ARGS=/UC`"SecretBaseA`"`r`n"
+    Write-Utf8 (Join-Path $projB '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ibB`r`nIB_UNLOCK_CODE=SecretBaseB`r`n"
+
+    # From projA targeting ibA -> gets SecretBaseA
+    $rA = Invoke-Tool $Update @('-InfoBasePath', $ibA) $projA
+    Assert-Equal 0 $rA.ExitCode "ibA failed: $($rA.StdOut)"
+    Assert-True ($rA.Launches[0].Contains('/UC"SecretBaseA"')) "ibA missing SecretBaseA: $($rA.Launches[0])"
+
+    # From projA targeting external ibC (no .dev.env) -> MUST NOT get SecretBaseA
+    $rC = Invoke-Tool $Update @('-InfoBasePath', $ibC) $projA
+    Assert-Equal 0 $rC.ExitCode "ibC failed: $($rC.StdOut)"
+    Assert-True (-not ($rC.Launches[0] -match '/UC')) "Base A secret leaked into Base C: $($rC.Launches[0])"
+
+    # From projA targeting projB\ibB -> MUST get SecretBaseB from ibB's own .dev.env, NEVER SecretBaseA
+    $rB = Invoke-Tool $Update @('-InfoBasePath', $ibB) $projA
+    Assert-Equal 0 $rB.ExitCode "ibB from projA failed: $($rB.StdOut)"
+    Assert-True ($rB.Launches[0].Contains('/UC"SecretBaseB"') -and -not $rB.Launches[0].Contains('SecretBaseA')) "two-base mixing detected: $($rB.Launches[0])"
+
+    # Server two-base isolation
+    $projSrv = Join-Path $Work 'projSrv'
+    New-Item -ItemType Directory -Path $projSrv -Force | Out-Null
+    Write-Utf8 (Join-Path $projSrv '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=server`r`nINFOBASE_PATH=Srvr=`"srv1c`";Ref=`"BaseOne`";`r`nIB_UNLOCK_CODE=SecretSrvOne`r`n"
+    $rS1 = Invoke-Tool $Update @('-InfoBaseServer', 'srv1c', '-InfoBaseRef', 'BaseOne') $projSrv
+    Assert-Equal 0 $rS1.ExitCode "server BaseOne failed: $($rS1.StdOut)"
+    Assert-True ($rS1.Launches[0].Contains('/UC"SecretSrvOne"')) "server BaseOne missing /UC: $($rS1.Launches[0])"
+    $rS2 = Invoke-Tool $Update @('-InfoBaseServer', 'srv1c', '-InfoBaseRef', 'BaseTwo') $projSrv
+    Assert-Equal 0 $rS2.ExitCode "server BaseTwo failed: $($rS2.StdOut)"
+    Assert-True (-not ($rS2.Launches[0] -match '/UC')) "server BaseOne secret leaked into BaseTwo: $($rS2.Launches[0])"
+
+    # db-create with PLATFORM_ARGS=/UC -> succeeds without passing /UC to CREATEINFOBASE
+    $newIb = Join-Path $Work 'created_ib'
+    $rCreate = Invoke-Tool $Create @('-InfoBasePath', $newIb) $projA @{ FAKE1C_CREATE_IB = '1' }
+    Assert-Equal 0 $rCreate.ExitCode "db-create with PLATFORM_ARGS /UC failed: $($rCreate.StdOut)"
+    Assert-True (-not ($rCreate.Launches[0] -match '/UC')) "CREATEINFOBASE must not receive /UC: $($rCreate.Launches[0])"
+
+    # ibcmd does NOT receive /UC, while neighbor 1cv8 ApplyCheck DOES receive /UC
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    New-Item -ItemType Directory -Path (Join-Path $projA 'extsrc\CommonModules') -Force | Out-Null
+    Write-Utf8 (Join-Path $projA 'extsrc\Configuration.xml') '<MetaDataObject><Configuration/></MetaDataObject>'
+    $rIbcmd = Invoke-Tool $LoadXml @('-V8Path', $ibcmd, '-InfoBasePath', $ibA, '-ConfigDir', 'extsrc', '-Mode', 'Full', '-Extension', 'MyExt', '-ApplyCheck') $projA
+    Assert-Equal 0 $rIbcmd.ExitCode "ibcmd + ApplyCheck failed: $($rIbcmd.StdOut)"
+    Assert-Equal 2 $rIbcmd.Launches.Count "expected ibcmd + 1cv8 ApplyCheck launches: $($rIbcmd.Launches -join ' || ')"
+    Assert-True (-not ($rIbcmd.Launches[0] -match '/UC')) "ibcmd must not receive /UC: $($rIbcmd.Launches[0])"
+    Assert-True ($rIbcmd.Launches[1].Contains('/CheckCanApplyConfigurationExtensions') -and $rIbcmd.Launches[1].Contains('/UC"SecretBaseA"')) "ApplyCheck 1cv8 missing /UC: $($rIbcmd.Launches[1])"
+
+    # epf-build with external IB + source check: stub-db-create & /CheckConfig get NO /UC, final target IB build gets /UC ONCE
+    $epfDir = Join-Path $projA 'epfsrc'
+    New-Item -ItemType Directory -Path $epfDir -Force | Out-Null
+    $epfXml = Join-Path $epfDir 'TestProc.xml'
+    Write-Utf8 $epfXml '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.17"><ExternalDataProcessor uuid="00000000-0000-0000-0000-000000000002"><Properties><Name>TestProc</Name></Properties></ExternalDataProcessor></MetaDataObject>'
+    $epfOut = Join-Path $Work 'TestProc.epf'
+    $rEpfExt = Invoke-Tool $EpfBuild @('-InfoBasePath', $ibA, '-SourceFile', $epfXml, '-OutputFile', $epfOut, '-Checks', 'modules') $projA @{ FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $rEpfExt.ExitCode "epf-build external IB failed: $($rEpfExt.StdOut)"
+    $stubLaunches = @($rEpfExt.Launches | Where-Object { $_ -notmatch '/LoadExternalDataProcessorOrReportFromFiles' })
+    $buildLaunches = @($rEpfExt.Launches | Where-Object { $_ -match '/LoadExternalDataProcessorOrReportFromFiles' })
+    Assert-True ($stubLaunches.Count -ge 2) "expected stub + check launches"
+    foreach ($sl in $stubLaunches) {
+        Assert-True (-not ($sl -match '/UC')) "stub/check launch must not receive target IB /UC: $sl"
+    }
+    Assert-Equal 1 $buildLaunches.Count 'expected 1 external build launch'
+    Assert-Equal 1 ([regex]::Matches($buildLaunches[0], '/UC').Count) "expected 1 /UC on target build: $($buildLaunches[0])"
+    Assert-True ($buildLaunches[0].Contains('/UC"SecretBaseA"')) "target epf-build missing /UC: $($buildLaunches[0])"
+
+    # epf-build WITHOUT external IB (auto temp stub): succeeds and NEVER passes /UC
+    $epfOut2 = Join-Path $Work 'TestProcStub.epf'
+    $rEpfStub = Invoke-Tool $EpfBuild @('-SourceFile', $epfXml, '-OutputFile', $epfOut2, '-Checks', 'off') $projA @{ FAKE1C_CREATE_OUT = '1' }
+    Assert-Equal 0 $rEpfStub.ExitCode "epf-build auto-stub failed: $($rEpfStub.StdOut)"
+    foreach ($l in $rEpfStub.Launches) {
+        Assert-True (-not ($l -match '/UC')) "auto-stub epf-build must never pass /UC: $l"
+    }
 }
 
 # ---------------------------------------------------------------- run

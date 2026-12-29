@@ -847,6 +847,75 @@ Register-Case 'gates: -FullConfig, -ConfirmFullUpdate, -Background, -SkipDbUpdat
     Assert-True (-not $rProd.Launched) 'prod does not launch platform'
 }
 
+Register-Case 'unlock-code: repo-ops supports -UnlockCode, IB_UNLOCK_CODE, priority, conflicts, nested launches, redaction and two-base isolation' {
+    param($Work)
+    # 1) Ordinary launch omits /UC; empty -UnlockCode omits /UC
+    $c0 = New-RepoCase (Join-Path $Work 'ord') @('INFOBASE_PATH=ib', 'IB_UNLOCK_CODE=')
+    $r0 = Invoke-RepoOps $c0 @('-Operation', 'status', '-UnlockCode', '') '' 0
+    Assert-Equal 0 $r0.ExitCode "ordinary status failed: $($r0.Out)"
+    Assert-NotContains $r0.CommandLine '/UC' 'ordinary status omits /UC'
+
+    # 2) Matching .dev.env IB_UNLOCK_CODE with spaces and quotes -> diff head probe + main /CompareCfg both get /UC, masked in output
+    $ucEnv = 'repo "code" 12'
+    $cEnv = New-RepoCase (Join-Path $Work 'env') @('INFOBASE_KIND=file', 'INFOBASE_PATH=ib', "IB_UNLOCK_CODE='$ucEnv'", 'REPOSITORY_PATH=repo', 'REPOSITORY_USER=Admin')
+    $rDiff = Invoke-RepoOps $cEnv @('-V8Path', $script:FakeExe, '-Operation', 'diff') '' 0 -NoDefaults -Report 'report-head.txt'
+    Assert-Equal 0 $rDiff.ExitCode "diff with IB_UNLOCK_CODE failed: $($rDiff.Out)"
+    Assert-Equal 2 $rDiff.Calls.Count 'diff without -Version makes 2 launches (head + compare)'
+    foreach ($call in $rDiff.Calls) {
+        Assert-Contains $call '/UC"repo ""code"" 12"' 'diff launch missing quoted /UC'
+        Assert-Equal 1 ([regex]::Matches($call, '/UC').Count) 'single /UC per diff launch'
+    }
+    Assert-NotContains $rDiff.Out 'repo "code" 12' 'stdout leaked raw unlock code'
+    Assert-NotContains $rDiff.Out 'repo ""code"" 12' 'stdout leaked doubled unlock code'
+
+    # 3) DSH priority: explicit -UnlockCode overrides IB_UNLOCK_CODE; follow-up /UpdateDBCfg after forced unlock also gets /UC
+    $cPrio = New-RepoCase (Join-Path $Work 'prio') @('INFOBASE_PATH=ib', 'IB_UNLOCK_CODE=EnvRepoOld99', 'REPOSITORY_ALLOW_FORCE=true')
+    $rUnlock = Invoke-RepoOps $cPrio @('-Operation', 'unlock', '-Objects', (N 'catalog'), '-Force', '-ConfirmForce', '-ConfirmDiscardChanges', '-UnlockCode', 'CliRepoNew77') 'unlock-released.log' 0 '' -DbUpdateLog '' -DbUpdateExit 0 -DbUpdateResult '0'
+    Assert-Equal 0 $rUnlock.ExitCode "forced unlock with -UnlockCode failed: $($rUnlock.Out)"
+    Assert-Equal 2 $rUnlock.Calls.Count 'forced unlock runs unlock + follow-up /UpdateDBCfg'
+    foreach ($call in $rUnlock.Calls) {
+        Assert-Contains $call '/UC"CliRepoNew77"' 'unlock/dbupdate call missing override /UC'
+        Assert-NotContains $call 'EnvRepoOld99' 'old env code must not appear'
+    }
+    Assert-NotContains $rUnlock.Out 'CliRepoNew77' 'override code leaked in stdout'
+    Assert-NotContains $rUnlock.Out 'EnvRepoOld99' 'env code leaked in stdout'
+
+    # 4) Background update meta.json masks /UC and job-status redacts /UC in /Out log
+    $rBg = Invoke-RepoOps $cEnv @('-V8Path', $script:FakeExe, '-Operation', 'update', '-Objects', (N 'catalog'), '-Background') 'update-current.log' 0 -NoDefaults -SleepMs 200
+    Assert-Equal 0 $rBg.ExitCode "background update failed: $($rBg.Out)"
+    $mJob = [regex]::Match($rBg.Out, 'Job dir\s*:\s*(\S+)')
+    Assert-True $mJob.Success "job dir printed: $($rBg.Out)"
+    $metaRaw = [System.IO.File]::ReadAllText((Join-Path $mJob.Groups[1].Value 'meta.json'), [System.Text.Encoding]::UTF8)
+    $metaObj = $metaRaw | ConvertFrom-Json
+    Assert-Contains ([string]$metaObj.displayCommand) '/UC"***"' 'meta.json masks /UC'
+    Assert-NotContains $metaRaw 'repo "code" 12' 'meta.json leaked raw unlock code'
+    Assert-NotContains $metaRaw 'repo ""code"" 12' 'meta.json leaked doubled unlock code'
+
+    # 5) Conflict between IB_UNLOCK_CODE and PLATFORM_ARGS /UC fails closed without leaking values
+    $cConf = New-RepoCase (Join-Path $Work 'conf') @('INFOBASE_PATH=ib', 'IB_UNLOCK_CODE=ConfSecretA', 'PLATFORM_ARGS=/UC"ConfSecretB"')
+    $rConf = Invoke-RepoOps $cConf @('-Operation', 'status') '' 0
+    Assert-Equal 1 $rConf.ExitCode 'conflicting IB_UNLOCK_CODE and PLATFORM_ARGS must exit 1'
+    Assert-True (-not $rConf.Launched) 'conflict must not launch 1C'
+    Assert-Contains $rConf.Out '-UnlockCode' 'conflict hints -UnlockCode'
+    Assert-NotContains $rConf.Out 'ConfSecretA' 'conflict leaked secret A'
+    Assert-NotContains $rConf.Out 'ConfSecretB' 'conflict leaked secret B'
+
+    # 6) Log redaction when /Out echoes /UC and literal code
+    $leakLog = Join-Path $Work 'repo-leak.log'
+    [System.IO.File]::WriteAllText($leakLog, 'Error with /UC"RepoLeakSec9" and raw RepoLeakSec9', (New-Object System.Text.UTF8Encoding($false)))
+    $rLeak = Invoke-RepoOps $c0 @('-Operation', 'status', '-UnlockCode', 'RepoLeakSec9') $leakLog 1 '1'
+    Assert-Equal 1 $rLeak.ExitCode 'failed status exits 1'
+    Assert-NotContains $rLeak.Out 'RepoLeakSec9' 'repo-ops /Out log leaked unlock code'
+
+    # 7) Two-base isolation: running from projA against external ibB must NOT inherit projA IB_UNLOCK_CODE
+    $ibOther = Join-Path $Work 'other_ib'
+    New-Item -ItemType Directory -Path $ibOther -Force | Out-Null
+    [System.IO.File]::WriteAllBytes((Join-Path $ibOther '1Cv8.1CD'), [byte[]]@())
+    $rOther = Invoke-RepoOps $cEnv @('-V8Path', $script:FakeExe, '-InfoBasePath', $ibOther, '-RepositoryPath', 'repo', '-Operation', 'status') '' 0 -NoDefaults
+    Assert-Equal 0 $rOther.ExitCode "other IB status failed: $($rOther.Out)"
+    Assert-NotContains $rOther.CommandLine '/UC' 'projA IB_UNLOCK_CODE leaked into other IB'
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-repo-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
