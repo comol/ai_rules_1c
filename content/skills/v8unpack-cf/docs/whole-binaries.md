@@ -10,7 +10,7 @@ python -m v8unpack -E "<file.cf>" "<sources_dir>" --temp "<temp_dir>"
 
 | Parameter | Description |
 |-----------|-------------|
-| `<file.cf>` | Path to a CF, CFE or EPF file |
+| `<file.cf>` | Path to a CF, CFE, EPF, or (read-only inspection, `v8unpack>=1.2.13`) ERF file |
 | `<sources_dir>` | Destination for the unpacked sources (created automatically) |
 | `--temp <path>` | Folder for intermediate data (kept, not deleted — useful for debugging) |
 | `--processes N` | Number of worker processes (default: `cpu_count - 2`) |
@@ -29,16 +29,31 @@ into an infobase of a current configuration.** On a real 8.3.27 configuration th
 round trip degraded the metadata: XML descriptors of version 3 came back as
 version 2 (`Задача`), standard attributes broke, objects dropped out of the
 exchange-plan content (УРБД). The library decodes metadata through its own,
-version-bounded parsers, and what it does not know it does not write back. Use it
-for a data processor / extension you extracted with the same version, or to
-inspect; a configuration goes back into an infobase only through the platform
-(`/LoadConfigFromFiles` from the Designer file export, or `/LoadCfg` of a file the
-platform wrote).
+version-bounded parsers, and what it does not know it does not write back. Use `-B`
+only for non-production round trips on an extension or `.epf` you extracted with
+the same version when no platform is available; a configuration goes back into an
+infobase only through the platform (`/LoadConfigFromFiles` from the Designer file
+export, or `/LoadCfg` of a file the platform wrote), and deployable `.epf` / `.erf`
+artifacts belong in `1c-metadata-manage` (`content/skills/1c-metadata-manage/docs/epf-manage.md`).
+
+**Never use `-B` to build or repack an external report (`.erf`).** `v8unpack` 1.2.6
+does not include `ExternalReport` in `available_types`, and 1.2.13+ aliases
+`ExternalReport` to `ExternalDataProcessor` while hardcoding `ExternalDataProcessor.json`
+in `decode` / `encode` (renaming the root descriptor breaks `encode`). A
+`v8unpack`-repacked `.erf` fails in 1C under `ВнешниеОтчеты.Подключить` with
+`«Файл не обнаружен 'ВнешнийОтчет'»` (even if `ВнешниеОбработки.Подключить` opens
+the same file, report catalogs such as «Внешние обработки» with kind «Отчет» reject
+it or open an empty form). For any `.erf` (and any deployable `.epf`), dump,
+validate and build through the 1C platform via `1c-metadata-manage`
+(`1c-epf-dump` / `1c-epf-build` in `content/skills/1c-metadata-manage/docs/epf-manage.md`,
+plus `form-ordinary` `epf-copyinfo` when built with `ibcmd` and ordinary forms);
+use `v8unpack -E` on `.erf` only for read-only inspection/diagnosis without the
+platform (`v8unpack>=1.2.13` for native `ExternalReport` headers).
 
 | Parameter | Description |
 |-----------|-------------|
 | `<sources_dir>` | Folder with the unpacked sources |
-| `<file.cf>` | Path to the output CF / CFE / EPF file |
+| `<file.cf>` | Path to the output CF / CFE / EPF file (not `.erf` — use `1c-epf-build`) |
 | `--index <path>` | JSON table-of-contents file (maps files across folders) |
 | `--version XYYZZ` | Compatibility-mode version (for extensions), e.g. `80306` = 8.3.6 |
 | `--descent XYYZZZ` | Configuration version suffix |
