@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Offline installer regressions for extended IDE adapters (copilot, windsurf,
@@ -303,10 +303,66 @@ try {
     }
     $tokExec = [regex]::Unescape('\u0412\u044b\u043f\u043e\u043b\u043d\u0438\u0442\u044c')
     $tokConv = [regex]::Unescape('\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u044f\u041e\u0431\u044a\u0435\u043a\u0442\u043e\u0432\u0418\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u043e\u043d\u043d\u044b\u0445\u0411\u0430\u0437')
+    $tokInit = [regex]::Unescape('\u0418\u043d\u0438\u0446\u0438\u0430\u043b\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u0442\u044c\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438')
     $tokExp  = [regex]::Unescape('<\u041f\u043b\u0430\u043d\u041e\u0431\u043c\u0435\u043d\u0430>_\u0412\u044b\u0433\u0440\u0443\u0437\u043a\u0430')
     $tokImp  = [regex]::Unescape('<\u041f\u043b\u0430\u043d\u041e\u0431\u043c\u0435\u043d\u0430>_\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430')
     $tokRulesXml = [regex]::Unescape('\u041f\u0440\u0430\u0432\u0438\u043b\u0430\u041e\u0431\u043c\u0435\u043d\u0430')
     $tokMsgXml   = [regex]::Unescape('\u0424\u0430\u0439\u043b\u041e\u0431\u043c\u0435\u043d\u0430')
+    $escExec = [regex]::Escape($tokExec)
+    $escConv = [regex]::Escape($tokConv)
+    $escInit = [regex]::Escape($tokInit)
+    $escExp  = [regex]::Escape($tokExp)
+    $escImp  = [regex]::Escape($tokImp)
+
+    function Assert-Kd2RuleContract([string]$Text, [string]$Label) {
+        $lines = @($Text -split "`r?`n")
+        # Path 1: XML text mode in its own paragraph (BSP 3.1.12.362, positive Execute, XML rules)
+        $xmlLines = @($lines | Where-Object {
+            $_ -match '\*XML text mode\*' -and
+            $_ -match '3\.1\.12\.(?:323[^0-9]+)?362\b' -and
+            $_ -match ($escExec + '\(') -and
+            $_ -notmatch ('(?i)\b(?:no|absent)\b.*' + $escExec + '\(|' + $escExec + '\([^)]*\).*absent') -and
+            ($_ -match 'rule handler text' -or $_.Contains($tokRulesXml))
+        })
+        Assert-True ($xmlLines.Count -ge 1 -and $Text.Contains($tokRulesXml) -and $Text.Contains($tokMsgXml)) "$Label missing XML text mode paragraph"
+
+        # Path 2: Exchange-plan processor module mode in its own paragraph (BSP 3.1.12.381)
+        $procLines = @($lines | Where-Object {
+            $_ -match '\*Processor-module mode\*' -and
+            $_ -match '3\.1\.12\.381\b' -and
+            $_ -match $escInit -and
+            $_ -match $escExp -and
+            $_ -match $escImp -and
+            $_ -match ('(?i)(?:\bno\s+`?' + $escExec + '\(|' + $escExec + '\([^)]*\)`?\s+for XML handlers is absent)')
+        })
+        Assert-True ($procLines.Count -ge 1) "$Label missing processor-module mode paragraph"
+
+        # Guardrail 1: executor-module check + explicit negations for version number and unverified releases
+        $scopeLines = @($lines | Where-Object {
+            $_ -match $escConv -and
+            $_ -match '(?i)\bnever\s+(?:infer(?:\s+the\s+mode)?|guess)\s+from\s+a\b[^.;]*\bversion\s+number\s+alone\b,\s*and\s+do\s+not\s+extrapolate\s+to\s+unverified\s+releases\b'
+        })
+        Assert-True ($scopeLines.Count -ge 1) "$Label missing negated non-extrapolation guardrail"
+
+        # Guardrail 2: explicit negation against declaring exchange readiness from XML or check_rules_in_1c alone
+        $readyLines = @($lines | Where-Object {
+            $_ -match '(?i)\b(?:do\s+not|never)\s+declare\s+exchange\s+readiness\s+from\s+XML\b' -and
+            $_ -match '\bcheck_rules_in_1c\b' -and
+            $_ -match '(?i)\bnot\s+handler\s+execution\b'
+        })
+        Assert-True ($readyLines.Count -ge 1) "$Label missing negated XML-readiness guardrail"
+    }
+
+    function Assert-Kd2MutationCaught([string]$MutatedText, [string]$MutationName) {
+        $caught = $false
+        try {
+            Assert-Kd2RuleContract -Text $MutatedText -Label $MutationName
+        } catch {
+            $caught = $true
+        }
+        Assert-True $caught "Mutation was NOT caught: $MutationName"
+    }
+
     foreach ($pair in @(
         @{ Rel = '.dsh/rules-1c/exchange-kd-patterns.md'; Name = 'dsh exchange-kd-patterns' },
         @{ Rel = '.dsh/rules-1c/exchange-kd2-trace.md';   Name = 'dsh exchange-kd2-trace' },
@@ -314,18 +370,34 @@ try {
         @{ Rel = '.cursor/rules/exchange-kd2-trace.mdc';   Name = 'cursor exchange-kd2-trace' }
     )) {
         $txt = [IO.File]::ReadAllText((Join-Path $exch $pair.Rel), $Utf8)
-        # Path 1: XML text execution (verified through BSP 3.1.12.362)
-        Assert-True ($txt.Contains($tokExec) -and $txt.Contains('3.1.12.') -and $txt.Contains($tokRulesXml) -and $txt.Contains($tokMsgXml)) "$($pair.Name) missing XML handler execution path"
-        # Path 2: Exchange-plan processor module execution (verified on BSP 3.1.12.381)
-        Assert-True ($txt.Contains($tokConv) -and $txt.Contains($tokExp) -and $txt.Contains($tokImp) -and $txt.Contains('3.1.12.381')) "$($pair.Name) missing exchange-plan processor module path"
-        # Guardrails: no extrapolation to unverified releases; no readiness claim from XML alone
-        Assert-True ($txt -match 'unverified releases' -and $txt -match 'readiness from XML' -and $txt.Contains('check_rules_in_1c')) "$($pair.Name) missing non-extrapolation or XML-readiness guardrail"
+        Assert-Kd2RuleContract -Text $txt -Label $pair.Name
+    }
+
+    # Verify in-memory mutations (removing either mode or flipping any prohibition) fail on BOTH rules
+    foreach ($mutTarget in @(
+        @{ Rel = '.dsh/rules-1c/exchange-kd-patterns.md'; Name = 'exchange-kd-patterns' },
+        @{ Rel = '.dsh/rules-1c/exchange-kd2-trace.md';   Name = 'exchange-kd2-trace' }
+    )) {
+        $orig = [IO.File]::ReadAllText((Join-Path $exch $mutTarget.Rel), $Utf8)
+        $origLines = @($orig -split "`r?`n")
+        $noXml = (@($origLines | Where-Object { $_ -notmatch '\*XML text mode\*' }) -join "`n")
+        $noProc = (@($origLines | Where-Object { $_ -notmatch '\*Processor-module mode\*' }) -join "`n")
+        $allowExtrap = $orig -replace '(?i)do\s+not\s+extrapolate\s+to\s+unverified\s+releases', 'extrapolate to unverified releases'
+        $allowReady = $orig -replace '(?i)(?:do\s+not|never)\s+declare\s+exchange\s+readiness\s+from\s+XML', 'Declare exchange readiness from XML'
+        $allowCheck = $orig -replace '(?i)not\s+handler\s+execution', 'handler execution'
+        $allowVer = $orig -replace '(?i)never\s+(infer(?:\s+the\s+mode)?|guess)\s+from\s+a', '$1 from a'
+        Assert-Kd2MutationCaught $noXml "$($mutTarget.Name): drop XML text mode"
+        Assert-Kd2MutationCaught $noProc "$($mutTarget.Name): drop Processor-module mode"
+        Assert-Kd2MutationCaught $allowExtrap "$($mutTarget.Name): flip extrapolate negation"
+        Assert-Kd2MutationCaught $allowReady "$($mutTarget.Name): flip XML readiness negation"
+        Assert-Kd2MutationCaught $allowCheck "$($mutTarget.Name): flip check_rules_in_1c negation"
+        Assert-Kd2MutationCaught $allowVer "$($mutTarget.Name): flip version-number negation"
     }
     $null = Invoke-Installer $exch @('packs', 'remove', '-Packs', 'data-exchange')
     foreach ($rel in $exchExpected) {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $exch $rel))) "packs remove data-exchange left $rel"
     }
-    Pass 'data-exchange pack placement, XML and processor-module KD2 paths, and removal'
+    Pass 'data-exchange pack placement, XML and processor-module KD2 paths, mutation guards, and removal'
 
     Write-Host "Passed: $script:Passed"
 }

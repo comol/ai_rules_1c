@@ -2985,7 +2985,7 @@ function Resolve-AgentModelSlug {
     if ($s -eq 'off') { return 'off' }
     # Remove known decorations only. Preserve the minor version and tier:
     # a future id containing 'gpt6' or 'astra' is not a supported model.
-    $s = $s -replace '^.*[\\/]','' -replace '^((global|us|eu|apac)\.)?anthropic\.','' -replace '^(openai|anthropic)[ _-]*',''
+    $s = $s -replace '^.*[\\/]','' -replace '^((global|us|eu|apac)\.)?anthropic\.(?=claude-)','' -replace '^(openai|anthropic)[ _-]*',''
     $s = $s -replace '([ #_-](thinking|low|medium|high|xhigh|max|fast|\d{4}-\d{2}-\d{2}|\d{4}\.\d{2}\.\d{2}|\d{8}))+$',''
     # Keep version boundaries: gpt63 is a slug, gpt-6.3 is a model, gpt-63 is neither.
     $s = $s -replace '\s+|[._‐‑–]', '-'

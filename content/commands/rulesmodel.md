@@ -16,7 +16,7 @@ Load `content/rules/model-adaptation.md` first. This command edits only `AGENT_M
 - `reset` / `clear` / `сброс` — clear the value and resume selection by model identity.
 - For other input use the table. On unsupported or ambiguous input keep the file unchanged and ask for a supported choice only in this explicit configuration flow. Never offer a neighbour as a match.
 
-Match the entire name case-insensitively. Ignore provider prefixes (including Bedrock `global.anthropic.` / regional `us.`/`eu.`/`apac.`), separators and client decorations (`#xhigh`, `-high-fast`, `-thinking`, dated snapshots including `YYYYMMDD`). Keep the minor version and tier for every vendor. A bare `astra` / `астра`, `sol`, `terra`, `luna`, `fable`, `mythos` or number is ambiguous. GPT-6.3 alone denotes Astra; other 6.3 tiers, later GPT versions and unlisted Claude minors (such as Opus 5.5 or Sonnet 5.5) have no match. Bare DeepSeek, GLM and Qwen select the current shared line. Older generations remain unsupported.
+Match the entire name case-insensitively. Ignore provider prefixes (including Bedrock Claude IDs with `global.anthropic.` / regional `us.`/`eu.`/`apac.anthropic.` before `claude-`), separators and client decorations (`#xhigh`, `-high-fast`, `-thinking`, dated snapshots including `YYYYMMDD`). Keep the minor version and tier for every vendor. A bare `astra` / `астра`, `sol`, `terra`, `luna`, `fable`, `mythos` or number is ambiguous. GPT-6.3 alone denotes Astra; other 6.3 tiers, later GPT versions and unlisted Claude minors (such as Opus 5.5 or Sonnet 5.5) have no match. Bare DeepSeek, GLM and Qwen select the current shared line. Older generations remain unsupported.
 
 ### Accepted spellings
 
