@@ -200,6 +200,7 @@ Either `-InfoBasePath` or the `-InfoBaseServer` + `-InfoBaseRef` pair is require
 ### Launch and verdict
 
 - **Batch verdict.** Every Designer launch — the operation itself, the opt-in applicability check, `db-cfe-admin`, the `epf-build` source check and the stub infobase — passes `/DumpResult` beside `/Out`; a non-zero result or a missing file turns exit code 0 into a failure (`content/rules/designer-batch-checks.md → The verdict is three signals`).
+- **Staged binary output.** `db-dump-cf` (CF/CFE), `db-dump-dt` (DT) and `epf-build` (EPF/ERF) write to a fresh staging file beside `-OutputFile` and replace the target atomically only after exit 0 (plus `/DumpResult` 0 for Designer) and a verified non-empty new file. Exit 0 without a new file or with a 0-byte file fails with exit 1, never accepts a pre-existing file, and leaves the last known-good file intact on any failure; rebuilding identical content succeeds.
 - **No false success.** An unhandled error inside a script (before or after the launch) exits 1 and prints the script line, not 0.
 - **No hang on 8.5.** The platform is started with an explicit list of the three handles it may inherit, so a process it leaves behind (`crashpad_handler`) cannot hold the caller's output pipe open. Where `Add-Type` is blocked (AppLocker, Constrained Language Mode), the scripts fall back to `Process.Start` and still return when the platform exits.
 
@@ -457,17 +458,21 @@ The infobase side of extensions: what is connected, checks, connection propertie
 
 | Command | What it does | Runs through |
 |---|---|---|
-| `list` | Extension names (`/DumpDBCfgList -AllExtensions`, file or server base) and a property table: purpose, active, **safe mode**, **unsafe-action protection**, used in a distributed infobase, **scope** (`Информационная база` / `Область данных`). The properties come from `ibcmd`, so they are shown only for a file infobase with `ibcmd` next to `1cv8`; otherwise the columns read `—` and the reason is printed | 1cv8 (+ `ibcmd`) |
-| `check` | `-Checks` (default `apply,modules`): `apply` — `/CheckCanApplyConfigurationExtensions`; `modules` — syntax check in `-Context` contexts (default `ThinClient,Server`; `WebClient`, `ExternalConnection`, `MobileClient`, … accepted); `config` — integrity, references, unreferenced procedures, handler existence, empty handlers. `modules` + `config` share one `/CheckConfig` launch. Only the extension is checked, not the main configuration. Without `-Name` — every extension. Any `/Out` line of the applicability check is a refusal: some refusals arrive with exit code 0 | 1cv8 |
+| `list` | Extension names (`/DumpDBCfgList -AllExtensions` or `ibcmd extension list`) and a property table: purpose, active, **safe mode**, **unsafe-action protection**, used in a distributed infobase, **scope** (`Информационная база` / `Область данных`). With `-CheckApplied`, adds the `Применение` column (`применено` / `загружено, но не применено`). Properties come from `ibcmd` (file infobase with `ibcmd` next to `1cv8`); otherwise the columns read `—` and the reason is printed | 1cv8 (+ `ibcmd`) |
+| `check` | `-Checks` (default `apply,modules`): `apply` — `/CheckCanApplyConfigurationExtensions` (applicability); `modules` — syntax check in `-Context` contexts (default `ThinClient,Server`; `WebClient`, `ExternalConnection`, `MobileClient`, … accepted); `config` — integrity, references, unreferenced procedures, handler existence, empty handlers; `applied` — compares the loaded (editable) extension against the applied database configuration (`ibcmd config save` vs `--db`, or `1cv8 /DumpCfg` vs `/DumpDBCfg`) and reports `применено` (exit 0) or `загружено, но не применено` (exit 1), never trusting exit code 0 without non-empty dumps. `modules` + `config` share one `/CheckConfig` launch. Only the extension is checked, not the main configuration. Without `-Name` — every extension. Any `/Out` line of the applicability check is a refusal: some refusals arrive with exit code 0 | 1cv8 (`applied`: `ibcmd` on file IB or `1cv8`) |
+| `create` | Creates a missing extension via `ibcmd infobase config extension create` (`-Name`, optional `-NamePrefix`, `-Purpose customization\|add-on\|patch`, `-DryRun`). Checks existence first: if the extension already exists, reports «уже существует» and leaves it untouched without running `create`. After creating, re-reads `extension list` to confirm — exit code 0 alone never counts as success. Creating an extension does not apply it; load sources and run `db-update` afterwards | **`ibcmd`, file infobase only** |
 | `set-properties` | `-SafeMode`, `-Active`, `-UnsafeActionProtection`, `-UsedInDistributedInfobase` (`on` / `off`), `-Scope infobase` / `data-separation`, `-SecurityProfile <name>`. Only the passed properties change; the state is re-read and a value that did not stick exits 1 | **`ibcmd`, file infobase only** |
 | `delete` | Removes the extension **and its data** from the infobase, then re-reads the list | 1cv8 |
 
 | Parameter | Description |
 |---|---|
-| `-Command <cmd>` | `list` / `check` / `set-properties` / `delete` (required) |
-| `-Name <name>` (alias `-Extension`) | The extension. Required for `set-properties`; for `delete` — or `-All`. Omitted in `list` / `check` = all extensions |
+| `-Command <cmd>` | `list` / `check` / `create` / `set-properties` / `delete` (required) |
+| `-Name <name>` (alias `-Extension`) | The extension. Required for `create` and `set-properties`; for `delete` — or `-All`. Omitted in `list` / `check` = all extensions |
+| `-NamePrefix <prefix>` | `create` only: optional 1C identifier prefix (`--name-prefix`) |
+| `-Purpose <purpose>` | `create` only: optional `customization` / `add-on` / `patch` (`--purpose`) |
+| `-CheckApplied` | `list` only: include verified `Применение` column (`применено` / `загружено, но не применено`) |
 | `-All` | `delete` only: every extension, removed one by one by name |
-| `-DryRun` / `-Force` | `delete` and `set-properties` only: `-DryRun` prints the plan (exit 0), `-Force` applies it; neither → exit 2 |
+| `-DryRun` / `-Force` | `delete` and `set-properties`: `-DryRun` prints the plan (exit 0), `-Force` applies it, neither → exit 2. `create`: optional `-DryRun` prints the plan (existing extensions are never modified) |
 | `-Checks`, `-Context` | `check` only, see above |
 
 Safety:
@@ -480,10 +485,12 @@ Safety:
 Return codes: 0 — success / all checks passed / dry run; 1 — error, a failed check, a property that did not stick; 2 — `delete` / `set-properties` without `-Force`.
 
 ```powershell
-# What is connected, with properties (file infobase with ibcmd)
-... -Command list -InfoBasePath "C:\Bases\MyDB"
-# Applicability + syntax of one extension, web-client context
-... -Command check -InfoBasePath "C:\Bases\MyDB" -Name "Расш1" -Checks apply,modules -Context WebClient,Server
+# What is connected, with properties (file infobase with ibcmd) and actual apply state
+... -Command list -InfoBasePath "C:\Bases\MyDB" -CheckApplied
+# Create a missing extension on a file infobase via ibcmd (existing extension stays untouched)
+... -Command create -InfoBasePath "C:\Bases\MyDB" -Name "Расш1" -NamePrefix "Расш1_" -Purpose customization
+# Applicability + syntax + actual applied state of one extension
+... -Command check -InfoBasePath "C:\Bases\MyDB" -Name "Расш1" -Checks apply,modules,applied -Context WebClient,Server
 # Plan, then switch safe mode off
 ... -Command set-properties -InfoBasePath "C:\Bases\MyDB" -Name "Расш1" -SafeMode off -DryRun
 ... -Command set-properties -InfoBasePath "C:\Bases\MyDB" -Name "Расш1" -SafeMode off -Force

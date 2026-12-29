@@ -1,4 +1,4 @@
-﻿# epf-build v1.32 — Build external data processor or report (EPF/ERF) from XML sources
+﻿# epf-build v1.33 — Build external data processor or report (EPF/ERF) from XML sources
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -7,6 +7,8 @@
 #   Every Designer launch passes /DumpResult and fails on a non-zero or missing result (Get-DumpResultError).
 #   Source pre-check: /DumpResult on /CheckConfig; common modules from .dev.env EXPORT_PATH before
 #   the registry configSrc; the printed check command line is masked; the stub runs under pwsh on Core.
+#   Binary output is staged in a fresh directory beside -OutputFile and published atomically only
+#   after verified non-empty output (stale pre-existing files are never accepted and survive failure).
 # NB: *nix-раскладку платформы (/opt/1cv8/<ver>/1cv8, без .exe) знает только .py-порт — PS на *nix не исполняется.
 <#
 .SYNOPSIS
@@ -774,6 +776,81 @@ function Test-OutputNonEmpty {
     return (Test-Path -LiteralPath $Path -PathType Leaf) -and ((Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue).Length -gt 0)
 }
 
+function New-StagedOutput {
+    # Stage binary output in a fresh directory next to $TargetFile (same volume, same leaf name
+    # and extension). A pre-existing $TargetFile can never satisfy the postcondition after an
+    # exit-0 no-op, and a failed or empty run leaves the last known-good file untouched.
+    param([string]$TargetFile)
+    $dir = Split-Path $TargetFile -Parent
+    $leaf = Split-Path $TargetFile -Leaf
+    $stageDir = Join-Path $dir ("_s_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][System.IO.Directory]::CreateDirectory($stageDir)
+    return [pscustomobject]@{
+        StageDir    = $stageDir
+        StagedFile  = (Join-Path $stageDir $leaf)
+        HadExisting = (Test-Path -LiteralPath $TargetFile -PathType Leaf)
+    }
+}
+
+function Get-StagedOutputError {
+    param([string]$StagedFile, [string]$TargetFile, [bool]$HadExisting)
+    if (-not (Test-Path -LiteralPath $StagedFile -PathType Leaf)) {
+        if ($HadExisting) {
+            return "exit code 0 but no new file was produced for $TargetFile (pre-existing file left untouched, not accepted as a new result)"
+        }
+        return "exit code 0 but no output file was created for $TargetFile"
+    }
+    if (-not (Test-OutputNonEmpty $StagedFile)) {
+        if ($HadExisting) {
+            return "exit code 0 but produced an empty (0-byte) file for $TargetFile (pre-existing file left untouched)"
+        }
+        return "exit code 0 but produced an empty (0-byte) file for $TargetFile"
+    }
+    return ''
+}
+
+function Publish-StagedOutput {
+    # Atomically publish a verified non-empty staged file onto $TargetFile (same volume).
+    # File.Replace keeps the previous file intact if the target is locked or replace fails.
+    param([string]$StagedFile, [string]$TargetFile)
+    if (-not (Test-OutputNonEmpty $StagedFile)) {
+        return "staged output missing or empty: $StagedFile"
+    }
+    $winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
+    $hasWinFs = Test-Path -LiteralPath $winFs
+    if ($hasWinFs) { . $winFs }
+    $delays = @(100, 200, 400, 800, 1000)
+    $attempt = 0
+    while ($true) {
+        $attempt++
+        try {
+            if (Test-Path -LiteralPath $TargetFile -PathType Leaf) {
+                $backupPath = Join-Path (Split-Path $StagedFile -Parent) '_prev.bak'
+                [System.IO.File]::Replace($StagedFile, $TargetFile, $backupPath)
+            } else {
+                [System.IO.File]::Move($StagedFile, $TargetFile)
+            }
+            return ''
+        } catch {
+            $ex = $_.Exception
+            $isLock = $false
+            if ($hasWinFs) {
+                $li = Test-1CWinLockException $ex
+                $isLock = $li.IsLock
+            }
+            if ($isLock -and $attempt -le $delays.Count) {
+                Start-Sleep -Milliseconds $delays[$attempt - 1]
+                continue
+            }
+            if ($isLock -and $hasWinFs) {
+                $holders = @(Get-1CPathLockHolders -Path $TargetFile)
+                return (Format-1CFsLockError -Operation 'замена выходного файла' -SourcePath $StagedFile -DestinationPath $TargetFile -Exception $ex -Attempts $attempt -Holders $holders)
+            }
+            return "failed to publish output file '$TargetFile': $($ex.Message)"
+        }
+    }
+}
+
 # --- Проверка исходников платформой ---
 # Сборка .epf/.erf ничего не проверяет: /LoadExternalDataProcessorOrReportFromFiles упаковывает XML
 # и модули не компилирует, поэтому сломанный модуль доезжает до пользователя и падает при открытии
@@ -1086,12 +1163,14 @@ if ($outDir -and -not (Test-Path -LiteralPath $outDir)) {
 # --- Temp dir ---
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) "epf_build_$(Get-Random)"
 [void][System.IO.Directory]::CreateDirectory($tempDir)
+$staged = $null
 
 try {
     if ($engine -eq "ibcmd") {
         # --- ibcmd branch: build EPF/ERF via config import --out ---
+        $staged = New-StagedOutput $OutputFile
         $srcDir = Split-Path $SourceFile -Parent
-        $arguments = @("infobase", "config", "import", "$srcDir", "--out=$OutputFile", "--db-path=$InfoBasePath")
+        $arguments = @("infobase", "config", "import", "$srcDir", "--out=$($staged.StagedFile)", "--db-path=$InfoBasePath")
         if ($UserName) { $arguments += "--user=$UserName" }
         if ($Password) { $arguments += "--password=$Password" }
         $arguments += "--data=$tempDir"
@@ -1100,12 +1179,19 @@ try {
         $__ib = Invoke-PlatformProcess $V8Path $arguments
         $output = $__ib.Output
         $exitCode = $__ib.ExitCode
-        $outMissing = ($exitCode -eq 0) -and -not (Test-OutputNonEmpty $OutputFile)
-        if ($outMissing) { $exitCode = 1 }
+        $stageError = ''
+        if ($exitCode -eq 0) {
+            $stageError = Get-StagedOutputError $staged.StagedFile $OutputFile $staged.HadExisting
+            if ($stageError) { $exitCode = 1 }
+        }
+        if ($exitCode -eq 0) {
+            $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile
+            if ($stageError) { $exitCode = 1 }
+        }
         if ($exitCode -eq 0) {
             Write-Host "External data processor/report built successfully: $OutputFile" -ForegroundColor Green
-        } elseif ($outMissing) {
-            Write-Host "Error: exit code 0 but no non-empty file at $OutputFile — build produced no output" -ForegroundColor Red
+        } elseif ($stageError) {
+            Write-Host "Error: $stageError — build produced no valid output" -ForegroundColor Red
         } else {
             Write-Host "Error building external data processor/report (code: $exitCode)" -ForegroundColor Red
         }
@@ -1125,6 +1211,7 @@ try {
 
     # --- 1cv8 branch ---
     # --- Build arguments ---
+    $staged = New-StagedOutput $OutputFile
     $arguments = @("DESIGNER")
 
     if ($InfoBaseServer -and $InfoBaseRef) {
@@ -1136,7 +1223,7 @@ try {
     if ($UserName) { $arguments += ("/N" + (ConvertTo-QuotedText $UserName)) }
     if ($Password) { $arguments += ("/P" + (ConvertTo-QuotedText $Password)) }
 
-    $arguments += "/LoadExternalDataProcessorOrReportFromFiles", "`"$SourceFile`"", "`"$OutputFile`""
+    $arguments += "/LoadExternalDataProcessorOrReportFromFiles", "`"$SourceFile`"", "`"$($staged.StagedFile)`""
 
     # --- Output ---
     $outFile = Join-Path $tempDir "build_log.txt"
@@ -1157,13 +1244,20 @@ try {
     }
 
     # --- Result ---
-    # Postcondition: exit 0 without a non-empty output file is a false success.
-    $outMissing = ($exitCode -eq 0) -and -not (Test-OutputNonEmpty $OutputFile)
-    if ($outMissing) { $exitCode = 1 }
+    # Postcondition: exit 0 without a fresh non-empty staged file is a false success.
+    $stageError = ''
+    if ($exitCode -eq 0) {
+        $stageError = Get-StagedOutputError $staged.StagedFile $OutputFile $staged.HadExisting
+        if ($stageError) { $exitCode = 1 }
+    }
+    if ($exitCode -eq 0) {
+        $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile
+        if ($stageError) { $exitCode = 1 }
+    }
     if ($exitCode -eq 0) {
         Write-Host "Build completed successfully: $OutputFile" -ForegroundColor Green
-    } elseif ($outMissing) {
-        Write-Host "Error: exit code 0 but no non-empty file at $OutputFile — build produced no output" -ForegroundColor Red
+    } elseif ($stageError) {
+        Write-Host "Error: $stageError — build produced no valid output" -ForegroundColor Red
     } else {
         Write-Host "Error building (code: $exitCode)" -ForegroundColor Red
     }
@@ -1191,6 +1285,9 @@ try {
     exit $exitCode
 
 } finally {
+    if ($staged -and $staged.StageDir -and (Test-Path -LiteralPath $staged.StageDir)) {
+        Remove-Item -LiteralPath $staged.StageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }

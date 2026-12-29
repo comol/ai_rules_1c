@@ -262,6 +262,11 @@ An extension is the **default answer** when a typical object on vendor support n
 
 ## db-manage.md
 
+### Local fix `2026-12-29` — staged binary output and `db-cfe-admin create` / actual applied status
+
+- **`db-dump-cf` v1.26 → v1.27, `db-dump-dt` v1.25 → v1.26** (and `epf-build` v1.32 → **v1.33** below; COM-17775): binary output (CF, CFE, DT, EPF, ERF) is now written to a fresh staging file beside `-OutputFile` (`New-StagedOutput`) and published atomically (`Publish-StagedOutput`, same-volume `File.Replace` / `File.Move` with `WindowsFs.ps1` lock retry/diagnostics) only after exit 0 (plus `/DumpResult` 0 on `1cv8`) and a verified non-empty file (`Get-StagedOutputError`). An exit-0 run that produces no file or a 0-byte file exits 1 and never accepts a stale pre-existing file; failures leave the last known-good file untouched; rebuilding identical content succeeds. All three helpers are registered in `tools/tests/vendored-drift.registry.json`.
+- **`db-cfe-admin` v1.11 → v1.12** (COM-13419): added `-Command create` (`ibcmd infobase config extension create`, optional `-NamePrefix`, `-Purpose`, `-DryRun`, file infobase only) with strict pre-check (leaves an already existing extension untouched and reports «уже существует») and post-check re-read (refuses exit 0 if the extension is absent after `create`); added actual apply verification (`-Command check -Checks applied` and `-Command list -CheckApplied`) comparing loaded editable extension vs applied database extension (`ibcmd config save` vs `--db`, or `1cv8 /DumpCfg` vs `/DumpDBCfg`, never trusting exit code 0 alone) to distinguish «загружено, но не применено» from «применено»; `delete` now also checks `/DumpResult` errors.
+
 ### Local fix `2026-12-19` — `-Format` on platform 8.5.4+
 
 `db-dump-xml` v1.32 → **v1.33**, `db-load-xml` v1.47 → **v1.48**, `db-load-git` v1.45 → **v1.46**. Platform 8.5.4 removed `-format` from `/DumpConfigToFiles` and `/LoadConfigFromFiles` together with the flat format ([1C release notes](https://dl04.1c.ru/content/Platform/8_5_4_2072/1cv8upd_8_5_4_2072.htm)). The [onec-ops](https://github.com/guesto/onec-ops/blob/v1.2.0/docs/v0.12.1.md) author saw 8.5.4.2072 ignore `-Format Plain` and write a hierarchical dump with exit code 0. The three scripts now read the build from the platform path: on 8.5.4+ they do not pass the key and refuse `Plain` before any launch. Earlier builds, and a path without a build number, keep the previous command line. `epf-dump` is unchanged: the release notes do not list `/DumpExternalDataProcessorOrReportToFiles`. Checked with a fake platform only; 8.5.4 is not installed here.
@@ -379,6 +384,10 @@ The PowerShell scripts under `tools/1c-db-ops/scripts/` were refreshed from [Nik
 - **db-list** — already fully described in Part 1 of this doc (registry of `.v8-project.json`). It is a no-script skill in upstream — the agent reads / writes the JSON directly. No script files were added under `tools/`.
 
 ## epf-manage.md
+
+### Local fix `2026-12-29` — staged output for EPF/ERF builds
+
+`epf-build` v1.32 → **v1.33** (COM-17775): uses the same staged-output helpers as `db-dump-cf` / `db-dump-dt` (`New-StagedOutput`, `Get-StagedOutputError`, `Publish-StagedOutput`). Both `.epf` and `.erf` builds on `1cv8` and `ibcmd` write to a fresh staging file beside `-OutputFile`, reject exit 0 with missing or 0-byte output instead of accepting a stale file, preserve the last known-good artifact on any failure, and succeed when rebuilding identical content.
 
 ### Local fix `2026-12-18` — common pictures and the stub format version
 

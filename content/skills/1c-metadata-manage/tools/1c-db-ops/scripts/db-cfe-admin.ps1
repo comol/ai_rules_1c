@@ -1,4 +1,4 @@
-﻿# db-cfe-admin v1.11 — Configuration extensions in a 1C infobase: list, check, properties, delete
+﻿# db-cfe-admin v1.12 — Configuration extensions in a 1C infobase: list, check, create, properties, delete
 # Source: https://github.com/Nikolay-Shirokov/cc-1c-skills
 # Local (1c-rules): .dev.env first — PLATFORM_PATH (an install dir resolves to bin\1cv8.exe) before
 #   the v8path of the .v8-project.json record / root, PLATFORM_ARGS / IBCMD_ARGS before v8args /
@@ -8,19 +8,24 @@
 #   Repository credentials: .dev.env REPOSITORY_* before the registry record (main configuration only).
 #   -Extension is an alias of -Name; delete and set-properties need -Force, -DryRun prints the plan
 #   (exit 2 without either); an empty name never reaches /DeleteCfg.
+#   create (COM-13419): ibcmd infobase config extension create on file infobases with existence
+#   pre-check (existing left untouched) and post-check re-read (never trusts exit 0 alone).
+#   applied check (COM-13419): check -Checks applied / list -CheckApplied compare loaded editable
+#   extension against applied database extension to distinguish "загружено, но не применено" vs "применено".
 # NB: *nix-раскладку платформы (/opt/1cv8/<ver>/1cv8, без .exe) знает только .py-порт — PS на *nix не исполняется.
 <#
 .SYNOPSIS
     Расширения конфигурации в информационной базе 1С
 
 .DESCRIPTION
-    list — что за расширения в базе и в каком они состоянии
-    check — применимость и синтаксический контроль
+    list — что за расширения в базе и в каком они состоянии (-CheckApplied проверяет применение)
+    check — применимость, синтаксический контроль и фактическое применение (applied)
+    create — создание отсутствующего расширения на файловой ИБ через ibcmd
     set-properties — активность, безопасный режим, защита от опасных действий и прочие свойства
     delete — удаление расширения из базы
 
 .PARAMETER Command
-    list | check | set-properties | delete
+    list | check | create | set-properties | delete
 
 .EXAMPLE
     .\db-cfe-admin.ps1 -Command list -InfoBasePath "C:\Bases\MyDB"
@@ -77,6 +82,18 @@ param(
 
     [Parameter(Mandatory=$false)]
     [string]$Context,
+
+    # 1c-rules (COM-13419): list -CheckApplied checks whether each extension's loaded version is applied.
+    [Parameter(Mandatory=$false)]
+    [switch]$CheckApplied,
+
+    # 1c-rules (COM-13419): create parameters for ibcmd infobase config extension create.
+    [Parameter(Mandatory=$false)]
+    [string]$NamePrefix,
+
+    [Parameter(Mandatory=$false)]
+    [ValidateSet("customization", "add-on", "patch")]
+    [string]$Purpose,
 
     # Тристабильные флаги: on включить, off выключить, не указан — не трогать.
     # Значение "-" через powershell.exe -File парсер съедает молча (проверено), поэтому
@@ -871,7 +888,7 @@ $hasV8 = Test-Path -LiteralPath $v8Exe
 $hasIbcmd = Test-Path -LiteralPath $ibcmdExe
 
 # --- Разбор и проверка команды ---
-$knownCommands = @('list', 'check', 'set-properties', 'delete')
+$knownCommands = @('list', 'check', 'create', 'set-properties', 'delete')
 $cmd = if ($Command) { $Command.Trim().ToLower() } else { '' }
 if (-not $cmd) {
     Write-Host "Error: specify a command: $($knownCommands -join ' | ')" -ForegroundColor Red
@@ -891,9 +908,28 @@ if ($PSBoundParameters.ContainsKey('Name') -and [string]::IsNullOrWhiteSpace($Na
 $hasName = -not [string]::IsNullOrWhiteSpace($Name)
 if ($hasName) { $Name = $Name.Trim() }
 
-if (($DryRun -or $Force) -and @('delete', 'set-properties') -notcontains $cmd) {
-    Write-Host "Error: -DryRun / -Force apply to delete and set-properties only" -ForegroundColor Red
+if ($DryRun -and @('delete', 'set-properties', 'create') -notcontains $cmd) {
+    Write-Host "Error: -DryRun applies to create, delete and set-properties only" -ForegroundColor Red
     exit 1
+}
+if ($Force -and @('delete', 'set-properties') -notcontains $cmd) {
+    Write-Host "Error: -Force applies to delete and set-properties only" -ForegroundColor Red
+    exit 1
+}
+if ($CheckApplied -and $cmd -ne 'list') {
+    Write-Host "Error: -CheckApplied applies to list only (use -Command check -Checks applied for check)" -ForegroundColor Red
+    exit 1
+}
+if (($PSBoundParameters.ContainsKey('NamePrefix') -or $Purpose) -and $cmd -ne 'create') {
+    Write-Host "Error: -NamePrefix and -Purpose apply to create only" -ForegroundColor Red
+    exit 1
+}
+if ($PSBoundParameters.ContainsKey('NamePrefix')) {
+    $NamePrefix = $NamePrefix.Trim()
+    if (-not $NamePrefix -or $NamePrefix -notmatch '^[\p{L}_][\p{L}\p{Nd}_]*$') {
+        Write-Host "Error: -NamePrefix must be a valid 1C identifier without spaces or quotes: '$NamePrefix'" -ForegroundColor Red
+        exit 1
+    }
 }
 if ($All -and $cmd -ne 'delete') {
     Write-Host "Error: -All applies to delete only (list and check address all extensions when -Name is omitted)" -ForegroundColor Red
@@ -913,9 +949,13 @@ if ($cmd -eq 'set-properties' -and -not $hasName) {
     Write-Host "Error: set-properties needs -Name <extension>" -ForegroundColor Red
     exit 1
 }
+if ($cmd -eq 'create' -and -not $hasName) {
+    Write-Host "Error: create needs -Name <extension>" -ForegroundColor Red
+    exit 1
+}
 
 # --- Проверки (-Checks) и контексты (-Context) ---
-$knownChecks = @('apply', 'modules', 'config')
+$knownChecks = @('apply', 'modules', 'config', 'applied')
 $checkList = @()
 if ($Checks) {
     $checkList = @($Checks -split ',' | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
@@ -1000,8 +1040,12 @@ if (-not $InfoBasePath -and (-not $InfoBaseServer -or -not $InfoBaseRef)) {
 $argHints = @{ '/F' = '-InfoBasePath'; '/S' = '-InfoBaseServer + -InfoBaseRef'; '/N' = '-UserName'; '/P' = '-Password'; '--db-path' = '-InfoBasePath'; '--user' = '-UserName'; '--password' = '-Password' }
 $v8Extra = @(Resolve-ExtraArgs '1cv8' $AdditionalV8Arguments @() $argHints)
 $ibExtra = @(Resolve-ExtraArgs 'ibcmd' @() $AdditionalIbcmdArguments $argHints)
-if ($AdditionalIbcmdArguments.Count -gt 0 -and @('check', 'delete') -contains $cmd) {
+if ($AdditionalIbcmdArguments.Count -gt 0 -and ($cmd -eq 'delete' -or ($cmd -eq 'check' -and $checkList -notcontains 'applied'))) {
     Write-Host "Error: -AdditionalIbcmdArguments does not apply to '$cmd' - it runs the Designer only" -ForegroundColor Red
+    exit 1
+}
+if ($AdditionalV8Arguments.Count -gt 0 -and @('create', 'set-properties') -contains $cmd) {
+    Write-Host "Error: -AdditionalV8Arguments does not apply to '$cmd' - it runs ibcmd only" -ForegroundColor Red
     exit 1
 }
 
@@ -1057,15 +1101,26 @@ function Invoke-Designer {
 }
 
 function Invoke-Ibcmd {
-    param([string[]]$OpArgs)
-    $arguments = @($OpArgs)
-    $arguments += "--db-path=$InfoBasePath"
-    if ($UserName) { $arguments += "--user=$UserName" }
-    if ($Password) { $arguments += "--password=$Password" }
-    $arguments += $ibExtra
-    Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $arguments 'ibcmd') -join ' ') @($Password, $UserName))"
-    $res = Invoke-PlatformProcess $ibcmdExe $arguments
-    return @{ ExitCode = $res.ExitCode; Output = $res.Output }
+    param(
+        [string[]]$OpArgs,
+        [string[]]$PositionalArgs = @()
+    )
+    $tempDir = Join-Path ([IO.Path]::GetTempPath()) "db_cfe_admin_ibcmd_$(Get-Random)"
+    [void][System.IO.Directory]::CreateDirectory($tempDir)
+    try {
+        $arguments = @($OpArgs)
+        $arguments += "--db-path=$InfoBasePath"
+        if ($UserName) { $arguments += "--user=$UserName" }
+        if ($Password) { $arguments += "--password=$Password" }
+        $arguments += "--data=$tempDir"
+        $arguments += $ibExtra
+        if ($PositionalArgs -and $PositionalArgs.Count -gt 0) { $arguments += $PositionalArgs }
+        Write-Host "Running: ibcmd $(Protect-Secrets ((Format-ArgsForDisplay $arguments 'ibcmd') -join ' ') @($Password, $UserName))"
+        $res = Invoke-PlatformProcess $ibcmdExe $arguments
+        return @{ ExitCode = $res.ExitCode; Output = $res.Output }
+    } finally {
+        if ($tempDir -and (Test-Path -LiteralPath $tempDir)) { Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 function Write-PlatformFailure {
@@ -1115,20 +1170,148 @@ function ConvertFrom-IbcmdRecords {
     return $records
 }
 
-function Get-ExtensionProperties {
-    # Хеш «имя расширения» -> запись свойств. Пустой, если ibcmd недоступен.
-    if (Get-PropertiesUnavailableReason) { return @{} }
+function Get-ExtensionPropertiesStrict {
+    # Strict reader: distinguishes a failed ibcmd call from an empty extension list.
+    $map = New-Object System.Collections.Hashtable ([System.StringComparer]::OrdinalIgnoreCase)
+    $reason = Get-PropertiesUnavailableReason
+    if ($reason) { return @{ Ok = $false; Map = $map; Reason = $reason; Result = $null } }
     $r = Invoke-Ibcmd @('infobase', 'config', 'extension', 'list')
-    if ($r.ExitCode -ne 0) { return @{} }
-    $map = @{}
+    if ($r.ExitCode -ne 0) {
+        return @{ Ok = $false; Map = $map; Reason = "ibcmd extension list failed (code $($r.ExitCode))"; Result = $r }
+    }
     foreach ($rec in (ConvertFrom-IbcmdRecords $r.Output)) {
         if ($rec['name']) { $map[[string]$rec['name']] = $rec }
     }
-    return $map
+    return @{ Ok = $true; Map = $map; Reason = $null; Result = $r }
+}
+
+function Get-ExtensionProperties {
+    # Хеш «имя расширения» -> запись свойств. Пустой, если ibcmd недоступен.
+    $strict = Get-ExtensionPropertiesStrict
+    if (-not $strict.Ok) { return (New-Object System.Collections.Hashtable ([System.StringComparer]::OrdinalIgnoreCase)) }
+    return $strict.Map
+}
+
+function Test-DumpFileNonEmpty {
+    param([string]$Path)
+    return (Test-Path -LiteralPath $Path -PathType Leaf) -and ((Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue).Length -gt 0)
+}
+
+function Get-FileSha256 {
+    param([string]$Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $fs = [System.IO.File]::OpenRead($Path)
+        try {
+            $hash = $sha.ComputeHash($fs)
+            return [System.BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $fs.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Get-ExtensionAppliedState {
+    # Verify whether the loaded (editable) extension version matches the applied (database)
+    # version without trusting process exit code 0 alone. Both dumps go to fresh empty files.
+    param([string]$ExtName)
+    $cmpDir = Join-Path ([IO.Path]::GetTempPath()) ("db_cfe_applied_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    [void][System.IO.Directory]::CreateDirectory($cmpDir)
+    try {
+        $editFile = Join-Path $cmpDir "edit.cfe"
+        $dbFile = Join-Path $cmpDir "db.cfe"
+        $absentPattern = '(?i)(не найден|отсутств|не создан|не применен|not found|does not exist|no\s+database|not applied|пуст)'
+        $hardErrPattern = '(?i)(unknown|unrecognized|неизвестн\S*\s+параметр|заблокирован|блокировк|locked|denied|аутентифик|парол|usage|invalid)'
+
+        if ($InfoBasePath -and $hasIbcmd) {
+            $listRes = Get-ExtensionPropertiesStrict
+            if (-not $listRes.Ok) {
+                return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = $listRes.Reason }
+            }
+            if (-not $listRes.Map.ContainsKey($ExtName)) {
+                return [pscustomobject]@{ State = 'missing'; Label = 'не найдено'; Detail = "расширение '$ExtName' в базе не найдено" }
+            }
+            $rEdit = Invoke-Ibcmd @('infobase', 'config', 'save', "--extension=$ExtName") @($editFile)
+            if ($rEdit.ExitCode -ne 0) {
+                return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось выгрузить загруженную версию (код $($rEdit.ExitCode))" }
+            }
+            if (-not (Test-DumpFileNonEmpty $editFile)) {
+                return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = 'exit 0 без непустого файла загруженной версии — состояние не подтверждено' }
+            }
+            $rDb = Invoke-Ibcmd @('infobase', 'config', 'save', '--db', "--extension=$ExtName") @($dbFile)
+            if ($rDb.ExitCode -eq 0) {
+                if (-not (Test-DumpFileNonEmpty $dbFile)) {
+                    return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = 'exit 0 без непустого файла конфигурации БД — применение не подтверждено' }
+                }
+                if ((Get-FileSha256 $editFile) -eq (Get-FileSha256 $dbFile)) {
+                    return [pscustomobject]@{ State = 'applied'; Label = 'применено'; Detail = '' }
+                }
+                return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'загруженная версия отличается от конфигурации базы данных' }
+            }
+            $dbText = [string]$rDb.Output
+            if ($dbText -match $hardErrPattern) {
+                return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "ошибка чтения конфигурации БД (код $($rDb.ExitCode)): $($dbText.Trim())" }
+            }
+            if ($dbText -match $absentPattern) {
+                return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
+            }
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения (код $($rDb.ExitCode))" }
+        }
+
+        if (-not $hasV8) {
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "1C executable not found at $v8Exe" }
+        }
+        $rEdit = Invoke-Designer @('/DumpCfg', "`"$editFile`"", '-Extension', "`"$ExtName`"")
+        $editCombined = "$($rEdit.Log)`n$($rEdit.Output)"
+        if ($rEdit.ExitCode -ne 0 -or $rEdit.DumpError) {
+            if ($editCombined -match '(?i)(расширени\S*\s+.*не найден|extension\s+.*not found)') {
+                return [pscustomobject]@{ State = 'missing'; Label = 'не найдено'; Detail = "расширение '$ExtName' в базе не найдено" }
+            }
+            $why = if ($rEdit.DumpError) { $rEdit.DumpError } else { "код $($rEdit.ExitCode)" }
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось выгрузить загруженную версию ($why)" }
+        }
+        if (-not (Test-DumpFileNonEmpty $editFile)) {
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = 'exit 0 без непустого файла загруженной версии — состояние не подтверждено' }
+        }
+        $rDb = Invoke-Designer @('/DumpDBCfg', "`"$dbFile`"", '-Extension', "`"$ExtName`"")
+        if ($rDb.ExitCode -eq 0 -and -not $rDb.DumpError) {
+            if (-not (Test-DumpFileNonEmpty $dbFile)) {
+                return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = 'exit 0 без непустого файла конфигурации БД — применение не подтверждено' }
+            }
+            if ((Get-FileSha256 $editFile) -eq (Get-FileSha256 $dbFile)) {
+                return [pscustomobject]@{ State = 'applied'; Label = 'применено'; Detail = '' }
+            }
+            return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'загруженная версия отличается от конфигурации базы данных' }
+        }
+        $dbCombined = "$($rDb.Log)`n$($rDb.Output)"
+        if (($rDb.DumpError -and $rDb.DumpError -match 'wrote no result') -or ($dbCombined -match $hardErrPattern)) {
+            $why = if ($rDb.DumpError) { $rDb.DumpError } else { "код $($rDb.ExitCode)" }
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "ошибка чтения конфигурации БД ($why)" }
+        }
+        if ($dbCombined -match $absentPattern) {
+            return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
+        }
+        $why = if ($rDb.DumpError) { $rDb.DumpError } else { "код $($rDb.ExitCode)" }
+        return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения ($why)" }
+    } finally {
+        if ($cmpDir -and (Test-Path -LiteralPath $cmpDir)) { Remove-Item -LiteralPath $cmpDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 function Get-ExtensionNames {
-    # Имена расширений базы - Конфигуратором, чтобы работало и без ibcmd, и на серверной базе.
+    # When invoked via ibcmd (or without 1cv8 on a file infobase), enumerate through ibcmd;
+    # otherwise use Designer /DumpDBCfgList (file or server infobase).
+    if ($InfoBasePath -and $hasIbcmd -and (-not $hasV8 -or $exeLeaf -match '^ibcmd')) {
+        $strict = Get-ExtensionPropertiesStrict
+        if (-not $strict.Ok) {
+            Write-Host "Error: cannot list extensions - $($strict.Reason)" -ForegroundColor Red
+            if ($strict.Result) { Write-PlatformOutput $strict.Result.Output }
+            exit 1
+        }
+        return @($strict.Map.Keys | Sort-Object)
+    }
     $r = Invoke-Designer @('/DumpDBCfgList', '-AllExtensions')
     if ($r.ExitCode -ne 0 -or $r.DumpError) {
         Write-PlatformFailure $r "cannot list extensions"
@@ -1184,6 +1367,15 @@ function Write-Table {
 
 if ($cmd -eq 'list') {
     $names = @(Get-ExtensionNames)
+    $props = $null
+    if ($CheckApplied -and $InfoBasePath -and $hasIbcmd) {
+        $props = Get-ExtensionProperties
+        foreach ($k in $props.Keys) {
+            if (-not ($names | Where-Object { $_.Equals($k, [System.StringComparison]::OrdinalIgnoreCase) })) {
+                $names += $k
+            }
+        }
+    }
     if ($hasName) {
         $names = @($names | Where-Object { $_.Equals($Name, [System.StringComparison]::OrdinalIgnoreCase) })
         if ($names.Count -eq 0) {
@@ -1197,21 +1389,88 @@ if ($cmd -eq 'list') {
         Write-Host "  расширений нет"
         exit 0
     }
-    $props = Get-ExtensionProperties
+    if ($null -eq $props) { $props = Get-ExtensionProperties }
     $reason = Get-PropertiesUnavailableReason
+    $headers = @('Имя', 'Назначение', 'Активно', 'Безопасный режим', 'Защита', 'РИБ', 'Область')
+    if ($CheckApplied) { $headers += 'Применение' }
     $rows = @()
+    $appliedErrors = @()
     foreach ($n in $names) {
         $rec = $props[$n]
-        $rows += ,@($n,
+        $row = @($n,
             (Get-PropCell $rec 'purpose'),
             (Get-PropCell $rec 'active'),
             (Get-PropCell $rec 'safe-mode'),
             (Get-PropCell $rec 'unsafe-action-protection'),
             (Get-PropCell $rec 'used-in-distributed-infobase'),
             (Get-PropCell $rec 'scope'))
+        if ($CheckApplied) {
+            $st = Get-ExtensionAppliedState $n
+            $row += $st.Label
+            if ($st.State -eq 'error' -or $st.State -eq 'missing') {
+                $appliedErrors += "${n}: $($st.Detail)"
+            }
+        }
+        $rows += ,$row
     }
-    Write-Table @('Имя', 'Назначение', 'Активно', 'Безопасный режим', 'Защита', 'РИБ', 'Область') $rows
+    Write-Table $headers $rows
     if ($reason) { Write-Host "  свойства недоступны: $reason" }
+    if ($appliedErrors.Count -gt 0) {
+        foreach ($e in $appliedErrors) { Write-Host "Error: проверка применения — $e" -ForegroundColor Red }
+        exit 1
+    }
+    exit 0
+}
+
+if ($cmd -eq 'create') {
+    $reason = Get-PropertiesUnavailableReason
+    if ($reason) {
+        Write-Host "Error: cannot create extension - $reason" -ForegroundColor Red
+        exit 1
+    }
+    $beforeRes = Get-ExtensionPropertiesStrict
+    if (-not $beforeRes.Ok) {
+        Write-Host "Error: cannot inspect existing extensions before create - $($beforeRes.Reason)" -ForegroundColor Red
+        if ($beforeRes.Result) { Write-PlatformOutput $beforeRes.Result.Output }
+        exit 1
+    }
+    if ($beforeRes.Map.ContainsKey($Name)) {
+        Write-Host "[СОЗДАНИЕ] $baseLabel · $Name"
+        Write-Host "  расширение '$Name' уже существует — оставлено без изменений"
+        exit 0
+    }
+    if ($DryRun) {
+        Write-Host "[СОЗДАНИЕ] $baseLabel · $Name   (план)"
+        Write-Host "  будет создано: $Name"
+        if ($NamePrefix) { Write-Host "  префикс имён: $NamePrefix" }
+        if ($Purpose) { Write-Host "  назначение:    $(Format-PropValue 'purpose' $Purpose)" }
+        Write-Host "[DRY-RUN] Nothing changed."
+        exit 0
+    }
+    $opArgs = @('infobase', 'config', 'extension', 'create', "--name=$Name")
+    if ($NamePrefix) { $opArgs += "--name-prefix=$NamePrefix" }
+    if ($Purpose) { $opArgs += "--purpose=$Purpose" }
+    $r = Invoke-Ibcmd $opArgs
+    if ($r.ExitCode -ne 0) {
+        Write-Host "Error: cannot create extension '$Name' (code: $($r.ExitCode))$(Get-ExitAnnotation $r.ExitCode)" -ForegroundColor Red
+        Write-PlatformOutput $r.Output
+        exit 1
+    }
+    # Постусловие: наличие расширения перечитывается, один код выхода 0 успехом не считается.
+    $afterRes = Get-ExtensionPropertiesStrict
+    if (-not $afterRes.Ok) {
+        Write-Host "Error: ibcmd reported success, but extension list could not be verified after create - $($afterRes.Reason)" -ForegroundColor Red
+        if ($afterRes.Result) { Write-PlatformOutput $afterRes.Result.Output }
+        exit 1
+    }
+    if (-not $afterRes.Map.ContainsKey($Name)) {
+        Write-Host "Error: ibcmd reported success (exit 0), but extension '$Name' was not found in the infobase after create" -ForegroundColor Red
+        Write-PlatformOutput $r.Output
+        exit 1
+    }
+    Write-Host "[СОЗДАНИЕ] $baseLabel · $Name"
+    Write-Host "  создано: $Name"
+    Write-Host "  состояние: загружено, но не применено (выполните загрузку и db-update для применения)"
     exit 0
 }
 
@@ -1281,6 +1540,30 @@ if ($cmd -eq 'check') {
         }
     }
 
+    if ($checkList -contains 'applied') {
+        $appliedTargets = if ($target) { @($target) } else { @(Get-ExtensionNames) }
+        if ($appliedTargets.Count -eq 0) {
+            $done++
+            $rows += ,@{ Label = 'применение'; Status = 'ОК'; Note = 'расширений нет'; Lines = @() }
+        } else {
+            foreach ($t in $appliedTargets) {
+                $done++
+                $st = Get-ExtensionAppliedState $t
+                $lbl = if ($appliedTargets.Count -gt 1) { "применение ($t)" } else { 'применение' }
+                if ($st.State -eq 'applied') {
+                    $rows += ,@{ Label = $lbl; Status = 'ОК'; Note = $st.Label; Lines = @() }
+                } elseif ($st.State -eq 'unapplied') {
+                    $failed++
+                    $note = if ($st.Detail) { "$($st.Label) ($($st.Detail))" } else { $st.Label }
+                    $rows += ,@{ Label = $lbl; Status = 'ОШИБКА'; Note = $note; Lines = @() }
+                } else {
+                    $failed++
+                    $rows += ,@{ Label = $lbl; Status = 'СБОЙ'; Note = $st.Detail; Lines = @() }
+                }
+            }
+        }
+    }
+
     # Сообщения платформы печатаются построчно под своей проверкой: они называют расширение и
     # место ошибки, и при нескольких расширениях склейка в одну строку нечитаема.
     $w = 0
@@ -1305,7 +1588,13 @@ if ($cmd -eq 'set-properties') {
         Write-Host "Error: cannot set properties - $reason" -ForegroundColor Red
         exit 1
     }
-    $before = Get-ExtensionProperties
+    $beforeRes = Get-ExtensionPropertiesStrict
+    if (-not $beforeRes.Ok) {
+        Write-Host "Error: cannot read extension properties - $($beforeRes.Reason)" -ForegroundColor Red
+        if ($beforeRes.Result) { Write-PlatformOutput $beforeRes.Result.Output }
+        exit 1
+    }
+    $before = $beforeRes.Map
     if (-not $before.ContainsKey($Name)) {
         Write-Host "Error: extension '$Name' not found in the infobase" -ForegroundColor Red
         exit 1
@@ -1329,7 +1618,13 @@ if ($cmd -eq 'set-properties') {
         exit 1
     }
     # Постусловие: состояние перечитывается, а не берётся из кода возврата.
-    $after = Get-ExtensionProperties
+    $afterRes = Get-ExtensionPropertiesStrict
+    if (-not $afterRes.Ok) {
+        Write-Host "Error: cannot verify extension properties after update - $($afterRes.Reason)" -ForegroundColor Red
+        if ($afterRes.Result) { Write-PlatformOutput $afterRes.Result.Output }
+        exit 1
+    }
+    $after = $afterRes.Map
     if (-not $after.ContainsKey($Name)) {
         Write-Host "Error: extension '$Name' disappeared after the update" -ForegroundColor Red
         exit 1
@@ -1387,7 +1682,7 @@ if ($cmd -eq 'delete') {
     foreach ($t in $targets) {
         # Имя непустое по построению: пустое отбито разбором параметров, список получен от платформы.
         $r = Invoke-Designer @('/DeleteCfg', '-Extension', "`"$t`"")
-        if ($r.ExitCode -ne 0) {
+        if ($r.ExitCode -ne 0 -or $r.DumpError) {
             Write-PlatformFailure $r "cannot delete extension '$t'"
             exit 1
         }

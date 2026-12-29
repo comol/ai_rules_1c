@@ -175,8 +175,10 @@ The check runs through 1cv8 only: an `ibcmd` build takes the `1cv8.exe` next to 
 
 | Code | Description |
 |------|-------------|
-| 0 | Successful build |
-| 1 | Error (check log), findings of the source check, any unhandled script error |
+| 0 | Successful build (verified fresh non-empty output atomically published onto `-OutputFile`) |
+| 1 | Error (check log), findings of the source check, exit 0 with missing or 0-byte staged output (pre-existing file left untouched), any unhandled script error |
+
+**Staged output:** `epf-build` builds both `.epf` and `.erf` into a fresh staging file beside `-OutputFile` and replaces `-OutputFile` atomically only after exit 0 (plus `/DumpResult` 0 on `1cv8`) and a verified non-empty file. Exit 0 without a new file or with a 0-byte file never accepts a pre-existing artifact, any failure preserves the last known-good file, and rebuilding identical content succeeds.
 
 ### Reference Types
 

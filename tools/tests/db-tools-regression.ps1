@@ -96,7 +96,14 @@ public static class FakePlatform {
     // FAKE1C_CREATE_IB   - "1" => CREATEINFOBASE creates 1Cv8.1CD at File="..."
     // FAKE1C_DUMP_SAMPLE - file name created inside /DumpConfigToFiles target directory
     // FAKE1C_DUMP_DIR    - directory tree copied into /DumpConfigToFiles (or ibcmd export) target directory
-    // FAKE1C_CREATE_OUT  - "1" => create non-empty files for /DumpCfg, /DumpIB, /LoadExternal...
+    // FAKE1C_CREATE_OUT  - "1" => create non-empty files for /DumpCfg, /DumpIB, /LoadExternal..., ibcmd save/dump/import --out
+    // FAKE1C_CREATE_EMPTY_OUT - "1" => create 0-byte output file
+    // FAKE1C_OUT_CONTENT - custom payload for created output files
+    // FAKE1C_DB_CONTENT  - payload or mode ("absent"|"empty"|"missing"|"error") for /DumpDBCfg and ibcmd save --db
+    // FAKE1C_DB_RESULT   - /DumpResult text for /DumpDBCfg
+    // FAKE1C_EXT_STATE   - file storing created extensions (name|prefix|purpose) for ibcmd extension list/create
+    // FAKE1C_CREATE_NOOP - "1" => ibcmd extension create returns 0 without updating FAKE1C_EXT_STATE
+    // FAKE1C_LIST_EXIT   - exit code for ibcmd extension list
     static void CopyTree(string src, string dst) {
         Directory.CreateDirectory(dst);
         string srcRoot = Path.GetFullPath(src).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -106,6 +113,11 @@ public static class FakePlatform {
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             File.Copy(f, target, true);
         }
+    }
+    static void WriteOutputTarget(string target, string payload, bool empty) {
+        string dir = Path.GetDirectoryName(target);
+        if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(target, empty ? "" : payload, new UTF8Encoding(false));
     }
     public static int Main(string[] args) {
         string log = Environment.GetEnvironmentVariable("FAKE1C_LOG");
@@ -130,18 +142,80 @@ public static class FakePlatform {
             result = Environment.GetEnvironmentVariable("FAKE1C_UPDATE_RESULT") ?? result;
         if (Array.IndexOf(args, "/CheckCanApplyConfigurationExtensions") >= 0)
             result = Environment.GetEnvironmentVariable("FAKE1C_CHECK_RESULT") ?? result;
-        if (Array.IndexOf(args, "extension") >= 0 && Array.IndexOf(args, "list") >= 0)
-            Console.Write(Environment.GetEnvironmentVariable("FAKE1C_EXTENSIONS") ?? "");
+        bool isDumpDbCfg = Array.IndexOf(args, "/DumpDBCfg") >= 0;
+        if (isDumpDbCfg)
+            result = Environment.GetEnvironmentVariable("FAKE1C_DB_RESULT") ?? result;
+
+        string extStateFile = Environment.GetEnvironmentVariable("FAKE1C_EXT_STATE");
+        if (Array.IndexOf(args, "extension") >= 0 && Array.IndexOf(args, "list") >= 0) {
+            string listExit = Environment.GetEnvironmentVariable("FAKE1C_LIST_EXIT");
+            if (!String.IsNullOrEmpty(listExit) && listExit != "0") {
+                Console.Error.WriteLine("database is locked");
+                return Int32.Parse(listExit);
+            }
+            if (!String.IsNullOrEmpty(extStateFile) && File.Exists(extStateFile)) {
+                foreach (string line in File.ReadAllLines(extStateFile, Encoding.UTF8)) {
+                    if (String.IsNullOrWhiteSpace(line)) continue;
+                    string[] parts = line.Split('|');
+                    Console.WriteLine("name : " + parts[0]);
+                    if (parts.Length > 2 && !String.IsNullOrEmpty(parts[2])) Console.WriteLine("purpose : " + parts[2]);
+                    Console.WriteLine("active : yes");
+                    Console.WriteLine("safe-mode : yes");
+                    Console.WriteLine("unsafe-action-protection : yes");
+                    Console.WriteLine("used-in-distributed-infobase : no");
+                    Console.WriteLine("scope : infobase");
+                    Console.WriteLine("");
+                }
+            } else {
+                Console.Write(Environment.GetEnvironmentVariable("FAKE1C_EXTENSIONS") ?? "");
+            }
+            return 0;
+        }
+        if (Array.IndexOf(args, "extension") >= 0 && Array.IndexOf(args, "create") >= 0) {
+            string codeCreate = Environment.GetEnvironmentVariable("FAKE1C_EXIT");
+            if (!String.IsNullOrEmpty(codeCreate) && codeCreate != "0") {
+                Console.Error.WriteLine("create failed");
+                return Int32.Parse(codeCreate);
+            }
+            if (Environment.GetEnvironmentVariable("FAKE1C_CREATE_NOOP") != "1" && !String.IsNullOrEmpty(extStateFile)) {
+                string extName = "", extPrefix = "", extPurpose = "customization";
+                foreach (string a in args) {
+                    if (a.StartsWith("--name=")) extName = a.Substring(7);
+                    else if (a.StartsWith("--name-prefix=")) extPrefix = a.Substring(14);
+                    else if (a.StartsWith("--purpose=")) extPurpose = a.Substring(10);
+                }
+                if (!String.IsNullOrEmpty(extName))
+                    File.AppendAllText(extStateFile, extName + "|" + extPrefix + "|" + extPurpose + "\n", new UTF8Encoding(false));
+            }
+            return 0;
+        }
+
         string dumpSample = Environment.GetEnvironmentVariable("FAKE1C_DUMP_SAMPLE");
         string dumpDir = Environment.GetEnvironmentVariable("FAKE1C_DUMP_DIR");
         bool createOut = Environment.GetEnvironmentVariable("FAKE1C_CREATE_OUT") == "1";
+        bool createEmpty = Environment.GetEnvironmentVariable("FAKE1C_CREATE_EMPTY_OUT") == "1";
+        string customContent = Environment.GetEnvironmentVariable("FAKE1C_OUT_CONTENT");
+        string dbContent = Environment.GetEnvironmentVariable("FAKE1C_DB_CONTENT");
+        int forcedDbExit = -1;
+        string forcedDbOutText = null;
+        if (isDumpDbCfg && !String.IsNullOrEmpty(dbContent)) {
+            if (dbContent == "absent") {
+                forcedDbExit = 1;
+                forcedDbOutText = "Database configuration for extension does not exist";
+                result = "1";
+            } else if (dbContent == "error") {
+                forcedDbExit = 1;
+                forcedDbOutText = "database is locked";
+                result = "1";
+            }
+        }
         for (int i = 0; i + 1 < args.Length; i++) {
             if (!String.IsNullOrEmpty(argvLog) && String.Equals(args[i], "-listFile", StringComparison.OrdinalIgnoreCase))
                 File.Copy(args[i + 1], argvLog + ".list", true);
             if (String.Equals(args[i], "/DumpResult", StringComparison.OrdinalIgnoreCase) && result != "none")
                 File.WriteAllText(args[i + 1], String.IsNullOrEmpty(result) ? "0" : result);
             if (String.Equals(args[i], "/Out", StringComparison.OrdinalIgnoreCase)) {
-                string text = (!String.IsNullOrEmpty(outSrc) && File.Exists(outSrc)) ? File.ReadAllText(outSrc, Encoding.UTF8) : "";
+                string text = forcedDbOutText != null ? forcedDbOutText : ((!String.IsNullOrEmpty(outSrc) && File.Exists(outSrc)) ? File.ReadAllText(outSrc, Encoding.UTF8) : "");
                 File.WriteAllText(args[i + 1], text, new UTF8Encoding(true));
             }
             if (String.Equals(args[i], "/DumpConfigToFiles", StringComparison.OrdinalIgnoreCase)) {
@@ -152,21 +226,66 @@ public static class FakePlatform {
                     File.WriteAllText(Path.Combine(args[i + 1], dumpSample), "<dump/>", new UTF8Encoding(true));
                 }
             }
-            if (createOut && (
+            if ((createOut || createEmpty) && (
                 String.Equals(args[i], "/DumpCfg", StringComparison.OrdinalIgnoreCase) ||
                 String.Equals(args[i], "/DumpIB", StringComparison.OrdinalIgnoreCase))) {
-                string dir = Path.GetDirectoryName(args[i + 1]);
-                if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(args[i + 1], "fake binary", new UTF8Encoding(false));
+                WriteOutputTarget(args[i + 1], String.IsNullOrEmpty(customContent) ? "fake binary" : customContent, createEmpty);
             }
-            if (createOut && String.Equals(args[i], "/LoadExternalDataProcessorOrReportFromFiles", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length) {
-                string dir = Path.GetDirectoryName(args[i + 2]);
-                if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(args[i + 2], "fake epf", new UTF8Encoding(false));
+            if (String.Equals(args[i], "/DumpDBCfg", StringComparison.OrdinalIgnoreCase)) {
+                if (dbContent == "empty") {
+                    WriteOutputTarget(args[i + 1], "", true);
+                } else if (dbContent == "missing" || dbContent == "absent" || dbContent == "error") {
+                    // no file written
+                } else if (!String.IsNullOrEmpty(dbContent)) {
+                    WriteOutputTarget(args[i + 1], dbContent, false);
+                } else if (createOut || createEmpty) {
+                    WriteOutputTarget(args[i + 1], String.IsNullOrEmpty(customContent) ? "fake binary" : customContent, createEmpty);
+                }
+            }
+            if ((createOut || createEmpty) && String.Equals(args[i], "/LoadExternalDataProcessorOrReportFromFiles", StringComparison.OrdinalIgnoreCase) && i + 2 < args.Length) {
+                WriteOutputTarget(args[i + 2], String.IsNullOrEmpty(customContent) ? "fake epf" : customContent, createEmpty);
             }
             if (createOut && String.Equals(args[i], "/DumpExternalDataProcessorOrReportToFiles", StringComparison.OrdinalIgnoreCase)) {
                 Directory.CreateDirectory(args[i + 1]);
                 File.WriteAllText(Path.Combine(args[i + 1], "Proc.xml"), "<x/>", new UTF8Encoding(true));
+            }
+        }
+        // ibcmd binary outputs: infobase config save [--db], infobase dump, infobase config import --out=...
+        if (args.Length >= 3 && String.Equals(args[0], "infobase", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[1], "config", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[2], "save", StringComparison.OrdinalIgnoreCase)) {
+            bool hasDb = Array.IndexOf(args, "--db") >= 0;
+            string target = null;
+            for (int j = 3; j < args.Length; j++) {
+                if (!args[j].StartsWith("-")) { target = args[j]; break; }
+            }
+            if (hasDb && !String.IsNullOrEmpty(dbContent)) {
+                if (dbContent == "absent") { Console.Error.WriteLine("Database configuration for extension does not exist"); return 1; }
+                if (dbContent == "error") { Console.Error.WriteLine("database is locked"); return 1; }
+                if (dbContent == "missing") { return 0; }
+                if (dbContent == "empty" && target != null) { WriteOutputTarget(target, "", true); return 0; }
+                if (target != null) { WriteOutputTarget(target, dbContent, false); }
+            } else if ((createOut || createEmpty) && target != null) {
+                WriteOutputTarget(target, String.IsNullOrEmpty(customContent) ? "fake binary" : customContent, createEmpty);
+            }
+        }
+        if (args.Length >= 2 && String.Equals(args[0], "infobase", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[1], "dump", StringComparison.OrdinalIgnoreCase) && (createOut || createEmpty)) {
+            for (int j = 2; j < args.Length; j++) {
+                if (!args[j].StartsWith("-")) {
+                    WriteOutputTarget(args[j], String.IsNullOrEmpty(customContent) ? "fake dt" : customContent, createEmpty);
+                    break;
+                }
+            }
+        }
+        if (args.Length >= 3 && String.Equals(args[0], "infobase", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[1], "config", StringComparison.OrdinalIgnoreCase)
+            && String.Equals(args[2], "import", StringComparison.OrdinalIgnoreCase) && (createOut || createEmpty)) {
+            foreach (string a in args) {
+                if (a.StartsWith("--out=", StringComparison.OrdinalIgnoreCase)) {
+                    WriteOutputTarget(a.Substring(6), String.IsNullOrEmpty(customContent) ? "fake epf" : customContent, createEmpty);
+                    break;
+                }
             }
         }
         if ((!String.IsNullOrEmpty(dumpSample) || (!String.IsNullOrEmpty(dumpDir) && Directory.Exists(dumpDir))) && args.Length >= 4
@@ -185,6 +304,7 @@ public static class FakePlatform {
                 }
             }
         }
+        if (forcedDbExit >= 0) return forcedDbExit;
         string code = Environment.GetEnvironmentVariable("FAKE1C_EXIT");
         return String.IsNullOrEmpty(code) ? 0 : Int32.Parse(code);
     }
@@ -219,7 +339,7 @@ function Invoke-Tool([string]$Script, [string[]]$ToolArgs, [string]$WorkDir, [ha
     $log = Join-Path $WorkDir ('fake-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.log')
     $argvLog = $log + '.argv'
     $saved = @{}
-    $vars = @{ FAKE1C_EXTENSIONS = ''; FAKE1C_CHECK_RESULT = ''; FAKE1C_UPDATE_RESULT = ''; FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = '' }
+    $vars = @{ FAKE1C_EXTENSIONS = ''; FAKE1C_CHECK_RESULT = ''; FAKE1C_UPDATE_RESULT = ''; FAKE1C_LOG = $log; FAKE1C_ARGV = $argvLog; FAKE1C_RESULT = ''; FAKE1C_OUT = ''; FAKE1C_EXIT = ''; FAKE1C_CREATE_IB = ''; FAKE1C_DUMP_SAMPLE = ''; FAKE1C_DUMP_DIR = ''; FAKE1C_CREATE_OUT = ''; FAKE1C_CREATE_EMPTY_OUT = ''; FAKE1C_OUT_CONTENT = ''; FAKE1C_DB_CONTENT = ''; FAKE1C_DB_RESULT = ''; FAKE1C_EXT_STATE = ''; FAKE1C_CREATE_NOOP = ''; FAKE1C_LIST_EXIT = '' }
     foreach ($k in $Fake.Keys) { $vars[$k] = $Fake[$k] }
     try {
         foreach ($k in $vars.Keys) {
@@ -916,7 +1036,184 @@ Register-Case 'epf-build: stub launch via -EncodedCommand preserves quotes in ex
     Assert-True ($run.Launches.Count -ge 2) "expected stub create + build launches, got $($run.Launches.Count)"
     Assert-True ($run.Launches[0] -match 'CREATEINFOBASE File="') "stub create launch missing: $($run.Launches[0])"
     Assert-True ($run.Launches[-1].Contains('/L"ru"')) "quotes in -AdditionalV8Arguments lost across stub launch: $($run.Launches[-1])"
-    Assert-True ($run.Launches[-1].Contains("/LoadExternalDataProcessorOrReportFromFiles `"$srcXml`" `"$outEpf`"")) "bracketed paths lost in epf-build: $($run.Launches[-1])"
+    Assert-True ($run.Launches[-1].Contains("/LoadExternalDataProcessorOrReportFromFiles `"$srcXml`" `"")) "bracketed source path lost in epf-build: $($run.Launches[-1])"
+    Assert-True ($run.Launches[-1].Contains('Result [1].epf"')) "staged output leaf lost in epf-build: $($run.Launches[-1])"
+    Assert-True ((Test-Path -LiteralPath $outEpf -PathType Leaf) -and ((Get-Item -LiteralPath $outEpf).Length -gt 0)) "published bracketed EPF missing: $outEpf"
+}
+
+Register-Case 'staged output: CF, CFE, EPF, ERF reject exit-0 missing, empty, stale; rebuild identical content; preserve last good on failure' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $procXml = Join-Path $proj 'src\Proc.xml'
+    $repXml = Join-Path $proj 'src\Rep.xml'
+    Write-Utf8 $procXml '<ExternalDataProcessor/>'
+    Write-Utf8 $repXml '<ExternalReport/>'
+
+    $targets = @(
+        @{ Kind = 'CF';  Script = $DumpCf;   Ext = 'cf';  ExtraArgs = @() },
+        @{ Kind = 'CFE'; Script = $DumpCf;   Ext = 'cfe'; ExtraArgs = @('-Extension', 'MyExt') },
+        @{ Kind = 'EPF'; Script = $EpfBuild; Ext = 'epf'; ExtraArgs = @('-SourceFile', $procXml, '-Checks', 'off') },
+        @{ Kind = 'ERF'; Script = $EpfBuild; Ext = 'erf'; ExtraArgs = @('-SourceFile', $repXml, '-Checks', 'off') }
+    )
+    foreach ($engine in @('1cv8', 'ibcmd')) {
+        $v8Arg = if ($engine -eq 'ibcmd') { @('-V8Path', $ibcmd) } else { @() }
+        foreach ($t in $targets) {
+            $tag = "$($t.Kind)/$engine"
+            $outDir = Join-Path $proj "out_$($t.Kind)_$engine"
+            [void][IO.Directory]::CreateDirectory($outDir)
+            $outFile = Join-Path $outDir "artifact.$($t.Ext)"
+            $baseArgs = $v8Arg + @('-InfoBasePath', 'ib', '-OutputFile', $outFile) + $t.ExtraArgs
+
+            # 1) Exit 0 with no file when no previous file exists -> exit 1, no output file
+            $rMiss = Invoke-Tool $t.Script $baseArgs $proj @{}
+            Assert-Equal 1 $rMiss.ExitCode "$tag exit-0 missing must fail ($($rMiss.StdOut))"
+            Assert-True (-not (Test-Path -LiteralPath $outFile)) "$tag missing case created output"
+
+            # 2) Valid initial build -> exit 0, published with v1 content, no stage dirs left
+            $rV1 = Invoke-Tool $t.Script $baseArgs $proj @{ FAKE1C_CREATE_OUT = '1'; FAKE1C_OUT_CONTENT = "VALID_V1_$tag" }
+            Assert-Equal 0 $rV1.ExitCode "$tag initial valid build failed ($($rV1.StdOut))"
+            Assert-Equal "VALID_V1_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag v1 payload"
+            Assert-Equal 0 @(Get-ChildItem -LiteralPath $outDir -Directory -Filter '_s_*').Count "$tag stage dir leaked after v1"
+
+            # 3) Exit 0 without producing a new file while v1 exists -> exit 1, v1 preserved intact (stale rejected)
+            $rStale = Invoke-Tool $t.Script $baseArgs $proj @{}
+            Assert-Equal 1 $rStale.ExitCode "$tag exit-0 stale must fail ($($rStale.StdOut))"
+            Assert-True ($rStale.StdOut -match 'pre-existing file left untouched') "$tag stale message missing: $($rStale.StdOut)"
+            Assert-Equal "VALID_V1_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag stale run altered last good"
+
+            # 4) Exit 0 producing a 0-byte empty file while v1 exists -> exit 1, v1 preserved intact
+            $rEmpty = Invoke-Tool $t.Script $baseArgs $proj @{ FAKE1C_CREATE_EMPTY_OUT = '1' }
+            Assert-Equal 1 $rEmpty.ExitCode "$tag exit-0 empty must fail ($($rEmpty.StdOut))"
+            Assert-True ($rEmpty.StdOut -match 'empty \(0-byte\)') "$tag empty message missing: $($rEmpty.StdOut)"
+            Assert-Equal "VALID_V1_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag empty run altered last good"
+
+            # 5) Failure (exit 1) after writing partial corrupt bytes -> exit 1, v1 preserved intact
+            $rFail = Invoke-Tool $t.Script $baseArgs $proj @{ FAKE1C_CREATE_OUT = '1'; FAKE1C_OUT_CONTENT = 'CORRUPT_PARTIAL'; FAKE1C_EXIT = '1'; FAKE1C_RESULT = '1' }
+            Assert-Equal 1 $rFail.ExitCode "$tag non-zero failure must fail"
+            Assert-Equal "VALID_V1_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag failed build corrupted last good"
+
+            # 6) Repeated build of identical content -> exit 0, valid file kept, no stage dir left
+            $rSame = Invoke-Tool $t.Script $baseArgs $proj @{ FAKE1C_CREATE_OUT = '1'; FAKE1C_OUT_CONTENT = "VALID_V1_$tag" }
+            Assert-Equal 0 $rSame.ExitCode "$tag identical-content rebuild failed ($($rSame.StdOut))"
+            Assert-Equal "VALID_V1_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag identical rebuild payload"
+            Assert-Equal 0 @(Get-ChildItem -LiteralPath $outDir -Directory -Filter '_s_*').Count "$tag stage dir leaked after identical rebuild"
+
+            # 7) Valid build of updated v2 content -> exit 0, v2 published
+            $rV2 = Invoke-Tool $t.Script $baseArgs $proj @{ FAKE1C_CREATE_OUT = '1'; FAKE1C_OUT_CONTENT = "VALID_V2_$tag" }
+            Assert-Equal 0 $rV2.ExitCode "$tag v2 build failed ($($rV2.StdOut))"
+            Assert-Equal "VALID_V2_$tag" ([IO.File]::ReadAllText($outFile, [Text.Encoding]::UTF8)) "$tag v2 payload"
+        }
+    }
+}
+
+Register-Case 'db-cfe-admin: create via ibcmd creates missing extension, leaves existing untouched, refuses exit-0 no-op' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $state = Join-Path $Work 'ext-state.txt'
+    Write-Utf8 $state ''
+
+    # 1) DryRun shows plan and does not invoke create
+    $rDry = Invoke-Tool $CfeAdmin @('-Command', 'create', '-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-Name', 'ExtNew', '-NamePrefix', 'ExtNew_', '-Purpose', 'customization', '-DryRun') $proj @{ FAKE1C_EXT_STATE = $state }
+    Assert-Equal 0 $rDry.ExitCode "create dry-run exit ($($rDry.StdOut))"
+    Assert-True ($rDry.StdOut -match 'DRY-RUN') "dry-run marker missing: $($rDry.StdOut)"
+    Assert-True (-not ($rDry.Launches -match 'extension create')) "dry-run launched create: $($rDry.Launches -join '; ')"
+
+    # 2) Missing extension -> creates via ibcmd extension create and confirms via post-check list
+    $rCreate = Invoke-Tool $CfeAdmin @('-Command', 'create', '-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-Name', 'ExtNew', '-NamePrefix', 'ExtNew_', '-Purpose', 'customization') $proj @{ FAKE1C_EXT_STATE = $state }
+    Assert-Equal 0 $rCreate.ExitCode "create missing failed ($($rCreate.StdOut) $($rCreate.StdErr))"
+    Assert-Equal 3 $rCreate.Launches.Count 'expected pre-list + create + post-list launches'
+    Assert-True ($rCreate.Launches[1] -match 'infobase config extension create --name=ExtNew --name-prefix=ExtNew_ --purpose=customization') "create args: $($rCreate.Launches[1])"
+    Assert-True ($rCreate.StdOut.Contains((U '\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e, \u043d\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u043e'))) "unapplied note missing after create: $($rCreate.StdOut)"
+
+    # 3) Repeated call -> detects existing, prints "already exists" (RU), does NOT invoke create
+    $stateBefore = [IO.File]::ReadAllText($state, [Text.Encoding]::UTF8)
+    $rDup = Invoke-Tool $CfeAdmin @('-Command', 'create', '-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-Name', 'ExtNew') $proj @{ FAKE1C_EXT_STATE = $state }
+    Assert-Equal 0 $rDup.ExitCode "repeated create exit ($($rDup.StdOut))"
+    Assert-Equal 1 $rDup.Launches.Count 'repeated create must stop after pre-check list'
+    Assert-True ($rDup.StdOut.Contains((U '\u0443\u0436\u0435 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u0435\u0442'))) "already-exists text missing: $($rDup.StdOut)"
+    Assert-Equal $stateBefore ([IO.File]::ReadAllText($state, [Text.Encoding]::UTF8)) 'existing extension modified'
+
+    # 4) Exit 0 without actually creating extension -> post-check fails with exit 1
+    $rNoop = Invoke-Tool $CfeAdmin @('-Command', 'create', '-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-Name', 'GhostExt') $proj @{ FAKE1C_EXT_STATE = $state; FAKE1C_CREATE_NOOP = '1' }
+    Assert-Equal 1 $rNoop.ExitCode "exit-0 no-op create must fail ($($rNoop.StdOut))"
+    Assert-True ($rNoop.StdOut -match 'not found in the infobase after create') "post-check error missing: $($rNoop.StdOut)"
+
+    # 5) Failed pre-check list -> fails before calling create (never mistakes failed list for absent)
+    $rListFail = Invoke-Tool $CfeAdmin @('-Command', 'create', '-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-Name', 'ExtNew') $proj @{ FAKE1C_EXT_STATE = $state; FAKE1C_LIST_EXIT = '1' }
+    Assert-Equal 1 $rListFail.ExitCode 'failed pre-check list must fail'
+    Assert-Equal 1 $rListFail.Launches.Count 'failed pre-check must not call create'
+}
+
+Register-Case 'db-cfe-admin: applied status distinguishes loaded-not-applied from applied on unchanged sources (ibcmd and 1cv8)' {
+    param($Work)
+    $proj = New-Project $Work @()
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+    $state = Join-Path $Work 'ext-state.txt'
+    Write-Utf8 $state "ExtA|ExtA_|customization`n"
+    $listOut = Join-Path $Work 'ext-list.txt'
+    Write-Utf8 $listOut "ExtA`r`n"
+    $lblUnapplied = U '\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e, \u043d\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u043e'
+    $lblApplied   = U '\u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u043e'
+
+    # Test both engines: ibcmd (file IB with ibcmd) and 1cv8-only (without ibcmd beside 1cv8.exe)
+    $v8OnlyDir = Join-Path $Work 'v8only\bin'
+    [void][IO.Directory]::CreateDirectory($v8OnlyDir)
+    $v8OnlyExe = Join-Path $v8OnlyDir '1cv8.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $v8OnlyExe -Force
+
+    foreach ($mode in @(
+        @{ Name = 'ibcmd'; V8 = $ibcmd; BaseFake = @{ FAKE1C_EXT_STATE = $state } },
+        @{ Name = '1cv8';  V8 = $v8OnlyExe; BaseFake = @{ FAKE1C_OUT = $listOut } }
+    )) {
+        $srcFile = Join-Path $proj 'src\Catalogs\Item.xml'
+        $srcBefore = [IO.File]::ReadAllText($srcFile, [Text.Encoding]::UTF8)
+
+        # 1) Never applied (DB config absent) -> unapplied (check exits 1, list shows unapplied)
+        $f1 = $mode.BaseFake.Clone(); $f1.FAKE1C_CREATE_OUT = '1'; $f1.FAKE1C_OUT_CONTENT = 'EXT_V1'; $f1.FAKE1C_DB_CONTENT = 'absent'
+        $rNew = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f1
+        Assert-Equal 1 $rNew.ExitCode "$($mode.Name) never-applied check must exit 1 ($($rNew.StdOut))"
+        Assert-True ($rNew.StdOut.Contains($lblUnapplied)) "$($mode.Name) never-applied label missing: $($rNew.StdOut)"
+
+        # 2) Loaded v2, applied still v1 (unchanged sources!) -> loaded, not applied (check exits 1, list shows unapplied)
+        $f2 = $mode.BaseFake.Clone(); $f2.FAKE1C_CREATE_OUT = '1'; $f2.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f2.FAKE1C_DB_CONTENT = 'EXT_V1'
+        $rDiff = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f2
+        Assert-Equal 1 $rDiff.ExitCode "$($mode.Name) loaded-not-applied check must exit 1 ($($rDiff.StdOut))"
+        Assert-True ($rDiff.StdOut.Contains($lblUnapplied)) "$($mode.Name) loaded-not-applied label missing: $($rDiff.StdOut)"
+
+        $rListUn = Invoke-Tool $CfeAdmin @('-Command', 'list', '-CheckApplied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f2
+        Assert-Equal 0 $rListUn.ExitCode "$($mode.Name) list -CheckApplied unapplied exit ($($rListUn.StdOut))"
+        Assert-True ($rListUn.StdOut.Contains($lblUnapplied)) "$($mode.Name) list -CheckApplied unapplied label missing: $($rListUn.StdOut)"
+
+        # 3) Same v2 applied -> applied (check exits 0, list shows applied)
+        $f3 = $mode.BaseFake.Clone(); $f3.FAKE1C_CREATE_OUT = '1'; $f3.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f3.FAKE1C_DB_CONTENT = 'EXT_V2'
+        $rApp = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f3
+        Assert-Equal 0 $rApp.ExitCode "$($mode.Name) applied check must exit 0 ($($rApp.StdOut))"
+        Assert-True ($rApp.StdOut.Contains($lblApplied) -and -not $rApp.StdOut.Contains($lblUnapplied)) "$($mode.Name) applied label mismatch: $($rApp.StdOut)"
+
+        $rListApp = Invoke-Tool $CfeAdmin @('-Command', 'list', '-CheckApplied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f3
+        Assert-Equal 0 $rListApp.ExitCode "$($mode.Name) list -CheckApplied applied exit ($($rListApp.StdOut))"
+        Assert-True ($rListApp.StdOut.Contains($lblApplied) -and -not $rListApp.StdOut.Contains($lblUnapplied)) "$($mode.Name) list -CheckApplied applied label mismatch: $($rListApp.StdOut)"
+
+        # 4) Exit 0 without producing DB dump file -> fails with exit 1 (never declares applied on exit 0 alone)
+        $f4 = $mode.BaseFake.Clone(); $f4.FAKE1C_CREATE_OUT = '1'; $f4.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f4.FAKE1C_DB_CONTENT = 'missing'
+        $rFalse = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f4
+        Assert-Equal 1 $rFalse.ExitCode "$($mode.Name) exit-0 missing DB dump must fail ($($rFalse.StdOut))"
+        Assert-True (-not $rFalse.StdOut.Contains($lblApplied)) "$($mode.Name) must not declare applied on missing DB dump: $($rFalse.StdOut)"
+
+        # 5) Hard error (locked DB) -> fails as error, never misclassified as applied or unapplied
+        $f5 = $mode.BaseFake.Clone(); $f5.FAKE1C_CREATE_OUT = '1'; $f5.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f5.FAKE1C_DB_CONTENT = 'error'
+        $rErr = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f5
+        Assert-Equal 1 $rErr.ExitCode "$($mode.Name) locked DB must fail ($($rErr.StdOut))"
+        Assert-True (-not $rErr.StdOut.Contains($lblUnapplied) -and -not $rErr.StdOut.Contains($lblApplied)) "$($mode.Name) hard error misclassified: $($rErr.StdOut)"
+
+        # Sources untouched throughout
+        Assert-Equal $srcBefore ([IO.File]::ReadAllText($srcFile, [Text.Encoding]::UTF8)) "$($mode.Name) sources modified"
+    }
 }
 
 Register-Case 'db-load-dt: -UnlockCode doubles embedded quotes and is redacted in output' {

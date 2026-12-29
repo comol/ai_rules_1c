@@ -127,6 +127,24 @@
       "localVariants": []
     },
     {
+      "function": "New-StagedOutput",
+      "authority": "1c-db-ops/scripts/db-dump-cf.ps1",
+      "note": "local delta (COM-19031): stage binary output beside -OutputFile so stale files cannot pass exit 0 and survive failure",
+      "localVariants": []
+    },
+    {
+      "function": "Get-StagedOutputError",
+      "authority": "1c-db-ops/scripts/db-dump-cf.ps1",
+      "note": "local delta (COM-19031): reject missing or 0-byte staged output on exit 0 without accepting pre-existing files",
+      "localVariants": []
+    },
+    {
+      "function": "Publish-StagedOutput",
+      "authority": "1c-db-ops/scripts/db-dump-cf.ps1",
+      "note": "local delta (COM-19031): atomically publish verified staged binary output onto -OutputFile with lock retry/diagnostics",
+      "localVariants": []
+    },
+    {
       "function": "Get-ExitAnnotation",
       "note": "db-* / epf-* launch checks; local delta: the batch verdict (/DumpResult) lives next to them",
       "localVariants": []
