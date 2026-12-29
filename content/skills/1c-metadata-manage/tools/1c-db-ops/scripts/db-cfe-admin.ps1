@@ -1222,7 +1222,11 @@ function Get-ExtensionAppliedState {
     try {
         $editFile = Join-Path $cmpDir "edit.cfe"
         $dbFile = Join-Path $cmpDir "db.cfe"
-        $absentPattern = '(?i)(не найден|отсутств|не создан|не применен|not found|does not exist|no\s+database|not applied|пуст)'
+        # Platform (1cv8/ibcmd) returns ConfigCAS/0{40} when an extension has never been applied
+        # to the database configuration (language-independent). Explicit DB-config-absent phrases
+        # stay narrow so unrelated "not found"/"empty"/"missing" errors are never misclassified.
+        $configCasNullPattern = '(?i)ConfigCAS[/\\]0{40}'
+        $absentPattern = '(?i)(конфигураци\S*\s+базы\s+данных[^\r\n]*(?:отсутств|не\s+создан|не\s+найден|не\s+обнаружен|не\s+существ|не\s+применен)|(?:отсутств|не\s+создан|не\s+найден|не\s+обнаружен|не\s+применен)\S*[^\r\n]*конфигураци\S*\s+базы\s+данных|database\s+configuration[^\r\n]*(?:not\s+found|does\s+not\s+exist|absent|missing|not\s+created|not\s+applied)|(?:no|missing|absent)\s+database\s+configuration)'
         $hardErrPattern = '(?i)(unknown|unrecognized|неизвестн\S*\s+параметр|заблокирован|блокировк|locked|denied|аутентифик|парол|usage|invalid)'
 
         if ($InfoBasePath -and $hasIbcmd) {
@@ -1251,13 +1255,18 @@ function Get-ExtensionAppliedState {
                 return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'загруженная версия отличается от конфигурации базы данных' }
             }
             $dbText = [string]$rDb.Output
+            if ($dbText -match $configCasNullPattern) {
+                return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
+            }
             if ($dbText -match $hardErrPattern) {
                 return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "ошибка чтения конфигурации БД (код $($rDb.ExitCode)): $($dbText.Trim())" }
             }
             if ($dbText -match $absentPattern) {
                 return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
             }
-            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения (код $($rDb.ExitCode))" }
+            $dbFirst = @($dbText -split "`r?`n" | Where-Object { $_.Trim() -ne '' } | Select-Object -First 1)
+            $dbSnippet = if ($dbFirst.Count -gt 0) { ": $($dbFirst[0].Trim())" } else { '' }
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения (код $($rDb.ExitCode))$dbSnippet" }
         }
 
         if (-not $hasV8) {
@@ -1286,7 +1295,13 @@ function Get-ExtensionAppliedState {
             return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'загруженная версия отличается от конфигурации базы данных' }
         }
         $dbCombined = "$($rDb.Log)`n$($rDb.Output)"
-        if (($rDb.DumpError -and $rDb.DumpError -match 'wrote no result') -or ($dbCombined -match $hardErrPattern)) {
+        if ($rDb.DumpError -and $rDb.DumpError -match 'wrote no result') {
+            return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "ошибка чтения конфигурации БД ($($rDb.DumpError))" }
+        }
+        if ($dbCombined -match $configCasNullPattern) {
+            return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
+        }
+        if ($dbCombined -match $hardErrPattern) {
             $why = if ($rDb.DumpError) { $rDb.DumpError } else { "код $($rDb.ExitCode)" }
             return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "ошибка чтения конфигурации БД ($why)" }
         }
@@ -1294,7 +1309,9 @@ function Get-ExtensionAppliedState {
             return [pscustomobject]@{ State = 'unapplied'; Label = 'загружено, но не применено'; Detail = 'расширение ещё не применено к конфигурации базы данных' }
         }
         $why = if ($rDb.DumpError) { $rDb.DumpError } else { "код $($rDb.ExitCode)" }
-        return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения ($why)" }
+        $dbFirst = @($dbCombined -split "`r?`n" | Where-Object { $_.Trim() -ne '' } | Select-Object -First 1)
+        $dbSnippet = if ($dbFirst.Count -gt 0) { ": $($dbFirst[0].Trim())" } else { '' }
+        return [pscustomobject]@{ State = 'error'; Label = 'ошибка проверки'; Detail = "не удалось прочитать конфигурацию БД расширения ($why)$dbSnippet" }
     } finally {
         if ($cmpDir -and (Test-Path -LiteralPath $cmpDir)) { Remove-Item -LiteralPath $cmpDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -1470,7 +1487,7 @@ if ($cmd -eq 'create') {
     }
     Write-Host "[СОЗДАНИЕ] $baseLabel · $Name"
     Write-Host "  создано: $Name"
-    Write-Host "  состояние: загружено, но не применено (выполните загрузку и db-update для применения)"
+    Write-Host "  применение не проверялось (для проверки используйте -Command check -Checks applied; для применения загрузите исходники и выполните db-update)"
     exit 0
 }
 

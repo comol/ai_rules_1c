@@ -765,9 +765,10 @@ function New-StagedOutput {
     $stageDir = Join-Path $dir ("_s_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
     [void][System.IO.Directory]::CreateDirectory($stageDir)
     return [pscustomobject]@{
-        StageDir    = $stageDir
-        StagedFile  = (Join-Path $stageDir $leaf)
-        HadExisting = (Test-Path -LiteralPath $TargetFile -PathType Leaf)
+        StageDir     = $stageDir
+        StagedFile   = (Join-Path $stageDir $leaf)
+        HadExisting  = (Test-Path -LiteralPath $TargetFile -PathType Leaf)
+        KeepStageDir = $false
     }
 }
 
@@ -791,20 +792,28 @@ function Get-StagedOutputError {
 function Publish-StagedOutput {
     # Atomically publish a verified non-empty staged file onto $TargetFile (same volume).
     # File.Replace keeps the previous file intact if the target is locked or replace fails.
-    param([string]$StagedFile, [string]$TargetFile)
+    # If File.Replace moved the previous file to _prev.bak before failing (e.g. Win32 1177),
+    # restore _prev.bak to $TargetFile; if restore also fails, preserve the staging directory
+    # and report the backup path so cleanup never deletes the last known-good file.
+    param(
+        [string]$StagedFile,
+        [string]$TargetFile,
+        [psobject]$Staged = $null
+    )
     if (-not (Test-OutputNonEmpty $StagedFile)) {
         return "staged output missing or empty: $StagedFile"
     }
     $winFs = Join-Path $PSScriptRoot '../../_common/WindowsFs.ps1'
     $hasWinFs = Test-Path -LiteralPath $winFs
     if ($hasWinFs) { . $winFs }
+    $backupPath = Join-Path (Split-Path $StagedFile -Parent) '_prev.bak'
     $delays = @(100, 200, 400, 800, 1000)
     $attempt = 0
+    $restoredBackup = $false
     while ($true) {
         $attempt++
         try {
             if (Test-Path -LiteralPath $TargetFile -PathType Leaf) {
-                $backupPath = Join-Path (Split-Path $StagedFile -Parent) '_prev.bak'
                 [System.IO.File]::Replace($StagedFile, $TargetFile, $backupPath)
             } else {
                 [System.IO.File]::Move($StagedFile, $TargetFile)
@@ -812,20 +821,41 @@ function Publish-StagedOutput {
             return ''
         } catch {
             $ex = $_.Exception
+            if ((Test-Path -LiteralPath $backupPath -PathType Leaf) -and -not (Test-Path -LiteralPath $TargetFile -PathType Leaf)) {
+                $restoreErr = $null
+                foreach ($rd in @(0, 100, 200, 400)) {
+                    if ($rd -gt 0) { Start-Sleep -Milliseconds $rd }
+                    try {
+                        [System.IO.File]::Move($backupPath, $TargetFile)
+                        $restoreErr = $null
+                        $restoredBackup = $true
+                        break
+                    } catch {
+                        $restoreErr = $_.Exception
+                    }
+                }
+                if ($restoreErr) {
+                    if ($Staged -and $Staged.PSObject.Properties['KeepStageDir']) {
+                        $Staged.KeepStageDir = $true
+                    }
+                    return "failed to publish output file '$TargetFile': $($ex.Message); failed to restore previous file ($($restoreErr.Message)) — backup preserved at: $backupPath (staging directory kept)"
+                }
+            }
             $isLock = $false
             if ($hasWinFs) {
                 $li = Test-1CWinLockException $ex
                 $isLock = $li.IsLock
             }
-            if ($isLock -and $attempt -le $delays.Count) {
+            if ($isLock -and $attempt -le $delays.Count -and (Test-OutputNonEmpty $StagedFile)) {
                 Start-Sleep -Milliseconds $delays[$attempt - 1]
                 continue
             }
+            $restoreNote = if ($restoredBackup) { " (previous file restored to '$TargetFile')" } else { '' }
             if ($isLock -and $hasWinFs) {
                 $holders = @(Get-1CPathLockHolders -Path $TargetFile)
-                return (Format-1CFsLockError -Operation 'замена выходного файла' -SourcePath $StagedFile -DestinationPath $TargetFile -Exception $ex -Attempts $attempt -Holders $holders)
+                return ((Format-1CFsLockError -Operation 'замена выходного файла' -SourcePath $StagedFile -DestinationPath $TargetFile -Exception $ex -Attempts $attempt -Holders $holders) + $restoreNote)
             }
-            return "failed to publish output file '$TargetFile': $($ex.Message)"
+            return "failed to publish output file '$TargetFile': $($ex.Message)$restoreNote"
         }
     }
 }
@@ -889,7 +919,7 @@ try {
             if ($stageError) { $exitCode = 1 }
         }
         if ($exitCode -eq 0) {
-            $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile
+            $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile $staged
             if ($stageError) { $exitCode = 1 }
         }
         if ($exitCode -eq 0) {
@@ -952,7 +982,7 @@ try {
         if ($stageError) { $exitCode = 1 }
     }
     if ($exitCode -eq 0) {
-        $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile
+        $stageError = Publish-StagedOutput $staged.StagedFile $OutputFile $staged
         if ($stageError) { $exitCode = 1 }
     }
     if ($exitCode -eq 0) {
@@ -986,7 +1016,18 @@ try {
 
 } finally {
     if ($staged -and $staged.StageDir -and (Test-Path -LiteralPath $staged.StageDir)) {
-        Remove-Item -LiteralPath $staged.StageDir -Recurse -Force -ErrorAction SilentlyContinue
+        $__keepStage = [bool]($staged.PSObject.Properties['KeepStageDir'] -and $staged.KeepStageDir)
+        if (-not $__keepStage) {
+            $__bak = Join-Path $staged.StageDir '_prev.bak'
+            if ((Test-Path -LiteralPath $__bak -PathType Leaf) -and -not (Test-Path -LiteralPath $OutputFile -PathType Leaf)) {
+                $__keepStage = $true
+            }
+        }
+        if ($__keepStage) {
+            Write-Host "WARNING: staging directory preserved because previous output backup could not be restored: $($staged.StageDir)" -ForegroundColor Yellow
+        } else {
+            Remove-Item -LiteralPath $staged.StageDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     if ($tempDir -and (Test-Path -LiteralPath $tempDir)) {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue

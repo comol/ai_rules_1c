@@ -201,7 +201,23 @@ public static class FakePlatform {
         if (isDumpDbCfg && !String.IsNullOrEmpty(dbContent)) {
             if (dbContent == "absent") {
                 forcedDbExit = 1;
-                forcedDbOutText = "Database configuration for extension does not exist";
+                forcedDbOutText = "\u0424\u0430\u0439\u043b \u043d\u0435 \u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d 'v8srvr://dbeng8/f0929CA00/ConfigCAS/0000000000000000000000000000000000000000'";
+                result = "1";
+            } else if (dbContent == "absent_en") {
+                forcedDbExit = 1;
+                forcedDbOutText = "File not found 'v8srvr://dbeng8/f0929CA00/ConfigCAS/0000000000000000000000000000000000000000'";
+                result = "1";
+            } else if (dbContent == "unrelated_notfound") {
+                forcedDbExit = 1;
+                forcedDbOutText = "\u0424\u0430\u0439\u043b \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d 'C:\\tmp\\other.cfe'";
+                result = "1";
+            } else if (dbContent == "unrelated_empty") {
+                forcedDbExit = 1;
+                forcedDbOutText = "\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043f\u0443\u0441\u0442";
+                result = "1";
+            } else if (dbContent == "unrelated_absent") {
+                forcedDbExit = 1;
+                forcedDbOutText = "\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u043b\u0438\u0446\u0435\u043d\u0437\u0438\u044f";
                 result = "1";
             } else if (dbContent == "error") {
                 forcedDbExit = 1;
@@ -234,7 +250,7 @@ public static class FakePlatform {
             if (String.Equals(args[i], "/DumpDBCfg", StringComparison.OrdinalIgnoreCase)) {
                 if (dbContent == "empty") {
                     WriteOutputTarget(args[i + 1], "", true);
-                } else if (dbContent == "missing" || dbContent == "absent" || dbContent == "error") {
+                } else if (dbContent == "missing" || dbContent == "absent" || dbContent == "absent_en" || dbContent == "unrelated_notfound" || dbContent == "unrelated_empty" || dbContent == "unrelated_absent" || dbContent == "error") {
                     // no file written
                 } else if (!String.IsNullOrEmpty(dbContent)) {
                     WriteOutputTarget(args[i + 1], dbContent, false);
@@ -260,7 +276,11 @@ public static class FakePlatform {
                 if (!args[j].StartsWith("-")) { target = args[j]; break; }
             }
             if (hasDb && !String.IsNullOrEmpty(dbContent)) {
-                if (dbContent == "absent") { Console.Error.WriteLine("Database configuration for extension does not exist"); return 1; }
+                if (dbContent == "absent") { Console.Error.WriteLine("\u0424\u0430\u0439\u043b \u043d\u0435 \u043e\u0431\u043d\u0430\u0440\u0443\u0436\u0435\u043d 'v8srvr://dbeng8/f0929CA00/ConfigCAS/0000000000000000000000000000000000000000'"); return 1; }
+                if (dbContent == "absent_en") { Console.Error.WriteLine("File not found 'v8srvr://dbeng8/f0929CA00/ConfigCAS/0000000000000000000000000000000000000000'"); return 1; }
+                if (dbContent == "unrelated_notfound") { Console.Error.WriteLine("\u0424\u0430\u0439\u043b \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d 'C:\\tmp\\other.cfe'"); return 1; }
+                if (dbContent == "unrelated_empty") { Console.Error.WriteLine("\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043f\u0443\u0441\u0442"); return 1; }
+                if (dbContent == "unrelated_absent") { Console.Error.WriteLine("\u041e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442 \u043b\u0438\u0446\u0435\u043d\u0437\u0438\u044f"); return 1; }
                 if (dbContent == "error") { Console.Error.WriteLine("database is locked"); return 1; }
                 if (dbContent == "missing") { return 0; }
                 if (dbContent == "empty" && target != null) { WriteOutputTarget(target, "", true); return 0; }
@@ -1127,7 +1147,8 @@ Register-Case 'db-cfe-admin: create via ibcmd creates missing extension, leaves 
     Assert-Equal 0 $rCreate.ExitCode "create missing failed ($($rCreate.StdOut) $($rCreate.StdErr))"
     Assert-Equal 3 $rCreate.Launches.Count 'expected pre-list + create + post-list launches'
     Assert-True ($rCreate.Launches[1] -match 'infobase config extension create --name=ExtNew --name-prefix=ExtNew_ --purpose=customization') "create args: $($rCreate.Launches[1])"
-    Assert-True ($rCreate.StdOut.Contains((U '\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e, \u043d\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u043e'))) "unapplied note missing after create: $($rCreate.StdOut)"
+    Assert-True ($rCreate.StdOut.Contains((U '\u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u0438\u0435 \u043d\u0435 \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u043b\u043e\u0441\u044c'))) "unchecked-apply note missing after create: $($rCreate.StdOut)"
+    Assert-True (-not $rCreate.StdOut.Contains((U '\u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043d\u043e, \u043d\u043e \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u0435\u043d\u043e'))) "create must not claim unapplied without checking: $($rCreate.StdOut)"
 
     # 3) Repeated call -> detects existing, prints "already exists" (RU), does NOT invoke create
     $stateBefore = [IO.File]::ReadAllText($state, [Text.Encoding]::UTF8)
@@ -1173,11 +1194,17 @@ Register-Case 'db-cfe-admin: applied status distinguishes loaded-not-applied fro
         $srcFile = Join-Path $proj 'src\Catalogs\Item.xml'
         $srcBefore = [IO.File]::ReadAllText($srcFile, [Text.Encoding]::UTF8)
 
-        # 1) Never applied (DB config absent) -> unapplied (check exits 1, list shows unapplied)
-        $f1 = $mode.BaseFake.Clone(); $f1.FAKE1C_CREATE_OUT = '1'; $f1.FAKE1C_OUT_CONTENT = 'EXT_V1'; $f1.FAKE1C_DB_CONTENT = 'absent'
-        $rNew = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f1
-        Assert-Equal 1 $rNew.ExitCode "$($mode.Name) never-applied check must exit 1 ($($rNew.StdOut))"
-        Assert-True ($rNew.StdOut.Contains($lblUnapplied)) "$($mode.Name) never-applied label missing: $($rNew.StdOut)"
+        # 1) Never applied (real platform ConfigCAS/0{40} in RU and EN) -> unapplied (check exits 1, list exits 0 with unapplied)
+        foreach ($absMode in @('absent', 'absent_en')) {
+            $f1 = $mode.BaseFake.Clone(); $f1.FAKE1C_CREATE_OUT = '1'; $f1.FAKE1C_OUT_CONTENT = 'EXT_V1'; $f1.FAKE1C_DB_CONTENT = $absMode
+            $rNew = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f1
+            Assert-Equal 1 $rNew.ExitCode "$($mode.Name)/$absMode never-applied check must exit 1 ($($rNew.StdOut))"
+            Assert-True ($rNew.StdOut.Contains($lblUnapplied)) "$($mode.Name)/$absMode never-applied label missing: $($rNew.StdOut)"
+
+            $rListNew = Invoke-Tool $CfeAdmin @('-Command', 'list', '-CheckApplied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f1
+            Assert-Equal 0 $rListNew.ExitCode "$($mode.Name)/$absMode list -CheckApplied never-applied exit ($($rListNew.StdOut))"
+            Assert-True ($rListNew.StdOut.Contains($lblUnapplied)) "$($mode.Name)/$absMode list -CheckApplied never-applied label missing: $($rListNew.StdOut)"
+        }
 
         # 2) Loaded v2, applied still v1 (unchanged sources!) -> loaded, not applied (check exits 1, list shows unapplied)
         $f2 = $mode.BaseFake.Clone(); $f2.FAKE1C_CREATE_OUT = '1'; $f2.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f2.FAKE1C_DB_CONTENT = 'EXT_V1'
@@ -1205,14 +1232,100 @@ Register-Case 'db-cfe-admin: applied status distinguishes loaded-not-applied fro
         Assert-Equal 1 $rFalse.ExitCode "$($mode.Name) exit-0 missing DB dump must fail ($($rFalse.StdOut))"
         Assert-True (-not $rFalse.StdOut.Contains($lblApplied)) "$($mode.Name) must not declare applied on missing DB dump: $($rFalse.StdOut)"
 
-        # 5) Hard error (locked DB) -> fails as error, never misclassified as applied or unapplied
-        $f5 = $mode.BaseFake.Clone(); $f5.FAKE1C_CREATE_OUT = '1'; $f5.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f5.FAKE1C_DB_CONTENT = 'error'
-        $rErr = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f5
-        Assert-Equal 1 $rErr.ExitCode "$($mode.Name) locked DB must fail ($($rErr.StdOut))"
-        Assert-True (-not $rErr.StdOut.Contains($lblUnapplied) -and -not $rErr.StdOut.Contains($lblApplied)) "$($mode.Name) hard error misclassified: $($rErr.StdOut)"
+        # 5) Hard and unrelated errors (locked DB, unrelated not-found/empty/absent text) -> error, NEVER misclassified
+        foreach ($errMode in @('error', 'unrelated_notfound', 'unrelated_empty', 'unrelated_absent')) {
+            $f5 = $mode.BaseFake.Clone(); $f5.FAKE1C_CREATE_OUT = '1'; $f5.FAKE1C_OUT_CONTENT = 'EXT_V2'; $f5.FAKE1C_DB_CONTENT = $errMode
+            $rErr = Invoke-Tool $CfeAdmin @('-Command', 'check', '-Checks', 'applied', '-V8Path', $mode.V8, '-InfoBasePath', 'ib', '-Name', 'ExtA') $proj $f5
+            Assert-Equal 1 $rErr.ExitCode "$($mode.Name)/$errMode must fail ($($rErr.StdOut))"
+            Assert-True (-not $rErr.StdOut.Contains($lblUnapplied) -and -not $rErr.StdOut.Contains($lblApplied)) "$($mode.Name)/$errMode error misclassified: $($rErr.StdOut)"
+        }
 
         # Sources untouched throughout
         Assert-Equal $srcBefore ([IO.File]::ReadAllText($srcFile, [Text.Encoding]::UTF8)) "$($mode.Name) sources modified"
+    }
+}
+
+Register-Case 'staged output: Publish-StagedOutput restores _prev.bak on partial replace failure or preserves staging dir' {
+    param($Work)
+    # Extract the real function definitions from db-dump-cf.ps1 and run them against the real WindowsFs.ps1
+    $tokens = $null; $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($DumpCf, [ref]$tokens, [ref]$parseErrors)
+    Assert-Equal 0 $parseErrors.Count 'db-dump-cf.ps1 parse errors'
+    $fnNames = @('Test-OutputNonEmpty', 'New-StagedOutput', 'Publish-StagedOutput')
+    $defs = @()
+    foreach ($n in $fnNames) {
+        $fn = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $n }, $true) | Select-Object -First 1
+        Assert-True ($null -ne $fn) "function $n missing in db-dump-cf.ps1"
+        $defs += $fn.Extent.Text
+    }
+    $harnessDir = Join-Path $Work 't\s'
+    $commonDir = Join-Path $Work '_common'
+    [void][IO.Directory]::CreateDirectory($harnessDir)
+    [void][IO.Directory]::CreateDirectory($commonDir)
+    Copy-Item -LiteralPath (Join-Path $ToolsDir '_common\WindowsFs.ps1') -Destination (Join-Path $commonDir 'WindowsFs.ps1') -Force
+    $harnessPath = Join-Path $harnessDir 'harness.ps1'
+    $body = @'
+param([string]$Mode, [string]$OutDir)
+$ErrorActionPreference = 'Stop'
+'@ + "`r`n" + ($defs -join "`r`n") + "`r`n" + @'
+$target = Join-Path $OutDir 'artifact.cf'
+$staged = New-StagedOutput $target
+[IO.File]::WriteAllText($staged.StagedFile, 'NEW_V2', [Text.Encoding]::UTF8)
+$bak = Join-Path $staged.StageDir '_prev.bak'
+[IO.File]::WriteAllText($bak, 'GOOD_V1', [Text.Encoding]::UTF8)
+
+$lockStaged = [IO.File]::Open($staged.StagedFile, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+$lockBak = $null
+try {
+    if ($Mode -eq 'preserve') {
+        $lockBak = [IO.File]::Open($bak, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    }
+    $err = Publish-StagedOutput $staged.StagedFile $target $staged
+    [pscustomobject]@{
+        Error        = $err
+        KeepStageDir = [bool]$staged.KeepStageDir
+        StageDir     = $staged.StageDir
+        BackupPath   = $bak
+        TargetExists = (Test-Path -LiteralPath $target -PathType Leaf)
+        TargetText   = if (Test-Path -LiteralPath $target -PathType Leaf) { [IO.File]::ReadAllText($target, [Text.Encoding]::UTF8) } else { '' }
+        BackupExists = (Test-Path -LiteralPath $bak -PathType Leaf)
+    } | ConvertTo-Json -Compress
+} finally {
+    if ($lockBak) { $lockBak.Dispose() }
+    $lockStaged.Dispose()
+}
+'@
+    [IO.File]::WriteAllText($harnessPath, $body, (New-Object System.Text.UTF8Encoding($true)))
+
+    # 1) Simulated Win32 1177 state (target missing, _prev.bak exists) where restore succeeds -> target restored, KeepStageDir = false
+    $dirA = Join-Path $Work 'case_restore'
+    [void][IO.Directory]::CreateDirectory($dirA)
+    $rawA = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $harnessPath -Mode restore -OutDir $dirA
+    Assert-Equal 0 $LASTEXITCODE "harness restore exit ($rawA)"
+    $resA = $rawA | ConvertFrom-Json
+    Assert-True ($resA.Error -match 'previous file restored') "restore note missing: $($resA.Error)"
+    Assert-True $resA.TargetExists 'target not restored from _prev.bak'
+    Assert-Equal 'GOOD_V1' $resA.TargetText 'restored target payload mismatch'
+    Assert-True (-not $resA.BackupExists) '_prev.bak should be moved back'
+    Assert-True (-not $resA.KeepStageDir) 'KeepStageDir should stay false after successful restore'
+
+    # 2) Simulated Win32 1177 state where restore ALSO fails -> KeepStageDir = true, backup path printed, _prev.bak intact
+    $dirB = Join-Path $Work 'case_preserve'
+    [void][IO.Directory]::CreateDirectory($dirB)
+    $rawB = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $harnessPath -Mode preserve -OutDir $dirB
+    Assert-Equal 0 $LASTEXITCODE "harness preserve exit ($rawB)"
+    $resB = $rawB | ConvertFrom-Json
+    Assert-True ($resB.Error -match 'backup preserved at:' -and $resB.Error.Contains($resB.BackupPath)) "backup path missing in error: $($resB.Error)"
+    Assert-True $resB.KeepStageDir 'KeepStageDir must be true when restore fails'
+    Assert-True (-not $resB.TargetExists) 'target should remain absent when restore fails'
+    Assert-True $resB.BackupExists '_prev.bak must survive when restore fails'
+    Assert-Equal 'GOOD_V1' ([IO.File]::ReadAllText($resB.BackupPath, [Text.Encoding]::UTF8)) 'preserved _prev.bak payload mismatch'
+
+    # 3) All 3 staged-output scripts pass $staged to Publish-StagedOutput and guard finally cleanup
+    foreach ($sc in @($DumpCf, $EpfBuild, $DumpDt)) {
+        $src = [IO.File]::ReadAllText($sc, [Text.Encoding]::UTF8)
+        Assert-True ($src.Contains('Publish-StagedOutput $staged.StagedFile $OutputFile $staged')) "missing `$staged arg in $(Split-Path $sc -Leaf)"
+        Assert-True ($src.Contains('$staged.KeepStageDir') -and $src.Contains("'_prev.bak'")) "missing finally backup guard in $(Split-Path $sc -Leaf)"
     }
 }
 
