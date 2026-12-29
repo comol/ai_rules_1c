@@ -173,6 +173,32 @@ try {
     }
     $claudeTz = Get-Content -LiteralPath (Join-Path $analyst '.claude/commands/tz.md') -Raw
     Assert-True ($claudeTz -match '(?m)^argument-hint:') 'pack command skipped the Claude Code frontmatter transform'
+    # Verify 1c-analyst-tz metadata block consistency checks and TZ object table / movement matrix
+    $tzSkill = [IO.File]::ReadAllText((Join-Path $analyst '.dsh/skills/1c-analyst-tz/SKILL.md'), $Utf8)
+    $tzTpl   = [IO.File]::ReadAllText((Join-Path $analyst '.dsh/skills/1c-analyst-tz/templates/tz-1c.md'), $Utf8)
+    $tokStatusNew = [regex]::Unescape('\u041d\u043e\u0432\u044b\u0439')
+    $tokStatusRen = [regex]::Unescape('\u041f\u0435\u0440\u0435\u0438\u043c\u0435\u043d\u043e\u0432\u0430\u043d \u0438\u0437')
+    $tokPeriod    = [regex]::Unescape('\u041f\u0435\u0440\u0438\u043e\u0434')
+    $tokDefType   = [regex]::Unescape('\u041e\u043f\u0440\u0435\u0434\u0435\u043b\u044f\u0435\u043c\u044b\u0439 \u0442\u0438\u043f')
+    $tokRegCol    = [regex]::Unescape('\u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442-\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440')
+    function Assert-AnalystTzContract([string]$SkillText, [string]$TplText, [string]$Label) {
+        Assert-True ($SkillText -match '(?i)Metadata block consistency check') "$Label missing metadata block consistency check"
+        Assert-True ($SkillText -match '(?i)no duplicate object names' -and $SkillText -match '(?i)Graph integrity') "$Label missing uniqueness or graph integrity checks"
+        Assert-True ($SkillText.Contains($tokStatusNew) -and $SkillText.Contains($tokStatusRen) -and $SkillText.Contains($tokPeriod)) "$Label missing lifecycle status or Period movement rule"
+        Assert-True ($SkillText -match '(?i)numeric type' -and $SkillText -match '(?i)Never generate BSL code') "$Label missing numeric resource rule or BSL hard ban"
+        Assert-True ($TplText.Contains($tokDefType) -and $TplText.Contains($tokStatusRen) -and $TplText.Contains($tokRegCol)) "$Label template missing canonical object order, lifecycle status or movement matrix"
+    }
+    Assert-AnalystTzContract -SkillText $tzSkill -TplText $tzTpl -Label '1c-analyst-tz'
+    # Negative in-memory mutation check for 1c-analyst-tz
+    foreach ($mut in @(
+        @{ Name = 'drop block check'; S = ($tzSkill -replace 'Metadata block consistency check', 'Removed'); T = $tzTpl },
+        @{ Name = 'drop graph integrity'; S = ($tzSkill -replace 'Graph integrity', 'Removed'); T = $tzTpl },
+        @{ Name = 'drop movement matrix'; S = $tzSkill; T = ($tzTpl -replace [regex]::Escape($tokRegCol), 'Removed') }
+    )) {
+        $caught = $false
+        try { Assert-AnalystTzContract -SkillText $mut.S -TplText $mut.T -Label $mut.Name } catch { $caught = $true }
+        Assert-True $caught "1c-analyst-tz mutation not caught: $($mut.Name)"
+    }
     $null = Invoke-Installer $analyst @('packs', 'remove', '-Packs', '1c-analyst')
     foreach ($rel in $expected) {
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $analyst $rel))) "packs remove left $rel"
@@ -308,12 +334,24 @@ try {
     $tokImp  = [regex]::Unescape('<\u041f\u043b\u0430\u043d\u041e\u0431\u043c\u0435\u043d\u0430>_\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430')
     $tokRulesXml = [regex]::Unescape('\u041f\u0440\u0430\u0432\u0438\u043b\u0430\u041e\u0431\u043c\u0435\u043d\u0430')
     $tokMsgXml   = [regex]::Unescape('\u0424\u0430\u0439\u043b\u041e\u0431\u043c\u0435\u043d\u0430')
+    $tokExt1c    = [regex]::Unescape('\u0420\u0430\u0431\u043e\u0442\u0430\u0421\u041c\u0430\u043a\u0435\u0442\u0430\u043c\u0438\u041f\u0440\u0430\u0432\u0438\u043b\u041a\u043e\u043d\u0432\u0435\u0440\u0442\u0430\u0446\u0438\u0438XML')
+    $tokPdoReg   = [regex]::Unescape('\u041f\u0440\u0430\u0432\u0438\u043b\u0430\u0414\u043b\u044f\u041e\u0431\u043c\u0435\u043d\u0430\u0414\u0430\u043d\u043d\u044b\u043c\u0438')
+    $tokZnach    = [regex]::Unescape('\u0417\u043d\u0430\u0447')
+    $tokPreIf    = [regex]::Unescape('#\u0415\u0441\u043b\u0438')
+    $tokPreElse  = [regex]::Unescape('#\u0418\u043d\u0430\u0447\u0435')
+    $tokServer   = [regex]::Unescape('\u0421\u0435\u0440\u0432\u0435\u0440')
     $escExec = [regex]::Escape($tokExec)
     $escConv = [regex]::Escape($tokConv)
     $escInit = [regex]::Escape($tokInit)
     $escExp  = [regex]::Escape($tokExp)
     $escImp  = [regex]::Escape($tokImp)
     $escRulesXml = [regex]::Escape($tokRulesXml)
+    $escExt1c   = [regex]::Escape($tokExt1c)
+    $escPdoReg  = [regex]::Escape($tokPdoReg)
+    $escZnach   = [regex]::Escape($tokZnach)
+    $escPreIf   = [regex]::Escape($tokPreIf)
+    $escPreElse = [regex]::Escape($tokPreElse)
+    $escServer  = [regex]::Escape($tokServer)
 
     function Assert-Kd2RuleContract([string]$Text, [string]$Label) {
         $lines = @($Text -split "`r?`n")
@@ -339,6 +377,38 @@ try {
         })
         Assert-True ($procLines.Count -ge 1) "$Label missing processor-module mode paragraph"
 
+        # Path 3 (COM-19291): Official 1C / executor-override extension on BSP 3.1.12.381
+        $extLines = @($lines | Where-Object {
+            $_ -match '\*Official 1C / executor-override extension on ' -and
+            $_ -match '3\.1\.12\.381' -and
+            $_ -match $escExt1c -and
+            $_ -match $escPdoReg -and
+            $_ -match '(?i)all active extensions in apply order' -and
+            $_ -match '(?i)safe mode'
+        })
+        Assert-True ($extLines.Count -ge 1) "$Label missing official 1C extension paragraph"
+
+        # Path 4 (COM-19291): Invalid extension method signature skipped by platform
+        $sigLines = @($lines | Where-Object {
+            $_ -match '\*Invalid extension method signature:' -and
+            $_ -match $escZnach -and
+            $_ -match '(?i)parameter count' -and
+            $_ -match '(?i)skip' -and
+            $_ -match '(?i)never treat'
+        })
+        Assert-True ($sigLines.Count -ge 1) "$Label missing invalid extension signature paragraph"
+
+        # Path 5 (COM-19291): #Если client/server preprocessor branches
+        $preLines = @($lines | Where-Object {
+            $_ -match ('\*`?' + $escPreIf + '`? client/server branches:') -and
+            $_ -match $escServer -and
+            $_ -match $escPreElse -and
+            $_ -match '(?i)client-only' -and
+            $_ -match '(?i)does not exist on the server' -and
+            $_ -match '(?i)unverified \(`?unknown`?\)'
+        })
+        Assert-True ($preLines.Count -ge 1) "$Label missing #If client/server paragraph"
+
         # Guardrail 1: executor-module check + explicit negations for version number and unverified releases
         $scopeLines = @($lines | Where-Object {
             $_ -match $escConv -and
@@ -353,6 +423,11 @@ try {
             $_ -match '(?i)\bnot\s+handler\s+execution\b'
         })
         Assert-True ($readyLines.Count -ge 1) "$Label missing negated XML-readiness guardrail"
+
+        # Negative guardrail (COM-19291): no competitor kd-rules-mcp command/field names attributed to our MCP
+        foreach ($forbidden in @('structure_load_xml', 'structure_load_project', 'rules_validate', 'rules_save', 'handlers_extension_build', 'kd2_handlers', 'handlers.extension_method', 'workspace_list', 'expected_sha256')) {
+            Assert-True (-not $Text.Contains($forbidden)) "$Label leaked competitor command/field: $forbidden"
+        }
     }
 
     function Assert-Kd2MutationCaught([string]$MutatedText, [string]$MutationName) {
@@ -396,6 +471,14 @@ try {
         Assert-Kd2MutationCaught $allowReady "$($mutTarget.Name): flip XML readiness negation"
         Assert-Kd2MutationCaught $allowCheck "$($mutTarget.Name): flip check_rules_in_1c negation"
         Assert-Kd2MutationCaught $allowVer "$($mutTarget.Name): flip version-number negation"
+        $noExt = (@($origLines | Where-Object { $_ -notmatch '\*Official 1C / executor-override extension' }) -join "`n")
+        $noSig = (@($origLines | Where-Object { $_ -notmatch '\*Invalid extension method signature:' }) -join "`n")
+        $noPre = (@($origLines | Where-Object { $_ -notmatch ('\*`?' + $escPreIf + '`? client/server branches:') }) -join "`n")
+        $withCompetitor = $orig + "`nUse rules_validate and structure_load_xml."
+        Assert-Kd2MutationCaught $noExt "$($mutTarget.Name): drop official 1C extension path"
+        Assert-Kd2MutationCaught $noSig "$($mutTarget.Name): drop invalid signature path"
+        Assert-Kd2MutationCaught $noPre "$($mutTarget.Name): drop #If client/server path"
+        Assert-Kd2MutationCaught $withCompetitor "$($mutTarget.Name): leak competitor command"
     }
     $null = Invoke-Installer $exch @('packs', 'remove', '-Packs', 'data-exchange')
     foreach ($rel in $exchExpected) {

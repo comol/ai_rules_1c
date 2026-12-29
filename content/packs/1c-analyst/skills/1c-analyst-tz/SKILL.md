@@ -23,6 +23,11 @@ No configuration object, attribute, tabular part, register, role, form or DCS sc
    - [ ] Items, attributes and commands of managed forms (`search_forms`, `get_form_structure`).
    - [ ] Event subscriptions, predefined items, impact graph and extension layer (`get_event_subscriptions`, `find_predefined_values`, `affected_subgraph`, `compare_base_and_extension`).
 3. **If the export is not connected or an object is not found:** write explicitly «Конфигурация не подключена» or «Объект отсутствует в выгрузке» and move the assumption to «Предположения» and «Открытые вопросы». Never invent names of objects, attributes or roles.
+4. **Metadata block consistency check (designed objects and relations):** before finalizing Section 4, verify the designed metadata block as a whole:
+   - [ ] **Unique names:** no duplicate object names and no duplicate attributes, tabular sections, dimensions or resources inside any object.
+   - [ ] **Status vs real export:** objects marked `Новый` do not already exist in the verified export; `Изменяется`, `Переименован из <Имя>` and `Удаляется` resolve to real objects in the export (otherwise move to «Предположения» / «Открытые вопросы»).
+   - [ ] **Graph integrity:** every referenced type (`СправочникСсылка.*`, `ОпределяемыйТип.*`), document `RegisterRecords` target register and report data source exists either in the verified export or as a `Новый` object in the block.
+   - [ ] **Register movements & resources:** every accumulation register resource has a numeric type (`Число` or a numeric `ОпределяемыйТип` with length/precision); every planned document movement names a non-empty source field or business rule (no BSL) for `Период` and every written dimension, resource and attribute matching the target register's members.
 
 ## Workflow
 
@@ -34,7 +39,7 @@ No configuration object, attribute, tabular part, register, role, form or DCS sc
 3. Run the mandatory 1C metadata reconciliation checklist (above) and record the check status of every object.
 4. Propose **2–3 solution options** (for example: configure standard functionality / change in a configuration extension / modify typical objects or add a new subsystem) with an honest table of pros, cons, impact on typical-configuration updates and a recommendation.
 5. Describe functional requirements with MoSCoW priorities (`Must` / `Should` / `Could` / `Won't`), business rules on concrete data examples, form requirements (captions the user sees and the layout, no BSL), rights/RLS, DCS reports and constraints.
-6. Fill the reference structure from `templates/tz-1c.md` in this skill's directory and save the document to `specs/<case>/tz.md` (or the path the user names). Section and column names follow the template; where this skill names them differently, the template wins.
+6. Fill the reference structure from `templates/tz-1c.md` in this skill's directory and save the document to `specs/<case>/tz.md` (or the path the user names). Order the Section 4 object table from shared types and master data to documents, registers and reports/processors, and mark each object's lifecycle status (`Существует`, `Новый`, `Изменяется`, `Переименован из …`, `Удаляется`). Section and column names follow the template; where this skill names them differently, the template wins.
 7. Keep «Факты», «Предположения» and «Открытые вопросы» as separate sections.
 8. Recommend running the draft through `/humanize --genre spec` and, if needed, recording the chosen option in `adr/NNN-<slug>.md`.
 

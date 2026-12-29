@@ -1,9 +1,14 @@
 # Form mockup comparison
 
-Based on [edt1c-ai-template by vandalsvq](https://github.com/vandalsvq/edt1c-ai-template/tree/v1.12.0/tools/form-mockup), v1.12.0
-(`c933118ffd2a87a5b2ac0d213b94c11f1b068329`). The `fmlib`, `schema` and
-`examples` files are an unmodified subset. The local CLI adapts `compare`
-and packages existing HTML and PNG exports without running a browser.
+Based on [edt1c-ai-template by vandalsvq](https://github.com/vandalsvq/edt1c-ai-template/tree/435dc3f3/tools/form-mockup),
+synced through commit `435dc3f3` (2026-12-28; initial vendoring: v1.12.0,
+`c933118ffd2a87a5b2ac0d213b94c11f1b068329`). The `fmlib` (`attributes`,
+`importer`, `model`, `pictures`, `reconcile` updated to `435dc3f3` for DCS
+settings tables `Filter` / `Order` / `Selection` and custom `DynamicList`
+handling; `metadata.py` kept self-contained without the external `tools/mdolib/`
+split), `schema` and `examples` files are an unmodified subset. The local CLI
+adapts `compare` and packages existing HTML and PNG exports without running a
+browser.
 
 MIT License
 

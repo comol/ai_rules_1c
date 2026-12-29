@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import SCHEMA_PATH, attributes, colors, import_designer, import_edt, pictures
 from .importer_raw import FormRaw, Raw
-from .metadata import Attribute, Metadata, locate, long_path, parse_type, simple_type, split_name
+from .metadata import Attribute, Metadata, STANDARD, locate, long_path, parse_type, simple_type, split_name
 from .model import walk
 
 EDT_FORM = "{http://g5.1c.ru/v8/dt/form}Form"
@@ -64,6 +64,17 @@ STANDARD_COMMANDS = {
     "ExecuteTask": "Выполнить", "LevelUp": "Перейти на уровень выше", "LevelDown": "Перейти на уровень ниже",
     "Hierarchy": "Иерархический просмотр", "List": "Список", "Tree": "Дерево",
     "Expand": "Развернуть", "Collapse": "Свернуть",
+    "AddFilterItem": "Добавить новый элемент", "AddFilterItemGroup": "Добавить новую группу",
+    "GroupFilterItems": "Сгруппировать условия", "Ungroup": "Разгруппировать",
+    "UseFieldAsValue": "Использовать в качестве значения поле", "Detailed": "Подробно",
+    "SetPresentation": "Установить представление...",
+    "UserSettingItemProperties": "Свойства элемента пользовательских настроек",
+    "CheckAll": "Установить пометки", "UncheckAll": "Снять пометки",
+    "AddOrderItem": "Добавить новый элемент порядка",
+    "AddAutoOrderItem": "Добавить новый авто элемент порядка",
+    "AddSelectedField": "Добавить новое поле", "AddSelectedFieldGroup": "Добавить новую группу",
+    "AddAutoSelectedField": "Добавить новое авто поле", "GroupSelectedFields": "Сгруппировать поля",
+    "UngroupSelectedFields": "Разгруппировать", "SetTitle": "Установить заголовок...",
 }
 ENUM_VALUE = re.compile(r"^Enum\.([^.]+)\.EnumValue\.([^.]+)$")
 STANDARD_PICTURES = {
@@ -71,6 +82,7 @@ STANDARD_PICTURES = {
     "SetDeletionMark": "StdPicture.MarkToDelete", "MoveUp": "StdPicture.MoveUp", "MoveDown": "StdPicture.MoveDown",
     "Print": "StdPicture.Print", "Find": "StdPicture.Find", "CancelSearch": "StdPicture.CancelSearch",
     "Refresh": "StdPicture.Refresh", "CreateFolder": "StdPicture.CreateFolder",
+    "SaveValues": "StdPicture.SaveValues", "RestoreValues": "StdPicture.RestoreValues",
     # «Добавить» с картинкой - зеленый «+» (по снимку 1С: таблица с кнопкой «Добавить»)
     "Add": "StdPicture.CreateListItem",
 }
@@ -97,6 +109,7 @@ MORE_TABLE = [["Add", "Copy", "Change", "Delete", "EndEdit", "FindByCurrentValue
 ROW_SET = {"Add", "Copy", "Delete"}
 ROW_ORDER = {"MoveUp", "MoveDown", "SortListAsc", "SortListDesc"}
 SOURCE_LIST = ["Create", "Copy", "Change", "SetDeletionMark"]
+MORE_DYNAMIC_LIST = ["FindByCurrentValue", "Find", "CancelSearch", "Refresh", "ListSettings", "OutputList"]
 ICON_COMMANDS = {"Copy", "Change", "SetDeletionMark", "MoveUp", "MoveDown"}
 # В 1С они в меню «Еще», если их не вынесли в панель явно
 MORE_ONLY = {"Help", "CustomizeForm", "OutputList", "ListSettings", "SortListAsc", "SortListDesc",
@@ -262,6 +275,23 @@ class Builder:
         # Группа глобальных команд в форме есть - они идут в нее, нет - в группу «источник: Форма»
         self.global_group = has_source(raw.items, "FormCommandPanelGlobalCommands") or (
             raw.bar is not None and has_source(raw.bar.items, "FormCommandPanelGlobalCommands"))
+
+    def dcs_attributes(self) -> list:
+        return [{"name": item.name, "valueType": attributes.value_type(item.types)}
+                for item in self.raw.attributes.values()]
+
+    def table_dcs_kind(self, table: str | None):
+        return attributes.dcs_kind(self.table_paths.get(table), self.dcs_attributes()) if table else None
+
+    def table_dynamic_list(self, table: str | None):
+        """Вид динамического списка таблицы: 'main' (с основной таблицей), 'custom' (без нее) или None."""
+        path = self.table_paths.get(table) if table else None
+        if not path or "." in path:
+            return None
+        attr = self.raw.attributes.get(path)
+        if not attr or not any(text.split(":")[-1] == "DynamicList" for text in attr.types):
+            return None
+        return "main" if attr.main_table else "custom"
 
     def collect_tables(self, items: list):
         """Пути данных таблиц: поле `Items.Таблица.CurrentData.Колонка` берет заголовок колонки."""
@@ -603,6 +633,11 @@ class Builder:
         if found and found.title:
             self.report.titles[source] += 1
             return found.title, types
+        if raw.kind == "Table":
+            dcs = attributes.dcs_title(path, self.dcs_attributes())
+            if dcs:
+                self.report.titles["attribute"] += 1
+                return dcs, types
         self.report.titles["name"] += 1
         last = path.split(".")[-1] if path else raw.name
         return split_name(last), types
@@ -624,7 +659,11 @@ class Builder:
             if len(rest) == 1:
                 return column, "attribute"
             return self.walk(self.object_of(column), rest[1:]), "metadata"
-        return self.walk(self.object_of(attribute), rest), "metadata"
+        found = self.object_of(attribute)
+        if found is None and len(rest) == 1 and any(text.split(":")[-1] == "DynamicList" for text in attribute.types):
+            if rest[0] in STANDARD:
+                return Attribute(rest[0], STANDARD[rest[0]][0], []), "metadata"
+        return self.walk(found, rest), "metadata"
 
     def object_of(self, attribute: Attribute):
         if attribute.main_table:
@@ -925,8 +964,13 @@ class Builder:
                 node[key] = color
         # Снятые в «Составе команд» стандартные команды таблицы: их нет на панели и в «Еще»
         # `ShowRowRearrangement` - стрелки перемещения строк на панели
-        known = ({command for section in MORE_TABLE for command in section} | set(SOURCE_LIST) |
-                 {"Choose", "Create", "ShowRowRearrangement"})
+        dcs = self.table_dcs_kind(raw.name)
+        if dcs:
+            spec = attributes.DCS_COMMANDS[dcs]
+            known = set(spec["panel"]) | {c for section in spec["more"] for c in section} | set(spec["excluded"])
+        else:
+            known = ({command for section in MORE_TABLE for command in section} | set(SOURCE_LIST) |
+                     set(MORE_DYNAMIC_LIST) | {"Choose", "Create", "ShowRowRearrangement"})
         excluded = sorted(set(props.get("excluded") or ()) & known)
         if excluded:
             node["excludedCommands"] = excluded
@@ -1079,12 +1123,31 @@ class Builder:
         # Источник - не таблица (поле табличного документа): его команды импорт не знает
         if table not in self.table_flags:
             return [], f"Form.Item.{table}.StandardCommand.", set()
-        path = self.table_paths.get(table, "")
-        if self.form_kind in ("ListForm", "ChoiceForm") and not path.startswith("Объект."):
+        dcs = self.table_dcs_kind(table)
+        if dcs:
+            commands = self.dcs_commands(table, dcs)
+        elif self.listed(table):
             commands = (["Choose"] if self.form_kind == "ChoiceForm" else []) + SOURCE_LIST
+        elif self.table_dynamic_list(table) == "custom":
+            commands = list(MORE_DYNAMIC_LIST)
         else:
             commands = [command for section in self.table_sections(table) for command in section]
         return commands, f"Form.Item.{table}.StandardCommand.", self.table_excluded.get(table, set())
+
+    def dcs_commands(self, table: str, dcs: str) -> list:
+        """Уникальный набор стандартных команд СКД-таблицы: панельные по порядку панели, затем остальные «Еще»."""
+        flags = self.table_flags.get(table, (True, True))
+        spec = attributes.DCS_COMMANDS[dcs]
+        ordered = list(spec["panel"])
+        seen = set(ordered)
+        for section in spec["more"]:
+            for command in section:
+                if command not in seen:
+                    seen.add(command)
+                    ordered.append(command)
+        return [command for command in ordered
+                if (command not in attributes.DCS_ROW_SET or flags[0])
+                and (command not in attributes.DCS_ROW_ORDER or flags[1])]
 
     def table_sections(self, table: str) -> list:
         """Секции стандартных команд таблицы (не списка) по ее флагам изменения строк."""
@@ -1174,6 +1237,8 @@ class Builder:
         commands, prefix, excluded = self.standard_commands(source)
         table = source[5:] if source.startswith("Item.") else None
         listed = table is not None and self.listed(table)
+        custom_list = table is not None and not listed and self.table_dynamic_list(table) == "custom"
+        dcs = self.table_dcs_kind(table) if table is not None else None
         result, tail = [], []
         for index, command in enumerate(commands):
             if prefix + command in self.placed or command in excluded:
@@ -1189,10 +1254,11 @@ class Builder:
             if index == 0 and (source == "Form" or command in ("Create", "Choose")) and not self.has_default:
                 # Кнопка по умолчанию у формы одна: явная (`defaultButton` в XML) важнее стандартной
                 node["defaultButton"] = True
-            if self.more_only(prefix + command, None, listed):
+            if self.more_only(prefix + command, None, listed, dcs, custom_list) or (
+                    dcs and "ShowRowRearrangement" in excluded and command in ("MoveUp", "MoveDown")):
                 node["locationInCommandBar"] = "InAdditionalSubmenu"
             self.report.kinds["Button"] += 1
-            (tail if table and not listed and command in MORE_TABLE[-1] else result).append(node)
+            (tail if table and not listed and not dcs and not custom_list and command in MORE_TABLE[-1] else result).append(node)
         result = self.join_move_buttons(owner, result)
         if tail:
             result.append({"type": "ButtonGroup", "name": self.unique(owner + "Список"), "items": tail})
@@ -1200,14 +1266,18 @@ class Builder:
         return result
 
     def listed(self, table: str) -> bool:
-        """Таблица - динамический список формы списка или выбора (не табличная часть объекта)."""
-        return self.form_kind in ("ListForm", "ChoiceForm") and not self.table_paths.get(table, "").startswith("Объект.")
+        """Таблица - динамический список формы списка/выбора или с основной таблицей (не табличная часть)."""
+        return (self.form_kind in ("ListForm", "ChoiceForm")
+                and not self.table_paths.get(table, "").startswith("Объект.")) \
+            or self.table_dynamic_list(table) == "main"
 
     def join_move_buttons(self, owner: str, buttons: list) -> list:
         """«Вверх» и «Вниз» источника платформа ставит вплотную - компактной группой."""
         names = [button["commandName"].split(".")[-1] for button in buttons]
         for index in range(len(names) - 1):
-            if names[index] == "MoveUp" and names[index + 1] == "MoveDown":
+            if names[index] == "MoveUp" and names[index + 1] == "MoveDown" \
+                    and buttons[index].get("locationInCommandBar") != "InAdditionalSubmenu" \
+                    and buttons[index + 1].get("locationInCommandBar") != "InAdditionalSubmenu":
                 group = {"type": "ButtonGroup", "name": self.unique(owner + "Перемещение"),
                          "representation": "Compact", "items": buttons[index:index + 2]}
                 self.report.kinds["ButtonGroup"] += 1
@@ -1228,15 +1298,25 @@ class Builder:
             return "skip"
         if location in ("InAdditionalSubmenu", "InCommandBar"):
             return location
+        if location == "InCommandBarAndInAdditionalSubmenu":
+            return None
         table = command.split(".")[2] if command.startswith("Form.Item.") else None
-        if self.more_only(command, props.get("representation"), table is not None and self.listed(table)):
+        dcs = self.table_dcs_kind(table) if table else None
+        listed = table is not None and self.listed(table)
+        custom_list = table is not None and not listed and self.table_dynamic_list(table) == "custom"
+        if self.more_only(command, props.get("representation"), listed, dcs, custom_list):
             return "InAdditionalSubmenu"
         return None
 
     @staticmethod
-    def more_only(command: str, representation, listed: bool) -> bool:
+    def more_only(command: str, representation, listed: bool, dcs: str | None = None,
+                  custom_list: bool = False) -> bool:
         """Стандартная команда, которую 1С при положении «Авто» держит только в меню «Еще»."""
         standard = command.split(".")[-1] if ".StandardCommand." in "." + command else None
+        if dcs:
+            return standard not in attributes.DCS_COMMANDS[dcs]["panel"]
+        if custom_list:
+            return True
         if standard in MORE_ONLY:
             return True
         if command.startswith("Form.Item.") and standard in MORE_ONLY_TABLE and representation in (None, "Auto") \

@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from .attributes import Paths
+from .attributes import Paths, dcs_kind
 from .colors import STYLE_NAME
 from .schema import Issue, SchemaValidator, format_path
 
@@ -95,7 +95,7 @@ def check(model, validator: SchemaValidator) -> list:
         return issues
     root = ("form",)
     issues += check_names(form, root)
-    issues += check_containers(form, root)
+    issues += check_containers(form, root, model.get("attributes"))
     issues += check_visible_count(form, root)
     issues += check_group_depth(form, root)
     issues += check_data_paths(model, form, root)
@@ -136,7 +136,7 @@ def check_names(form: dict, root: tuple) -> list:
     return issues
 
 
-def check_containers(form: dict, root: tuple) -> list:
+def check_containers(form: dict, root: tuple, attributes=None) -> list:
     issues = []
     for node, path, _ in walk(form, root):
         kind = kind_of(node)
@@ -145,7 +145,7 @@ def check_containers(form: dict, root: tuple) -> list:
             issues.append(Issue("empty-container", path, EMPTY_MESSAGES[kind]))
         if kind == "Pages" and len(items) == 1:
             issues.append(Issue("single-page", path, "одна закладка в панели - закладки не нужны, содержимое - в группу"))
-        if kind == "Table" and not items:
+        if kind == "Table" and not items and dcs_kind(node.get("dataPath"), attributes) is None:
             issues.append(Issue("table-no-columns", path, "таблица без колонок"))
         if kind == "Pages" and "currentPage" in node:
             pages = [item.get("name") for item in items if isinstance(item, dict)]

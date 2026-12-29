@@ -28,7 +28,8 @@ RENDER_STD = ("InputFieldSelect", "InputFieldCalendar", "InputFieldCalculator", 
               # пункты меню «Еще» таблицы и формы, которые рендерер добавляет при автозаполнении
               "CreateListItem", "Delete", "EndEdit", "Find", "CancelSearch", "SortListAsc", "SortListDesc", "OutputList",
               "SearchControl", "WriteAndClose", "Write", "Post", "UndoPosting", "Reread", "CloneObject", "ShowInList",
-              "DataHistory", "CustomizeForm", "Help")
+              "DataHistory", "CustomizeForm", "Help", "CheckAll", "UncheckAll",
+              "Refresh", "ListSettings", "SaveValues", "RestoreValues")
 # Сигнатуры форматов: выгрузка пишет неопознанный формат с расширением .bin
 SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"GIF8", "image/gif"), (b"\xff\xd8", "image/jpeg"),
               (b"BM", "image/bmp"), (b"\x00\x00\x01\x00", "image/x-icon"))

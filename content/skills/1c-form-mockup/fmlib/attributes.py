@@ -32,6 +32,83 @@ XML_TYPES = {"dcsset:SettingsComposer": "DataCompositionSettingsComposer", "dcss
 # Префикс пространства имен схемы - свой в каждом файле (`d5p1:`): по имени без него
 LOCAL_TYPES = {"FlowchartContextType": "GraphicalSchema"}
 COLLECTIONS = {"ValueTable", "ValueTree", "ValueList", "DynamicList"}
+DCS_COMPOSER_TYPE = "DataCompositionSettingsComposer"
+DCS_TITLES = {"Filter": "Отбор", "Order": "Порядок", "Selection": "Выбор"}
+DCS_RU_TO_KIND = {title: kind for kind, title in DCS_TITLES.items()}
+DCS_COLUMNS = {
+    "Filter": (
+        ("Use", "Использование", "Использование"),
+        ("LeftValuePicture", "КартинкаЛевогоЗначения", "Картинка левого значения"),
+        ("LeftValue", "ЛевоеЗначение", "Левое значение"),
+        ("ComparisonType", "ВидСравнения", "Вид сравнения"),
+        ("RightValuePicture", "КартинкаПравогоЗначения", "Картинка правого значения"),
+        ("RightValue", "ПравоеЗначение", "Правое значение"),
+        ("Date", "Дата", "Дата"),
+        ("GroupType", "ТипГруппы", "Тип группы"),
+        ("Application", "Применение", "Применение"),
+        ("ViewMode", "РежимОтображения", "Режим отображения"),
+        ("Presentation", "Представление", "Представление"),
+    ),
+    "Order": (
+        ("Use", "Использование", "Использование"),
+        ("FieldPicture", "КартинкаПоля", "Картинка поля"),
+        ("Field", "Поле", "Поле"),
+        ("OrderType", "ТипУпорядочивания", "Тип упорядочивания"),
+    ),
+    "Selection": (
+        ("Use", "Использование", "Использование"),
+        ("FieldPicture", "КартинкаПоля", "Картинка поля"),
+        ("Field", "Поле", "Поле"),
+        ("TitlePicture", "КартинкаЗаголовка", "Картинка заголовка"),
+        ("Title", "Заголовок", "Заголовок"),
+        ("Placement", "Расположение", "Расположение"),
+    ),
+}
+DCS_COMMANDS = {
+    "Filter": {
+        "panel": ("AddFilterItem", "GroupFilterItems", "Delete", "MoveUp", "MoveDown", "UserSettingItemProperties"),
+        "more": (
+            ("AddFilterItem", "AddFilterItemGroup"),
+            ("GroupFilterItems", "Ungroup"),
+            ("Copy", "Change", "Delete"),
+            ("MoveUp", "MoveDown"),
+            ("UseFieldAsValue", "Detailed", "SetPresentation", "UserSettingItemProperties"),
+            ("CheckAll", "UncheckAll"),
+        ),
+        "excluded": ("EndEdit", "ShowRowRearrangement", "List", "HierarchicalList", "Tree"),
+    },
+    "Order": {
+        "panel": ("AddOrderItem", "AddAutoOrderItem", "Delete", "MoveUp", "MoveDown", "UserSettingItemProperties"),
+        "more": (
+            ("AddOrderItem", "AddAutoOrderItem"),
+            ("Copy", "Change", "Delete"),
+            ("MoveUp", "MoveDown"),
+            ("Expand", "UserSettingItemProperties"),
+            ("CheckAll", "UncheckAll"),
+        ),
+        "excluded": ("EndEdit", "ShowRowRearrangement"),
+    },
+    "Selection": {
+        "panel": ("AddSelectedField", "GroupSelectedFields", "Delete", "MoveUp", "MoveDown",
+                  "UserSettingItemProperties"),
+        "more": (
+            ("AddSelectedField", "AddSelectedFieldGroup", "AddAutoSelectedField"),
+            ("GroupSelectedFields", "UngroupSelectedFields"),
+            ("Copy", "Change", "Delete"),
+            ("MoveUp", "MoveDown"),
+            ("Expand", "SetTitle", "UserSettingItemProperties"),
+            ("CheckAll", "UncheckAll"),
+        ),
+        "excluded": ("EndEdit", "ShowRowRearrangement", "List", "HierarchicalList", "Tree"),
+    },
+}
+DCS_ROW_SET = {
+    "AddFilterItem", "AddFilterItemGroup", "GroupFilterItems", "Ungroup",
+    "AddOrderItem", "AddAutoOrderItem",
+    "AddSelectedField", "AddSelectedFieldGroup", "AddAutoSelectedField", "GroupSelectedFields", "UngroupSelectedFields",
+    "Copy", "Delete",
+}
+DCS_ROW_ORDER = {"MoveUp", "MoveDown"}
 # Роли типа, у которых есть реквизиты: ссылка, объект, запись регистра
 ROLES = {"Ref", "Object", "RecordManager", "RecordSet"}
 LINE_NUMBER = {"LineNumber", "НомерСтроки"}
@@ -150,6 +227,41 @@ def describe(obj: MetaObject, common: list = ()) -> dict:
     return result
 
 
+def dcs_kind(path: str, attributes=None):
+    """Вид СКД-таблицы (`Filter`, `Order`, `Selection`) по пути данных и реквизитам формы, или None."""
+    if not isinstance(path, str) or not path:
+        return None
+    segments = path.split(".")
+    if len(segments) != 3 or not segments[0]:
+        return None
+    if segments[1] == "Settings" and segments[2] in DCS_TITLES:
+        kind = segments[2]
+    elif segments[1] == "Настройки" and segments[2] in DCS_RU_TO_KIND:
+        kind = DCS_RU_TO_KIND[segments[2]]
+    else:
+        return None
+    if attributes is not None:
+        if not isinstance(attributes, list):
+            return None
+        attr = next((item for item in attributes
+                     if isinstance(item, dict) and item.get("name") == segments[0]), None)
+        if attr is None or DCS_COMPOSER_TYPE not in type_names(attr):
+            return None
+    return kind
+
+
+def dcs_title(path: str, attributes=None):
+    """Русский заголовок СКД-таблицы (`Отбор`, `Порядок`, `Выбор`), если путь распознан, или None."""
+    kind = dcs_kind(path, attributes)
+    return DCS_TITLES[kind] if kind else None
+
+
+def dcs_canonical_path(path: str, attributes=None):
+    """Канонический английский путь `<Реквизит>.Settings.<Вид>` для распознанной СКД-таблицы, или None."""
+    kind = dcs_kind(path, attributes)
+    return f"{path.split('.', 1)[0]}.Settings.{kind}" if kind else None
+
+
 class Paths:
     """Проход пути к данным по `attributes` и `types` модели.
 
@@ -158,6 +270,7 @@ class Paths:
     """
 
     def __init__(self, attributes, types, describe=None):
+        self.has_attributes = isinstance(attributes, list)
         self.attributes = [item for item in attributes or [] if isinstance(item, dict)]
         self.types = types if isinstance(types, dict) else {}
         self.describe = describe
@@ -181,12 +294,25 @@ class Paths:
             for item in node["columns"]:
                 if isinstance(item, dict) and isinstance(item.get("name"), str):
                     result[item["name"]] = item
+        if node.get("dcsNode") == "Settings":
+            known = True
+            for kind, title in DCS_TITLES.items():
+                result.setdefault(kind, {"name": kind, "title": title, "collection": True, "dcsKind": kind})
+        elif node.get("dcsKind") in DCS_COLUMNS:
+            known = True
+            for eng, ru, title in DCS_COLUMNS[node["dcsKind"]]:
+                result.setdefault(eng, {"name": eng, "title": title})
+                result.setdefault(ru, {"name": ru, "title": title})
         names = type_names(node)
         if "DynamicList" in names:
             # Поля динамического списка - из запроса; основная таблица дает только часть из них
             return None
         for name in names:
             if name in COLLECTIONS:
+                continue
+            if name == DCS_COMPOSER_TYPE:
+                known = True
+                result.setdefault("Settings", {"name": "Settings", "title": "Настройки", "dcsNode": "Settings"})
                 continue
             key = type_key(name)
             described = self.type_of(key) if key else None
@@ -225,8 +351,13 @@ class Paths:
             members = self.members(current)
             if members is None:
                 return nodes, ""
-            if segment in members:
-                nodes.append(self.with_additional(root, ".".join(segments[1:index + 1]), members[segment]))
+            target = members.get(segment)
+            if target is None and current.get("dcsNode") == "Settings" and segment in DCS_RU_TO_KIND:
+                target = members.get(DCS_RU_TO_KIND[segment])
+            elif target is None and DCS_COMPOSER_TYPE in type_names(current) and segment == "Настройки":
+                target = members.get("Settings")
+            if target is not None:
+                nodes.append(self.with_additional(root, ".".join(segments[1:index + 1]), target))
                 continue
             # Набор записей регистра бухгалтерии: ресурс и измерение без признака баланса - по дебету и кредиту
             side = re.match(r"(.+)(Dr|Cr)$", segment)
@@ -250,6 +381,9 @@ def path_title(paths: Paths, path: str) -> str:
     """Заголовок элемента без своего - по пути к данным, как у импорта (`field_title`) и рисунка (`pathTitle`
     рендерера): заголовок реквизита по пути, иначе последнее имя пути - стандартный реквизит русским заголовком,
     прочее по словам."""
+    dcs = dcs_title(path, paths.attributes if paths.has_attributes else None)
+    if dcs is not None:
+        return dcs
     segments = path.split(".")
     nodes, _ = paths.walk(path)
     if len(nodes) == len(segments) and isinstance(nodes[-1].get("title"), str) and nodes[-1]["title"]:

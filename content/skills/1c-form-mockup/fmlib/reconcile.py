@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import SCHEMA_PATH
+from .attributes import dcs_canonical_path
 from .diff import (CHILD_KEYS, MISSING, Diff, as_drawn, child_slots, compare, display_title, kind_of, match,
                    node_name, prop_label, same, value_text)
 from .tables import changes_table, kind_text, row
@@ -111,6 +112,7 @@ def reconcile(mockup: dict, form: dict, dictionary: dict, defaults: dict | None 
             normalize(node)
     warnings = []
     pairs, _ = match(before["form"], after["form"], warnings)
+    drop_default_autobars(before["form"], after["form"], pairs, defaults)
     skipped = apply_marks(before["form"], after["form"], marks, pairs)
     refinements = []
     paired = set()
@@ -137,6 +139,12 @@ def prepare(model: dict) -> dict:
     """Копия модели, как ее видит пользователь (`as_drawn`), без данных рисования: заголовок по пути и по
     команде, картинка кнопки по команде уже в элементах - повторный `as_drawn` сравнения их не добавит."""
     drawn = copy.deepcopy(as_drawn(copy.deepcopy(model)))
+    attributes = drawn.get("attributes") if isinstance(drawn.get("attributes"), list) else None
+    for node in preorder(drawn["form"]):
+        if node.get("type") == "Table":
+            canonical = dcs_canonical_path(node.get("dataPath"), attributes)
+            if canonical:
+                node["dataPath"] = canonical
     for key in MODEL_ONLY:
         drawn.pop(key, None)
     for node in preorder(drawn["form"]):
@@ -145,6 +153,29 @@ def prepare(model: dict) -> dict:
             # Командная панель без заголовка - по владельцу, как в тексте правок (`diff.parent_text`)
             node["title"] = display_title(node)
     return drawn
+
+
+def is_default_empty_autobar(bar, defaults: dict) -> bool:
+    if not isinstance(bar, dict) or bar.get("type") != "AutoCommandBar":
+        return False
+    if bar.get("items"):
+        return False
+    return all(is_default(defaults, bar, key, bar[key]) for key in bar if key not in {"type", "name", "items"})
+
+
+def drop_default_autobars(before_form: dict, after_form: dict, pairs: dict, defaults: dict):
+    """Пустая AutoCommandBar по умолчанию у Form/Table равна отсутствию панели, только если у пары ее нет."""
+    for node in list(preorder(before_form)):
+        if node is not before_form and node.get("type") != "Table":
+            continue
+        pair = pairs.get(id(node))
+        if pair is None:
+            continue
+        left_bar, right_bar = node.get("commandBar"), pair.get("commandBar")
+        if left_bar is None and is_default_empty_autobar(right_bar, defaults):
+            del pair["commandBar"]
+        elif right_bar is None and is_default_empty_autobar(left_bar, defaults):
+            del node["commandBar"]
 
 
 def normalize(node: dict):

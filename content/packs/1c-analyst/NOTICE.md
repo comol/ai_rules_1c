@@ -25,6 +25,7 @@
 | https://github.com/Romandredan/1c-analyst-bootstrap (MIT) | Copyright (c) 2026 Roman Danilov | Структура папки проекта аналитика (`CASES.md`, `raw/`, `wiki/`, `adr/`, `deliverables/`) в `skills/1c-analyst-interview/assets/project-template/` и команде `/analyst-init` |
 | https://github.com/Romandredan/1c-analyst-workplace v0.3.1 (MIT) | Copyright (c) 2026 Roman Danilov | Разбор интервью на «Факты с цитатой / Гипотезы / Пробелы и вопросы / Риски» в `skills/1c-analyst-interview/` и разведение пакетов выдачи в `skills/1c-analyst-export/` |
 | https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f | Andrej Karpathy | Идея слоёв `raw/` и `wiki/` (`index.md`, `log.md`) в шаблоне проекта |
+| https://github.com/vandalsvq/edt1c-ai-template (`435dc3f3`, MIT) | Copyright (c) 2026 vandalsvq (Alex Aniskov) | Чек-лист согласованности блока метаданных (уникальность имён, целостность ссылок, статусы vs выгрузка, числовые ресурсы и источники полей движений) и порядок таблицы объектов/матрицы движений в `skills/1c-analyst-tz/` (код и утилита `metadata-block` не копировались) |
 
 ## Лицензия MIT
 
@@ -37,6 +38,7 @@
 - Copyright (c) 2026 Ilya Utov
 - Copyright (c) 2026 Rodion Scryabin
 - Copyright (c) 2026 Roman Danilov
+- Copyright (c) 2026 vandalsvq (Alex Aniskov)
 
 ```text
 MIT License
