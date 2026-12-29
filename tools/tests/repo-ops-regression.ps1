@@ -914,6 +914,31 @@ Register-Case 'unlock-code: repo-ops supports -UnlockCode, IB_UNLOCK_CODE, prior
     $rOther = Invoke-RepoOps $cEnv @('-V8Path', $script:FakeExe, '-InfoBasePath', $ibOther, '-RepositoryPath', 'repo', '-Operation', 'status') '' 0 -NoDefaults
     Assert-Equal 0 $rOther.ExitCode "other IB status failed: $($rOther.Out)"
     Assert-NotContains $rOther.CommandLine '/UC' 'projA IB_UNLOCK_CODE leaked into other IB'
+
+    # 8) Relative path resolution inside Push-Location (differs from [Environment]::CurrentDirectory) + explicit StartDir
+    $tokens = $null; $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($RepoOps, [ref]$tokens, [ref]$parseErrors)
+    Assert-Equal 0 $parseErrors.Count 'repo-ops.ps1 parse errors'
+    $helperDefs = @()
+    foreach ($fnName in @('Resolve-TargetFullPath', 'Find-DevEnvFile', 'Get-DevEnvValueFromFile', 'ConvertFrom-InfoBaseSpec', 'Find-DevEnvForTarget')) {
+        $fnAst = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }, $true) | Select-Object -First 1
+        Assert-True ($null -ne $fnAst) "helper $fnName missing in repo-ops.ps1"
+        $helperDefs += $fnAst.Extent.Text
+    }
+    $helperScript = Join-Path $Work 'repo-devenv-probe.ps1'
+    [System.IO.File]::WriteAllText($helperScript, ($helperDefs -join "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+    . $helperScript
+    $bStartDir = Find-DevEnvForTarget -TargetFile 'ib' -StartDir $cEnv.Work
+    Assert-Equal 'match' $bStartDir.State "Find-DevEnvForTarget with -StartDir and relative 'ib' gave $($bStartDir.State)"
+    Push-Location -LiteralPath $cEnv.Work
+    try {
+        $bPush = Find-DevEnvForTarget -TargetFile 'ib'
+        Assert-Equal 'match' $bPush.State "Find-DevEnvForTarget under Push-Location gave $($bPush.State)"
+        $bMismatch = Find-DevEnvForTarget -TargetFile '..\other_ib'
+        Assert-Equal 'mismatch' $bMismatch.State "Find-DevEnvForTarget relative mismatch gave $($bMismatch.State)"
+    } finally {
+        Pop-Location
+    }
 }
 
 # ---------------------------------------------------------------- run

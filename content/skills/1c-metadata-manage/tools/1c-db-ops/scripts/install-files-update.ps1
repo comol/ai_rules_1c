@@ -209,7 +209,7 @@ function Invoke-FilesUpdate($Plan) {
             $output = Protect-1CSecretText $output @($params.Password, $unlockSecret)
         }
         if ($params.Password) { $output = $output.Replace($params.Password, '***') }
-        if ($unlockSecret) { $output = $output.Replace($unlockSecret, '***') }
+        if ($unlockSecret -and $unlockSecret.Length -ge 3) { $output = $output.Replace($unlockSecret, '***') }
         Add-Content -LiteralPath $log -Value $output -Encoding UTF8
         if ($exitCode -ne 0 -or -not (Test-ExportLog $output)) { throw 'Выгрузка 1С завершилась ошибкой или не подтверждена журналом.' }
         foreach ($name in @('Configuration.xml', 'ConfigDumpInfo.xml')) {

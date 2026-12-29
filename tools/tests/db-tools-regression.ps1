@@ -1963,6 +1963,96 @@ Register-Case 'unlock-code: two-base isolation, non-IB paths, ibcmd + ApplyCheck
     }
 }
 
+Register-Case 'unlock-code: ibcmd reads cwd PLATFORM_ARGS for ApplyCheck and conflicts, and DevEnv resolves relative paths via StartDir/Push-Location' {
+    param($Work)
+    $ibcmd = Join-Path $script:FakeInstall 'bin\ibcmd.exe'
+    Copy-Item -LiteralPath (Join-Path $script:FakeInstall 'bin\1cv8.exe') -Destination $ibcmd -Force
+
+    # 1) ibcmd + -ApplyCheck from cwd when .dev.env defines ONLY PLATFORM_ARGS=/UC (no IB_UNLOCK_CODE)
+    $projPlat = Join-Path $Work 'ibcmd_plat_only'
+    $ibPlat = Join-Path $projPlat 'ib'
+    New-Item -ItemType Directory -Path $ibPlat -Force | Out-Null
+    Write-Utf8 (Join-Path $ibPlat '1Cv8.1CD') 'fake'
+    New-Item -ItemType Directory -Path (Join-Path $projPlat 'extsrc') -Force | Out-Null
+    Write-Utf8 (Join-Path $projPlat 'extsrc\Configuration.xml') '<MetaDataObject><Configuration/></MetaDataObject>'
+    Write-Utf8 (Join-Path $projPlat '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nPLATFORM_ARGS=/UC`"OnlyPlatSecret91`"`r`n"
+
+    $rPlat = Invoke-Tool $LoadXml @('-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-ConfigDir', 'extsrc', '-Mode', 'Full', '-Extension', 'MyExt', '-ApplyCheck') $projPlat
+    Assert-Equal 0 $rPlat.ExitCode "ibcmd + ApplyCheck with PLATFORM_ARGS only failed: $($rPlat.StdOut)"
+    Assert-Equal 2 $rPlat.Launches.Count "expected ibcmd + 1cv8 ApplyCheck launches: $($rPlat.Launches -join ' || ')"
+    Assert-True (-not ($rPlat.Launches[0] -match '/UC')) "ibcmd must not receive /UC: $($rPlat.Launches[0])"
+    Assert-True ($rPlat.Launches[1].Contains('/CheckCanApplyConfigurationExtensions') -and $rPlat.Launches[1].Contains('/UC"OnlyPlatSecret91"')) "ApplyCheck missed PLATFORM_ARGS /UC: $($rPlat.Launches[1])"
+    Assert-True (-not $rPlat.StdOut.Contains('OnlyPlatSecret91')) "PLATFORM_ARGS secret leaked in stdout: $($rPlat.StdOut)"
+
+    # 2) ibcmd + -ApplyCheck from cwd when .dev.env has conflicting IB_UNLOCK_CODE and PLATFORM_ARGS /UC -> fail closed before launch
+    Write-Utf8 (Join-Path $projPlat '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=IbcmdEnvA`r`nPLATFORM_ARGS=/UC`"IbcmdPlatB`"`r`n"
+    $rConf = Invoke-Tool $LoadXml @('-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-ConfigDir', 'extsrc', '-Mode', 'Full', '-Extension', 'MyExt', '-ApplyCheck') $projPlat
+    Assert-Equal 1 $rConf.ExitCode "ibcmd conflict between IB_UNLOCK_CODE and PLATFORM_ARGS must exit 1 (stdout: $($rConf.StdOut))"
+    Assert-Equal 0 $rConf.Launches.Count "ibcmd conflict must not launch ibcmd or 1cv8"
+    Assert-True ($rConf.StdOut.Contains('-UnlockCode')) "ibcmd conflict must hint -UnlockCode: $($rConf.StdOut)"
+    Assert-True (-not $rConf.StdOut.Contains('IbcmdEnvA') -and -not $rConf.StdOut.Contains('IbcmdPlatB')) "ibcmd conflict leaked secrets: $($rConf.StdOut)"
+
+    # 3) Neighboring case: ibcmd + -ApplyCheck with unbound .dev.env (no INFOBASE_PATH) + PLATFORM_ARGS=/UC
+    Write-Utf8 (Join-Path $projPlat '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nPLATFORM_ARGS=/UC`"UnboundPlat88`"`r`n"
+    $rUnb = Invoke-Tool $LoadXml @('-V8Path', $ibcmd, '-InfoBasePath', 'ib', '-ConfigDir', 'extsrc', '-Mode', 'Full', '-Extension', 'MyExt', '-ApplyCheck') $projPlat
+    Assert-Equal 0 $rUnb.ExitCode "ibcmd unbound PLATFORM_ARGS failed: $($rUnb.StdOut)"
+    Assert-Equal 2 $rUnb.Launches.Count 'expected ibcmd + 1cv8 ApplyCheck launches for unbound .dev.env'
+    Assert-True (-not ($rUnb.Launches[0] -match '/UC')) 'ibcmd must not receive /UC'
+    Assert-True ($rUnb.Launches[1].Contains('/UC"UnboundPlat88"')) "ApplyCheck missed unbound PLATFORM_ARGS /UC: $($rUnb.Launches[1])"
+
+    # 4) Neighboring case: ibcmd + -ApplyCheck from projPlat (mismatch) against external ibOther must NOT inherit projPlat's /UC
+    Write-Utf8 (Join-Path $projPlat '.dev.env') "PLATFORM_PATH=$($script:FakeInstall)`r`nINFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=ProjASecret`r`nPLATFORM_ARGS=/UC`"ProjASecret`"`r`n"
+    $ibOther = Join-Path $Work 'ibcmd_other_ib'
+    New-Item -ItemType Directory -Path $ibOther -Force | Out-Null
+    Write-Utf8 (Join-Path $ibOther '1Cv8.1CD') 'fake'
+    $rMis = Invoke-Tool $LoadXml @('-V8Path', $ibcmd, '-InfoBasePath', $ibOther, '-ConfigDir', 'extsrc', '-Mode', 'Full', '-Extension', 'MyExt', '-ApplyCheck') $projPlat
+    Assert-Equal 0 $rMis.ExitCode "ibcmd mismatch external IB failed: $($rMis.StdOut)"
+    Assert-Equal 2 $rMis.Launches.Count 'expected ibcmd + 1cv8 ApplyCheck launches for external IB'
+    Assert-True (-not ($rMis.Launches[0] -match '/UC') -and -not ($rMis.Launches[1] -match '/UC')) "mismatched projA secret leaked into external IB: $($rMis.Launches -join ' || ')"
+
+    # 5) Direct DevEnv.ps1 probe: Push-Location (differs from [Environment]::CurrentDirectory) + relative InfoBasePath + StartDir
+    $devEnvPath = Join-Path $ToolsDir '_common\DevEnv.ps1'
+    $relA = Join-Path $Work 'rel_projA'
+    $relB = Join-Path $Work 'rel_projB'
+    New-Item -ItemType Directory -Path (Join-Path $relA 'ib') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $relB 'ibB') -Force | Out-Null
+    Write-Utf8 (Join-Path $relA '.dev.env') "INFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=RelSecretA`r`n"
+    Write-Utf8 (Join-Path $relB '.dev.env') "INFOBASE_KIND=file`r`nINFOBASE_PATH=ibB`r`nIB_UNLOCK_CODE=RelSecretB`r`n"
+
+    . $devEnvPath
+    # Without Push-Location (process cwd != relA): explicit -StartDir must resolve relative 'ib' cleanly
+    $bOut = Find-1CDevEnvForInfoBase -InfoBasePath 'ib' -StartDir $relA
+    Assert-Equal 'match' $bOut.State "Find-1CDevEnvForInfoBase with -StartDir and relative 'ib' gave $($bOut.State)"
+    $mOut = Test-1CDevEnvInfoBaseMatch -EnvFile (Join-Path $relA '.dev.env') -InfoBasePath 'ib' -StartDir $relA
+    Assert-Equal 'match' $mOut "Test-1CDevEnvInfoBaseMatch with -StartDir and relative 'ib' gave $mOut"
+    $uOut = Resolve-1CUnlockCode -InfoBasePath 'ib' -StartDir $relA -OpensExistingInfobase
+    Assert-Equal '' $uOut.Error "Resolve-1CUnlockCode -StartDir error: $($uOut.Error)"
+    Assert-Equal 'RelSecretA' $uOut.Value 'Resolve-1CUnlockCode -StartDir value'
+
+    # With Push-Location (PowerShell ProviderPath != [Environment]::CurrentDirectory): relative 'ib' and '..\rel_projB\ibB'
+    Push-Location -LiteralPath $relA
+    try {
+        $bPush = Find-1CDevEnvForInfoBase -InfoBasePath 'ib'
+        Assert-Equal 'match' $bPush.State "Find-1CDevEnvForInfoBase under Push-Location gave $($bPush.State)"
+        $mPush = Test-1CDevEnvInfoBaseMatch -EnvFile (Join-Path $relA '.dev.env') -InfoBasePath 'ib'
+        Assert-Equal 'match' $mPush "Test-1CDevEnvInfoBaseMatch under Push-Location gave $mPush"
+        $uPush = Resolve-1CUnlockCode -InfoBasePath 'ib' -OpensExistingInfobase
+        Assert-Equal 'RelSecretA' $uPush.Value 'Resolve-1CUnlockCode under Push-Location value'
+
+        $uSibling = Resolve-1CUnlockCode -InfoBasePath '..\rel_projB\ibB' -OpensExistingInfobase
+        Assert-Equal '' $uSibling.Error "sibling relative IB error: $($uSibling.Error)"
+        Assert-Equal 'RelSecretB' $uSibling.Value 'relative sibling IB must resolve Base B secret, not Base A'
+
+        # Conflict inside relA detected even when caller did not pre-parse PLATFORM_ARGS
+        Write-Utf8 (Join-Path $relA '.dev.env') "INFOBASE_KIND=file`r`nINFOBASE_PATH=ib`r`nIB_UNLOCK_CODE=DirectEnvX`r`nPLATFORM_ARGS=/UC`"DirectPlatY`"`r`n"
+        $uDirectConf = Resolve-1CUnlockCode -InfoBasePath 'ib' -StartDir $relA -OpensExistingInfobase
+        Assert-True ($uDirectConf.Error -match '-UnlockCode') "direct Resolve-1CUnlockCode conflict not detected: $($uDirectConf.Error)"
+        Assert-True (-not $uDirectConf.Error.Contains('DirectEnvX') -and -not $uDirectConf.Error.Contains('DirectPlatY')) 'direct conflict leaked secrets'
+    } finally {
+        Pop-Location
+    }
+}
+
 # ---------------------------------------------------------------- run
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ("1c-rules-dbregr-" + [guid]::NewGuid().ToString('N').Substring(0, 8))

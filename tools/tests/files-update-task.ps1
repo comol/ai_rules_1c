@@ -102,6 +102,15 @@ exit 0
     Assert (-not (Test-Path -LiteralPath (Join-Path $dest 'obsolete.txt'))) 'Deleted metadata left stale files'
     Assert ($call.Password -eq 'fixture-password') 'Quoted password changed'
 
+    # Short 1-char IB_UNLOCK_CODE must redact /UC"0" without breaking "0 errors" in Test-ExportLog.
+    Write-Text $envFile ($envText.Replace("IB_UNLOCK_CODE='fixture-unlock-secret'", "IB_UNLOCK_CODE=0"))
+    Write-Text (Join-Path $project 'log-text') 'Running /UC"0" -> 0 errors'
+    Invoke-Tool @{Action='Run'}
+    $shortLog = Get-Content -LiteralPath (Join-Path $state 'last-run.log') -Raw
+    Assert ($shortLog -match '/UC"\*\*\*"' -and $shortLog -match '0 errors') 'Short 1-char IB_UNLOCK_CODE broke log or leaked'
+    Remove-Item -LiteralPath (Join-Path $project 'log-text')
+    Write-Text $envFile ($envText.Replace('INFOBASE_KIND=file', 'INFOBASE_KIND=server').Replace('INFOBASE_PATH=base', 'INFOBASE_PATH=server/changed') + "EXTENSION_NAME=Custom`n")
+
     foreach ($failure in @('export-fails', 'export-empty')) {
         Write-Text (Join-Path $project $failure) 'yes'
         Write-Text (Join-Path $dest 'preserve.txt') 'last good snapshot'

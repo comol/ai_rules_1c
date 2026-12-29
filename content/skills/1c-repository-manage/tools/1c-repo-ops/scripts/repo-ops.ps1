@@ -239,8 +239,33 @@ if (-not $Operation) {
 
 # --- .dev.env (self-contained copy of the DevEnv contract: nearest file walking
 # up, '' when absent, quotes stripped, never throws) ---
+function Resolve-TargetFullPath {
+    param([string]$Path, [string]$BaseDir)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return '' }
+    $p = $Path.Trim()
+    if ($p -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})') {
+        $base = if ($BaseDir) { $BaseDir.Trim() } else { (Get-Location).ProviderPath }
+        if ($base -and $base -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})') {
+            $base = [System.IO.Path]::Combine((Get-Location).ProviderPath, $base)
+        }
+        try { if ($base) { $base = [System.IO.Path]::GetFullPath($base) } } catch {}
+        if ($base) {
+            if ($p -match '^[\\/]') {
+                $root = [System.IO.Path]::GetPathRoot($base)
+                $p = if ($root) { $root.TrimEnd('\', '/') + $p } else { [System.IO.Path]::Combine($base, $p.TrimStart('\', '/')) }
+            } elseif ($p -notmatch '^[A-Za-z]:') {
+                $p = [System.IO.Path]::Combine($base, $p)
+            }
+        }
+    }
+    try { $p = [System.IO.Path]::GetFullPath($p) } catch {}
+    while ($p.Length -gt 3 -and ($p[-1] -eq '\' -or $p[-1] -eq '/')) { $p = $p.Substring(0, $p.Length - 1) }
+    return $p
+}
+
 function Find-DevEnvFile {
-    $dir = (Get-Location).ProviderPath
+    param([string]$StartDir)
+    $dir = if ($StartDir) { Resolve-TargetFullPath -Path $StartDir } else { (Get-Location).ProviderPath }
     for ($i = 0; $i -lt 20 -and $dir; $i++) {
         $candidate = Join-Path $dir '.dev.env'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
@@ -343,12 +368,7 @@ function ConvertFrom-InfoBaseSpec {
     if ($raw -match '^(?i)(?:^|;)\s*File\s*=\s*"([^"]+)"(?:\s*;|\s*$)') { $fileVal = $Matches[1].Trim() }
     elseif ($raw -match '^(?i)(?:^|;)\s*File\s*=\s*([^;"'']+)(?:\s*;|\s*$)') { $fileVal = $Matches[1].Trim() }
     if ($null -ne $fileVal) {
-        $fp = $fileVal
-        if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
-            $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
-        }
-        try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
-        while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+        $fp = Resolve-TargetFullPath -Path $fileVal -BaseDir $BaseDir
         return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
     }
     $mSrv = [regex]::Match($raw, '(?i)(?:^|;)\s*Srvr\s*=\s*"?([^";]+)"?')
@@ -364,17 +384,14 @@ function ConvertFrom-InfoBaseSpec {
         }
         return @{ Kind = ''; FilePath = ''; Server = ''; Ref = '' }
     }
-    $fp = $raw
-    if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
-        $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
-    }
-    try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
-    while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+    $fp = Resolve-TargetFullPath -Path $raw -BaseDir $BaseDir
     return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
 }
 
 function Find-DevEnvForTarget {
-    param([string]$TargetFile, [string]$TargetServer, [string]$TargetRef)
+    param([string]$TargetFile, [string]$TargetServer, [string]$TargetRef, [string]$StartDir)
+    $baseDir = if ($StartDir) { Resolve-TargetFullPath -Path $StartDir } else { (Get-Location).ProviderPath }
+    $resolvedTargetFile = if ($TargetFile) { Resolve-TargetFullPath -Path $TargetFile -BaseDir $baseDir } else { '' }
     $checkFile = {
         param([string]$EnvPath)
         $ep = Get-DevEnvValueFromFile -File $EnvPath -Name 'INFOBASE_PATH'
@@ -388,19 +405,15 @@ function Find-DevEnvForTarget {
                 $spec.Ref.Equals($TargetRef.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) { return 'match' }
             return 'mismatch'
         }
-        if ($TargetFile) {
-            $tp = $TargetFile.Trim()
-            try { $tp = [System.IO.Path]::GetFullPath($tp) } catch {}
-            while ($tp.Length -gt 3 -and ($tp[-1] -eq '\' -or $tp[-1] -eq '/')) { $tp = $tp.Substring(0, $tp.Length - 1) }
-            if ($spec.Kind -eq 'file' -and $spec.FilePath.Equals($tp, [System.StringComparison]::OrdinalIgnoreCase)) { return 'match' }
+        if ($resolvedTargetFile) {
+            if ($spec.Kind -eq 'file' -and $spec.FilePath.Equals($resolvedTargetFile, [System.StringComparison]::OrdinalIgnoreCase)) { return 'match' }
             return 'mismatch'
         }
         return 'mismatch'
     }
-    $cwdEnv = Find-DevEnvFile
-    if ($TargetFile) {
-        $d = $TargetFile.Trim()
-        try { $d = [System.IO.Path]::GetFullPath($d) } catch {}
+    $cwdEnv = Find-DevEnvFile -StartDir $baseDir
+    if ($resolvedTargetFile) {
+        $d = $resolvedTargetFile
         for ($i = 0; $i -lt 20 -and $d; $i++) {
             $cand = Join-Path $d '.dev.env'
             if (Test-Path -LiteralPath $cand -PathType Leaf) {

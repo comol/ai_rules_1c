@@ -12,12 +12,39 @@
 #
 # NOTE: pure ASCII on purpose (Windows PowerShell 5.1 reads a BOM-less .ps1 as ANSI).
 
+function Resolve-1CFullPath {
+    # Normalize a filesystem path against BaseDir (or PowerShell's current ProviderPath),
+    # never against [Environment]::CurrentDirectory (which Set-Location / Push-Location do not update).
+    param([string]$Path, [string]$BaseDir)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { return '' }
+    $p = $Path.Trim()
+    if ($p -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})') {
+        $base = if ($BaseDir) { $BaseDir.Trim() } else { (Get-Location).ProviderPath }
+        if ($base -and $base -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})') {
+            $base = [System.IO.Path]::Combine((Get-Location).ProviderPath, $base)
+        }
+        try { if ($base) { $base = [System.IO.Path]::GetFullPath($base) } } catch {}
+        if ($base) {
+            if ($p -match '^[\\/]') {
+                $root = [System.IO.Path]::GetPathRoot($base)
+                $p = if ($root) { $root.TrimEnd('\', '/') + $p } else { [System.IO.Path]::Combine($base, $p.TrimStart('\', '/')) }
+            } elseif ($p -notmatch '^[A-Za-z]:') {
+                $p = [System.IO.Path]::Combine($base, $p)
+            }
+        }
+    }
+    try { $p = [System.IO.Path]::GetFullPath($p) } catch {}
+    while ($p.Length -gt 3 -and ($p[-1] -eq '\' -or $p[-1] -eq '/')) { $p = $p.Substring(0, $p.Length - 1) }
+    return $p
+}
+
 function Find-1CDevEnvFile {
     # Nearest `.dev.env` walking up from the working directory, like the
     # `.v8-project.json` lookup it complements. Returns $null when absent.
     param([string]$StartDir)
 
-    $dir = if ($StartDir) { $StartDir } else { (Get-Location).ProviderPath }
+    $dir = if ($StartDir) { Resolve-1CFullPath -Path $StartDir } else { (Get-Location).ProviderPath }
     for ($i = 0; $i -lt 20 -and $dir; $i++) {
         $candidate = Join-Path $dir '.dev.env'
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
@@ -164,12 +191,7 @@ function ConvertFrom-1CInfoBaseSpec {
         $fileVal = $Matches[1].Trim()
     }
     if ($null -ne $fileVal) {
-        $fp = $fileVal
-        if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
-            $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
-        }
-        try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
-        while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+        $fp = Resolve-1CFullPath -Path $fileVal -BaseDir $BaseDir
         return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
     }
 
@@ -188,12 +210,7 @@ function ConvertFrom-1CInfoBaseSpec {
         return @{ Kind = ''; FilePath = ''; Server = ''; Ref = '' }
     }
 
-    $fp = $raw
-    if ($fp -notmatch '^([A-Za-z]:[\\/]|[\\/]{2})' -and $BaseDir) {
-        $fp = if ($fp -match '^[\\/]') { [System.IO.Path]::GetPathRoot($BaseDir).TrimEnd('\', '/') + $fp } else { [System.IO.Path]::Combine($BaseDir, $fp) }
-    }
-    try { $fp = [System.IO.Path]::GetFullPath($fp) } catch {}
-    while ($fp.Length -gt 3 -and ($fp[-1] -eq '\' -or $fp[-1] -eq '/')) { $fp = $fp.Substring(0, $fp.Length - 1) }
+    $fp = Resolve-1CFullPath -Path $raw -BaseDir $BaseDir
     return @{ Kind = 'file'; FilePath = $fp; Server = ''; Ref = '' }
 }
 
@@ -204,7 +221,8 @@ function Test-1CDevEnvInfoBaseMatch {
         [Parameter(Mandatory = $true)][string]$EnvFile,
         [string]$InfoBasePath,
         [string]$InfoBaseServer,
-        [string]$InfoBaseRef
+        [string]$InfoBaseRef,
+        [string]$StartDir
     )
 
     $envIbPath = Get-1CDevEnvValueFromFile -File $EnvFile -Name 'INFOBASE_PATH'
@@ -223,11 +241,7 @@ function Test-1CDevEnvInfoBaseMatch {
         return 'mismatch'
     }
     if ($InfoBasePath) {
-        $targetPath = $InfoBasePath.Trim()
-        try { $targetPath = [System.IO.Path]::GetFullPath($targetPath) } catch {}
-        while ($targetPath.Length -gt 3 -and ($targetPath[-1] -eq '\' -or $targetPath[-1] -eq '/')) {
-            $targetPath = $targetPath.Substring(0, $targetPath.Length - 1)
-        }
+        $targetPath = Resolve-1CFullPath -Path $InfoBasePath -BaseDir $StartDir
         if ($spec.Kind -eq 'file' -and
             $spec.FilePath.Equals($targetPath, [System.StringComparison]::OrdinalIgnoreCase)) {
             return 'match'
@@ -250,14 +264,15 @@ function Find-1CDevEnvForInfoBase {
         [string]$StartDir
     )
 
-    $cwdEnv = Find-1CDevEnvFile -StartDir $StartDir
+    $baseDir = if ($StartDir) { Resolve-1CFullPath -Path $StartDir } else { (Get-Location).ProviderPath }
+    $cwdEnv = Find-1CDevEnvFile -StartDir $baseDir
     if ($InfoBasePath) {
-        $dir = $InfoBasePath.Trim()
-        try { $dir = [System.IO.Path]::GetFullPath($dir) } catch {}
+        $resolvedIb = Resolve-1CFullPath -Path $InfoBasePath -BaseDir $baseDir
+        $dir = $resolvedIb
         for ($i = 0; $i -lt 20 -and $dir; $i++) {
             $cand = Join-Path $dir '.dev.env'
             if (Test-Path -LiteralPath $cand -PathType Leaf) {
-                $st = Test-1CDevEnvInfoBaseMatch -EnvFile $cand -InfoBasePath $InfoBasePath
+                $st = Test-1CDevEnvInfoBaseMatch -EnvFile $cand -InfoBasePath $resolvedIb -StartDir $baseDir
                 if ($st -eq 'match') {
                     return @{ State = 'match'; File = $cand; CwdFile = $cwdEnv }
                 }
@@ -272,7 +287,7 @@ function Find-1CDevEnvForInfoBase {
     if (-not $cwdEnv) {
         return @{ State = 'none'; File = $null; CwdFile = $null }
     }
-    $cwdState = Test-1CDevEnvInfoBaseMatch -EnvFile $cwdEnv -InfoBasePath $InfoBasePath -InfoBaseServer $InfoBaseServer -InfoBaseRef $InfoBaseRef
+    $cwdState = Test-1CDevEnvInfoBaseMatch -EnvFile $cwdEnv -InfoBasePath $InfoBasePath -InfoBaseServer $InfoBaseServer -InfoBaseRef $InfoBaseRef -StartDir $baseDir
     return @{ State = $cwdState; File = $cwdEnv; CwdFile = $cwdEnv }
 }
 
@@ -482,10 +497,12 @@ function Resolve-1CUnlockCode {
             [void]$secretBag.Add($envUc)
         }
         $sameAsCwd = $binding.CwdFile -and $binding.File.Equals($binding.CwdFile, [System.StringComparison]::OrdinalIgnoreCase)
-        if ($sameAsCwd) {
+        if ($sameAsCwd -and $HasProjectExtraUnlockCode) {
             $effectiveProjUc = $projUc
         } else {
-            # Target infobase has its own .dev.env in another project directory: read its PLATFORM_ARGS, never cwd's.
+            # Target infobase has its own .dev.env in another directory, or the caller did not
+            # parse PLATFORM_ARGS (e.g., ibcmd path with neighbor 1cv8 ApplyCheck, or direct call):
+            # read PLATFORM_ARGS from the matched .dev.env (never from an unrelated cwd .dev.env).
             $ownPlatArgs = @(Get-1CDevEnvArgsFromFile -File $binding.File -Name 'PLATFORM_ARGS')
             if ($ownPlatArgs.Count -gt 0) {
                 $ownSplit = Split-1CUnlockCodeFromArgs $ownPlatArgs 'PLATFORM_ARGS'
@@ -505,7 +522,23 @@ function Resolve-1CUnlockCode {
     } else {
         # No .dev.env bound to a specific infobase: allow single /UC from project PLATFORM_ARGS / v8args only.
         $envUc = ''
-        $effectiveProjUc = $projUc
+        if ($HasProjectExtraUnlockCode) {
+            $effectiveProjUc = $projUc
+        } elseif ($binding.File) {
+            $unboundPlatArgs = @(Get-1CDevEnvArgsFromFile -File $binding.File -Name 'PLATFORM_ARGS')
+            if ($unboundPlatArgs.Count -gt 0) {
+                $unboundSplit = Split-1CUnlockCodeFromArgs $unboundPlatArgs 'PLATFORM_ARGS'
+                if ($unboundSplit.Error) {
+                    return @{ Value = ''; Secrets = @($secretBag.ToArray()); Note = ''; Error = $unboundSplit.Error }
+                }
+                if ($unboundSplit.Found) {
+                    $effectiveProjUc = $unboundSplit.Value
+                    [void]$secretBag.Add($effectiveProjUc)
+                }
+            }
+        } else {
+            $effectiveProjUc = ''
+        }
     }
 
     # 1) Duplicate /UC across project extra args and CLI extra args for the same infobase
