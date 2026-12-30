@@ -51,6 +51,12 @@ Resolve and state one compact context: **project root → main or named extensio
 
 Distinguish creating a new extension from editing, moving, renaming, updating or restoring an existing one. Preserve the existing extension and metadata-object identifiers and borrowed-object links during ordinary changes. Moving a source folder is not a reason to run `init` / `create`, regenerate UUIDs or borrow the same objects afresh. Use the existing metadata tools for an authorized rename; a changed name/path alone does not authorize replacing the extension's identity.
 
+**Enumeration values in a CFE.** Before editing or reviewing, use the extension sources and matching base revision to establish ownership of both the enumeration and the value. Check `ObjectBelonging` and `ExtendedConfigurationObject` in a Configurator export. Names alone cannot establish a match.
+
+- An extension's own enumeration follows the normal metadata rules. Borrowing an existing base value adds no new value.
+- For a new value on an adopted enumeration, check the target platform and applicable compatibility modes. 1C introduced this capability in 8.3.14 (`V8Update.htm`, “Configuration extension”, change `9ec39b65-a5f1-11e8-a3f7-0050569f678a`). Flag the addition as unsupported on earlier platforms or when the documented target restrictions exclude it. Adoption alone is insufficient evidence of a defect.
+- If ownership, the base match or target support cannot be established, identify the missing evidence and leave applicability unverified. Do not infer a new value from a partial dump or claim that XML validation proves applicability.
+
 Compare an update or restore with its known source revision or backup. Investigate unexpected identifier changes, especially widespread UUID churn, before loading/applying the affected target: establish whether the input is the intended existing extension, a different extension or an explicitly requested replacement. Do not repair the discrepancy by bulk UUID substitution. Judge the actual diff; do not assume every export/import round trip changes identifiers. After a move, rename or restore, recheck source-root/target mappings, graph project/layer attribution and affected evidence before reuse; retain unknowns instead of silently remapping to a similarly named target.
 
 ## Checked compatibility

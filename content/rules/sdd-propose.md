@@ -89,7 +89,9 @@ Questions belong here, not in apply: by the time code is being written, the user
 
 ### Pre-finalization clarification gate
 
-Before the final propose summary, run a consolidation pass:
+During consolidation before the final propose summary, derive the expected outcome and one relevant boundary from the request and current specs independently of the proposed solution. Trace them to the delta scenarios and verification tasks. A plan and a scenario can agree while both omit a requirement. Correct omissions or add material conflicts to the batch below.
+
+If independent specification review is requested, follow `subagents.md`. For an existing design within the read-only `1c-arch-reviewer` scope in `sdd-integrations.md`, supply the original constraints and relevant specs alongside the design. Ask the reviewer to check for missing or contradictory scenarios and cite evidence for any finding. Keep the verdict in the review discussion. Report any unmet independence requirement explicitly. A self-check cannot satisfy it.
 
 1. Every `### Requirement:` in delta `specs/` and every `design.md` decision — does the implementer need any further user input to code it? If yes → add to a single batched list.
 2. `proposal.md → Constraints / Out of scope / Non-goals` — any edge ambiguous enough to be crossed accidentally? Sharpen the wording or batch a clarification.

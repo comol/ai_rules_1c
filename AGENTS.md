@@ -45,7 +45,7 @@ Implement only the request; cover realistic edge cases; document public APIs and
 
 ### 3. Surgical Changes — Locate the Exact Insertion Point
 
-Read the edit target directly first (unknown routine in large module: fragment first). One scoped change at a time; keep others’ edits; remove only what you made unused; report unrelated defects separately.
+Read target first (unknown routine, large module: fragment first). One change at a time. Keep others’ edits, BOM, mixed EOL and Windows ACLs. Remove only what you made unused. Report unrelated defects.
 
 ### 4. Goal-Driven Verification — Double-Check Everything
 

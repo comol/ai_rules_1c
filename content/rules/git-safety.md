@@ -31,6 +31,8 @@ Before any reset or discard on dirty files, show `git status`, warn what is lost
 
 EDT often writes `.bsl` / `.mdo` files with LF while Configurator / infobase dumps expect CRLF. A mixed EOL causes 1C compare/merge tools to flag every line of identical modules as changed.
 
+- Before a targeted edit, record the encoding, BOM presence, line endings and final newline. On Windows also check the file's access control list (ACL) and read-only attribute. Use an authorized editor or metadata tool that preserves them. Keep unchanged spans byte-for-byte, including mixed CRLF/LF. Follow adjacent lines for insertions.
+- After saving, compare the bytes outside the intended edit and recheck permissions. A normalized Git diff alone cannot show these changes. If the writer would reset permissions or normalize unrelated lines, choose a compatible method within the existing tooling and lock rules.
 - Check for `.gitattributes` in any 1C Git repository; when missing and EOL diffs appear, propose adding one (store LF in index, check out CRLF for 1C sources, keep LF for `.sh`/`.py`, mark 1C binaries as `binary`):
 
 ```gitattributes

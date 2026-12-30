@@ -42,9 +42,11 @@ Select BSL validators from the depth table in `content/rules/verification-policy
 
 ## Comparing two BSL LS reports (before vs after)
 
-Compare two ready BSL LS reports only when both are **complete** (parsed structured `diagnostics` and `summary` with no tool/parse error and `summary.truncated=false`) and comparable: both calls ran without `lines` and with the same `min_severity`; normalized relative `.bsl` file sets, `filters` and `provenance` (including `tool`) match between reports; and each source SHA-256 matches its report's own version (`before` → baseline version, `after` → current saved file). The caller records `lines`, `min_severity` and the full SHA-256: `filters` holds only yes/no flags, and the response never carries a full hash.
+Compare existing reports only. Require complete parsed `diagnostics` and `summary`, no errors from the tool or parser, `summary.truncated=false`, no `lines`, identical `min_severity`, normalized relative file sets, `filters` and `provenance` (including tool). Record `lines`, `min_severity` and each source's full SHA-256 separately because the response lacks those details. Verify each hash against its own revision (baseline or final saved file).
 
-- Match multisets by `(relative_file, code, severity, message)` — **ignoring line/column** so line shifts stay `remaining`, **keeping `relative_file`** so files never cancel each other, and **counting multiplicity** so adding even one duplicate in a file (`1 → 2`) is detected as `new` (removing `2 → 1` is `resolved`, though which instance disappeared is indeterminate).
-- Flag any missing, unparsed/errored, truncated, missing-or-mismatched baseline/current source hash, mismatched file-set/`filters`/`provenance`, a call with `lines`, different or unrecorded `min_severity`, or message/file-moved diff explicitly as `сомнительный результат (Не проверено: <reason>)` — never «новых замечаний нет».
+For `bsl-analyzer` also require matching versions, effective profiles (enabled rules, severity overrides, exclusions, index scope) and diagnostic code selections (all or the same subset). Record them with each report and limit conclusions to those codes.
+
+- Match multisets by `(relative_file, code, severity, message)`. Ignore line and column shifts. Count duplicates per file. One becoming two gives one `remaining` and one `new`. Two becoming one gives one `resolved` without identifying which instance disappeared.
+- Missing evidence, incompatible reports, changed messages or moved files → `сомнительный результат (Не проверено: <reason>)`. Never claim «новых замечаний нет» in these cases.
 
 Details & examples: `content/skills/mcp-1c-tools/docs/1c-syntax-checker-mcp.md → Comparing two BSL LS reports`, `content/skills/mcp-1c-tools/docs/1c-code-check-mcp.md`, `content/skills/mcp-1c-tools/docs/1c-code-metadata-mcp.md → XSD schemas & validation`. License: `content/skills/1c-platform-help/NOTICE.md`.
