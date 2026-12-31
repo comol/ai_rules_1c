@@ -3896,6 +3896,89 @@ Register-Case 'meta tools: a trailing separator in -ConfigDir does not change th
     Assert-Equal 0 $run.ExitCode "subsystem membership blocked the removal: $($run.StdOut)"
 }
 
+# ---------------------------------------------------------------- uuid-check
+
+Register-Case 'uuid-check: local and inherited namespace declarations give the same collisions' {
+    param($Work)
+    $objectId = '11111111-1111-4111-8111-111111111111'
+    $typeId   = '22222222-2222-4222-8222-222222222222'
+    $valueId  = '33333333-3333-4333-8333-333333333333'
+    $ns = 'http://v8.1c.ru/8.3/xcf/readable'
+    Write-DumpTestXml (Join-Path $Work 'root.xml') @"
+<Sample uuid="$objectId" xmlns:xr="$ns">
+  <xr:TypeId>$typeId</xr:TypeId>
+  <xr:ValueId>$valueId</xr:ValueId>
+</Sample>
+"@
+    Write-DumpTestXml (Join-Path $Work 'local.xml') @"
+<Sample uuid="$objectId">
+  <xr:TypeId xmlns:xr="$ns">$typeId</xr:TypeId>
+  <xr:ValueId
+    xmlns:xr = '$ns' > $valueId </xr:ValueId>
+</Sample>
+"@
+    $check = Invoke-Tool $UuidCheck @('-ConfigPath', $Work) $Work
+    Assert-Equal 1 $check.ExitCode "Expected collisions. $($check.StdErr)"
+    Assert-True ($check.StdOut.Contains('Duplicate UUIDs: 3 (cross-file: 3, intra-file: 0)')) $check.StdOut
+    $lines = @{
+        $objectId = @('root.xml:1  [uuid]', 'local.xml:1  [uuid]')
+        $typeId   = @('root.xml:2  [TypeId]', 'local.xml:2  [TypeId]')
+        $valueId  = @('root.xml:3  [ValueId]', 'local.xml:4  [ValueId]')
+    }
+    foreach ($id in $lines.Keys) {
+        $group = ($check.StdOut -split '  UUID: ') | Where-Object { $_.StartsWith($id) }
+        foreach ($line in $lines[$id]) {
+            Assert-True ($group -and $group.Contains($line)) "Missing $line for $id in $($check.StdOut)"
+        }
+    }
+}
+
+Register-Case 'uuid-check: repair only the second occurrence with a local namespace' {
+    param($Work)
+    $path = Join-Path $Work 'sample.xml'
+    $id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+    $ns = 'xmlns:xr="http://v8.1c.ru/8.3/xcf/readable"'
+    $first = "<Sample><xr:TypeId $ns>$id</xr:TypeId>`n<xr:TypeId $ns>"
+    $last = "</xr:TypeId><xr:TypeIdExtra $ns>$id</xr:TypeIdExtra></Sample>"
+    Write-DumpTestXml $path ($first + $id + $last)
+    $check = Invoke-Tool $UuidCheck @('-ConfigPath', $path, '-Fix') $Work
+    Assert-Equal 0 $check.ExitCode $check.StdErr
+    Assert-True ($check.StdOut.Contains('1 intra-file duplicate(s) suppressed')) $check.StdOut
+    Assert-Equal ($first + $id + $last) (Get-FileFacts $path).Text 'Suppressed duplicate was changed'
+    $fix = Invoke-Tool $UuidCheck @('-ConfigPath', $path, '-IncludeIntra', '-Fix') $Work
+    Assert-Equal 0 $fix.ExitCode $fix.StdErr
+    Assert-True ($fix.StdOut.Contains('Regenerated UUIDs: 1')) $fix.StdOut
+    $after = Get-FileFacts $path
+    $newId = [guid]::ParseExact($after.Text.Substring($first.Length, 36), 'D')
+    Assert-True ($after.Bom -and $newId.ToString() -ne $id) 'Expected a new UUID and the original BOM'
+    Assert-Equal ($first + $newId + $last) $after.Text 'Only the second GUID may change'
+    $clean = Invoke-Tool $UuidCheck @('-ConfigPath', $path, '-IncludeIntra') $Work
+    Assert-Equal 0 $clean.ExitCode $clean.StdOut
+}
+
+Register-Case 'uuid-check: local declaration examples in XML text cannot trigger a repair' {
+    param($Work)
+    $path = Join-Path $Work 'sample.xml'
+    $id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+    $open = '<xr:ValueId xmlns:xr="http://v8.1c.ru/8.3/xcf/readable">'
+    $example = "$open$id</xr:ValueId>"
+    $body = @"
+<Sample>
+  $open$id<!-- $example --></xr:ValueId>
+  <![CDATA[
+    $example
+  ]]>
+  <?example $example ?>
+</Sample>
+"@
+    Write-DumpTestXml $path $body
+    $before = (Get-FileHash -LiteralPath $path).Hash
+    $result = Invoke-Tool $UuidCheck @('-ConfigPath', $path, '-IncludeIntra', '-Fix') $Work
+    Assert-Equal 0 $result.ExitCode $result.StdErr
+    Assert-True ($result.StdOut.Contains('No duplicate UUIDs found')) $result.StdOut
+    Assert-Equal $before (Get-FileHash -LiteralPath $path).Hash 'Clean XML was changed'
+}
+
 # ---------------------------------------------------------------- meta-copy & meta-rename
 
 Register-Case 'meta-copy: clones Document with managed form, ordinary Form.bin, templates and tabular section with fresh UUIDs' {

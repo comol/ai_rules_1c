@@ -1,4 +1,4 @@
-﻿# uuid-check v1.0 — Detect (and optionally repair) duplicate UUIDs in a 1C XML configuration dump
+﻿# uuid-check v1.1 — Detect (and optionally repair) duplicate UUIDs in a 1C XML configuration dump
 # Ported from check_uuid_duplicates.py of https://github.com/Desko77/claude-code-skills-1c (MIT)
 # and adapted to the Configurator XML format: `uuid="..."` attributes plus
 # <xr:TypeId> / <xr:ValueId> elements inside <InternalInfo>.
@@ -65,8 +65,13 @@ function Get-RelativePath {
 #   attribute  uuid="xxxxxxxx-...."         — object / attribute / tabular-section identity
 #   elements   <xr:TypeId>, <xr:ValueId>    — generated types inside <InternalInfo>
 $guid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
-$uuidRegex = [regex]("(?:\b(?<attr>uuid)\s*=\s*""(?<gattr>" + $guid + ")"")" +
-                     "|(?:<(?:\w+:)?(?<el>TypeId|ValueId)>\s*(?<gel>" + $guid + ")\s*<)")
+# Keep namespace declarations separate from the GUID capture used for -Fix offsets.
+$xmlns = '\s+xmlns(?::[\w.-]+)?\s*=\s*(?:"[^"<]*"|''[^''<]*'')'
+# Skip examples in comments, CDATA and processing instructions before looking for IDs.
+# Leave the next '<' for this branch, even when a comment immediately follows a GUID.
+$skipXml = '(?s:<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>)'
+$uuidRegex = [regex]("(?<skip>$skipXml)|(?:\b(?<attr>uuid)\s*=\s*""(?<gattr>" + $guid + ")"")" +
+                     "|(?:<(?:\w+:)?(?<el>TypeId|ValueId)(?:$xmlns)*\s*>\s*(?<gel>" + $guid + ")\s*(?=<))")
 
 function Read-FileText {
 	# Returns the decoded text plus the encoding needed to write it back byte-identically.
@@ -114,6 +119,7 @@ foreach ($file in $files) {
 	$cursor = New-LineCursor -Text $content.Text
 
 	foreach ($m in $uuidRegex.Matches($content.Text)) {
+		if ($m.Groups['skip'].Success) { continue }
 		if ($m.Groups['gattr'].Success) {
 			$group = $m.Groups['gattr']
 			$carrier = 'uuid'

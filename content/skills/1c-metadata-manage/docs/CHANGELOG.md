@@ -1196,6 +1196,12 @@ Local deltas re-applied: `-ObjectName` as an absolute / relative object XML path
 
 Scripts refreshed from [Nikolay-Shirokov/cc-1c-skills](https://github.com/Nikolay-Shirokov/cc-1c-skills): `template-add` v1.5 → **v1.10**, `template-remove` → **v1.3**. `template-add` enforces the vendor support gate — it refuses to add a template to a locked object of a typical configuration ([support-manage.md](support-manage.md)). `template-remove` keeps the local hardening (preflight parse, atomic root-XML write, `-DryRun` / `-Force`).
 
+## uuid-check.md
+
+### Local fix `2026-12-31` — namespace declarations on generated IDs
+
+`uuid-check.ps1` v1.1 counts `TypeId` and `ValueId` when their start tags declare the namespace locally. The scanner skips comments, CDATA and processing instructions so that examples there cannot trigger `-Fix`. Keep this XML-specific change in the local port. The [Desko77 source](https://github.com/Desko77/claude-code-skills-1c/blob/dd98f3df55177e99fa78bf5e128edba18b0ac4c9/commands/check_uuid_duplicates.py) scans EDT attributes in `.mdo` files.
+
 ## web-manage.md
 
 ### Upstream review 2026-12-20 (69a6715) — HTML presentations in `web-test`
