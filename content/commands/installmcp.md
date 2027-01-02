@@ -542,8 +542,8 @@ Paths below belong to the selected Docker host; Windows paths are illustrative o
 
 | Parameter | Ask when | Prompt to the user |
 |---|---|---|
-| `EMBEDDING_API_KEY` | empty | Нужен ключ RouterAI (или OpenRouter / OpenAI) для embedding-моделей. Используется большинством серверов для семантического поиска. Регистрация: https://routerai.ru/ |
-| `EMBEDDING_MODEL` | **never ask** | Default is `qwen/qwen3-embedding-8b` with `EMBEDDING_API_BASE=https://routerai.ru/api/v1`. Write that pair if either key is missing or empty in `config.env`; keep a value the user already set. Only replace it when the user explicitly chose another provider, and then use that provider's model name from `INSTALL.md`. |
+| `EMBEDDING_API_KEY` | empty, or the user switches to another provider that needs a key | Нужен ключ RouterAI (или OpenRouter / OpenAI) для embedding-моделей. Используется большинством серверов для семантического поиска. Регистрация: https://routerai.ru/ On a provider switch ask for the new provider's key even if this field is already filled; never carry the previous provider's key over. |
+| `EMBEDDING_MODEL` | **never ask** | Default is `qwen/qwen3-embedding-8b` with `EMBEDDING_API_BASE=https://routerai.ru/api/v1`. Write that pair if either key is missing or empty in `config.env`; keep a value the user already set. Only replace the pair when the user explicitly chose another provider: take both the address and the model name from `INSTALL.md` of the installed archive, and ask the user for whichever value it does not give. If the provider does not change, keep the filled settings as they are. |
 | `PATH_1C_BIN` | empty | Путь к папке `bin` платформы 1С, например `C:\Program Files (x86)\1cv8\8.3.27.1936\bin`. |
 | `PATH_METADATA` | empty | Необязательный путь к текстовому отчёту по конфигурации. Нужен только в legacy-режиме `METADATA_SOURCE=report` и для Graph + EDT; Designer XML работает без отчёта. |
 | `PATH_CODE` | empty | Путь к Designer XML-выгрузке или каталогу EDT — основной источник CodeMetadata и Graph. |
